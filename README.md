@@ -103,7 +103,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 ## 運用フロー (要素 ID 管理)
 
 `examples/project/` の実例のように、`examples/project/component-list.md` で
-アクター (POL)・ユースケース (UC)・タスク (TSK) などの要素 ID 台帳を管理し、
+プール (POL)・レーン / アクター (ACT)・ユースケース (UC)・タスク (TSK) などの要素 ID 台帳を管理し、
 図ファイルではキー = 要素 ID (例: `TSK-000001`) として参照する運用を想定しています。
 実例: `examples/project/component-list.md` / `examples/project/UC-01004.d2`
 
@@ -130,12 +130,15 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | [`examples/project/UC-01008.d2`](examples/project/UC-01008.d2) | ユースケース: 記憶原本の再アップロード |
 | [`examples/project/UC-03001.d2`](examples/project/UC-03001.d2) | ユースケース: 知識の構築 |
 
-台帳の UC-01001（知識の新規登録）と UC-01002（知識の更新）に対応する図ファイルは v0.2.0 で削除済みです。今の図は `examples/project/BUC-01001.d2` / `examples/project/BUC-01002.d2` と、分割後の `examples/project/UC-01004.d2`〜`examples/project/UC-01008.d2` です。
+台帳の UC-01001（知識の新規登録）と UC-01002（知識の更新）に対応する図ファイルは v0.2.0 で削除済みです。今の図は `examples/project/BUC-01001.d2` / `examples/project/BUC-01002.d2` と、`examples/project/UC-01003.d2`、分割後の `examples/project/UC-01004.d2`〜`examples/project/UC-01008.d2`、`examples/project/UC-03001.d2` です。
 
-冒頭の `examples/preview.png` は、次のコマンドで `examples/pizza-delivery.d2` から再生成できます (d2 v0.9.0、`--layout=tala`、IPA フォント)。`examples/` 直下の図は、ファイル位置から `../lib` を解決できるため、このコマンドをリポジトリ直下で実行します。
+冒頭の `examples/preview.png` は、次のコマンドで `examples/pizza-delivery.d2` から再生成できます (d2 v0.9.0、`--layout=tala`)。`examples/` 直下の図は、ファイル位置から `../lib` を解決できるため、このコマンドをリポジトリ直下で実行します。見出しは semibold / bold で描かれるため、本文と同じ IPA ゴシック (`fonts/opentype/ipafont-gothic/ipag.ttf`) を `--font-semibold` と `--font-bold` にも指定します。リポジトリに別の太字ファイルは無いので、3 つとも同じファイルです。指定しないと日本語の見出しが環境のフォントで補われ、字形が変わります。掲載中の `examples/preview.png` は、この指定を足す前からリポジトリにある画像のままです。
 
 ```bash
-d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
+d2 --layout=tala \
+  --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
+  --font-semibold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+  --font-bold=./fonts/opentype/ipafont-gothic/ipag.ttf \
   examples/pizza-delivery.d2 examples/preview.png
 ```
 
