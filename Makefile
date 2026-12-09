@@ -1,7 +1,20 @@
-# レイアウトとフォントの定義は scripts/d2-flags.sh（d2-compile.sh と共有）
-D2_LAYOUT := $(shell awk -F= '/^D2_LAYOUT=/{print $$2}' scripts/d2-flags.sh)
-D2_FONT   := $(shell awk -F= '/^D2_FONT=/{print $$2}' scripts/d2-flags.sh)
-D2        := d2 --layout=$(D2_LAYOUT) --font-regular=$(D2_FONT)
+# 既定値は scripts/d2-flags.sh。環境変数とコマンドラインが優先される。
+# D2 は「バイナリ」または「バイナリ + 引数」。先頭の語が本体（$(firstword $(D2))）。
+# make D2= はその語で D2_BIN を上書きする。d2-compile.sh も同じ D2_BIN / D2_LAYOUT を使う。
+define read_flag
+$(shell awk -F= '$$1=="$(1)" { sub(/^[^=]*=/,""); gsub(/["'\'']/,""); print }' scripts/d2-flags.sh)
+endef
+D2_BIN    ?= $(call read_flag,D2_BIN)
+D2_LAYOUT ?= $(call read_flag,D2_LAYOUT)
+D2_FONT   ?= $(call read_flag,D2_FONT)
+ifneq ($(filter command line environment,$(origin D2)),)
+override D2_BIN := $(firstword $(D2))
+endif
+D2_CMD = $(D2_BIN) --layout=$(D2_LAYOUT) --font-regular=$(D2_FONT)
+ifeq ($(origin D2), undefined)
+D2 := $(D2_CMD)
+endif
+export D2_BIN D2_LAYOUT D2_FONT
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
 OUT_DIR := out
 # tmp/ は、import の段数がファイル位置と違う図を build / watch / render.sh が
@@ -15,12 +28,12 @@ FMT     ?= svg
 
 ## fmt:    全 .d2 ファイルを整形する
 fmt:
-	@for f in $(SRCS); do $(D2) fmt $$f && echo "fmt: $$f"; done
+	@for f in $(SRCS); do $(D2_CMD) fmt $$f && echo "fmt: $$f"; done
 
 ## check:  全 .d2 ファイルの構文を検証する (CI 用)
 check:
 	@status=0; \
-	for f in $(SRCS); do $(D2) validate $$f || status=1; done; \
+	for f in $(SRCS); do $(D2_CMD) validate $$f || status=1; done; \
 	exit $$status
 
 ## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダも対象)
