@@ -1,0 +1,96 @@
+# d2 を v0.9.0 に固定し、push と pull_request で構文検証と全図ビルドを行う。
+# v0.10.x ではこのリポジトリの図がコンパイルできない (#1)。TALA は v0.9.0 に同梱されている。
+# make fmt は実行しない。templates/process.d2 の空白差分は #6 であり、#9 は fmt を要求していない。
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: d2 v0.9.0 で検証と全図ビルド
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up d2 v0.9.0
+        id: setup-d2
+        uses: d2lang/setup-d2@225acc6be5fbc727f47706f3743327cf17745c7a # v1.0.0
+        with:
+          version: v0.9.0
+
+      - name: d2 が v0.9.0 で TALA 同梱であることを確認する
+        run: |
+          set -eu
+          actual="$(d2 --version)"
+          echo "d2 --version: ${actual}"
+          echo "setup-d2 output: ${{ steps.setup-d2.outputs.version }}"
+          test "${actual}" = "v0.9.0"
+          test "${{ steps.setup-d2.outputs.version }}" = "v0.9.0"
+          layout="$(d2 layout)"
+          printf '%s\n' "${layout}"
+          case "${layout}" in
+            *'tala (bundled)'*) ;;
+            *)
+              echo "expected bundled tala layout engine"
+              exit 1
+              ;;
+          esac
+
+      - name: make check
+        run: make check
+
+      - name: make build
+        run: make build
+
+      - name: make buildpng
+        run: make buildpng
+
+      - name: SVG と PNG の出力を確認する
+        run: |
+          set -eu
+          status=0
+          count=0
+          while IFS= read -r src; do
+            count=$((count + 1))
+            for ext in svg png; do
+              out="out/${src%.d2}.${ext}"
+              if [ ! -s "${out}" ]; then
+                echo "missing or empty: ${out}"
+                status=1
+                continue
+              fi
+              if [ "${ext}" = "svg" ]; then
+                if ! grep -q '<svg' "${out}"; then
+                  echo "svg marker missing: ${out}"
+                  status=1
+                  continue
+                fi
+              else
+                sig="$(od -An -t x1 -N 8 "${out}" | tr -d ' \n' | tr 'A-F' 'a-f')"
+                if [ "${sig}" != "89504e470d0a1a0a" ]; then
+                  echo "png signature mismatch: ${out} (${sig})"
+                  status=1
+                  continue
+                fi
+              fi
+              echo "ok: ${out}"
+            done
+          done < <(find templates examples works -name '*.d2' | sort)
+          if [ "${count}" -eq 0 ]; then
+            echo "no .d2 sources under templates, examples, or works"
+            exit 1
+          fi
+          echo "checked ${count} diagrams"
+          exit "${status}"
