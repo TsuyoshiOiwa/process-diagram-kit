@@ -7,6 +7,11 @@
 - `examples/project/*.d2` を、ファイル位置から解決できる `...@../../lib/bpmn-project` に変更
 - 二段深い図の `icon-dir` 上書きを `lib/bpmn-project.d2` に集約
   (`...@bpmn` の後に書く)
+- `make check` は d2 v0.9.0 の `d2 validate` が import の実在を見ないため、
+  `lib/` を validate したあと、図を `make build` と同じ `scripts/d2-compile.sh`
+  でコンパイルする（出力は一時ディレクトリに捨て、終了時に削除する）(#6)
+- `templates/process.d2` を整形済みにし、`make fmt` を繰り返しても
+  追跡対象の `.d2` に差分が出ないようにした (#6)
 
 ### 変更
 
