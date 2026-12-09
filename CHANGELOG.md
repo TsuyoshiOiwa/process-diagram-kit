@@ -24,7 +24,7 @@
 - `d2` をファイルに直接かけるときは付け替えをしない。二段深い図は
   `@../../lib` と `lib/bpmn-project.d2` を使う
 - 動作確認済みの d2 を v0.9.0 に固定した (AGENTS.md、`lib/bpmn.d2` ヘッダ、opencode スキル)。v0.10.x は未対応
-- d2 が v0.9.0 でないとき、`make fmt` / `check` / `build` / `buildpng` / `watch` と `scripts/render.sh` は対応バージョンと導入方法を表示して失敗する。make は `D2` のバイナリを見る。`PDK_SKIP_D2_VERSION_CHECK=1` のときだけ、d2 がある場合に限って警告を出して続行できる
+- d2 が v0.9.0 でないとき、`make` と `scripts/d2-compile.sh` は対応バージョンと導入方法を表示して失敗する。見るバイナリは `D2_BIN`（`make D2=` の先頭の語）。make では確認は 1 回。`PDK_SKIP_D2_VERSION_CHECK=1` のときだけ、d2 がある場合に限って警告を出して続行できる
 
 ## v0.2.0 (2026-10-15)
 

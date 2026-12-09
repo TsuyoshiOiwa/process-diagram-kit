@@ -70,12 +70,18 @@ help:
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## //'
 
 # d2 v0.9.0 以外では、対応バージョンと導入方法を表示して失敗する。
-# 既存ターゲットのレシピは変えず、前提だけを足す。
-# 確認するバイナリはレシピが使う $(D2) の先頭 (PATH の d2 とは限らない)。
+# 確認するバイナリは scripts/d2-flags.sh の D2_BIN。
+# make D2= のときは、上の override で D2_BIN が先頭の語になっている。
 # D2 のパスに空白は使えない。$(firstword) とレシピの展開が空白で分かれる。
-.PHONY: check-d2-version
+# 親 make が確認済み (PDK_D2_VERSION_CHECKED=1) なら前提を足さない。
+# レシピへも同じ変数を渡し、d2-compile.sh が二重に確認しない。
+ifeq ($(PDK_D2_VERSION_CHECKED),1)
+else
 fmt check build buildpng watch: check-d2-version
+endif
+export PDK_D2_VERSION_CHECKED := 1
+.PHONY: check-d2-version
 
-## check-d2-version: 使う d2 が動作確認済みの v0.9.0 であることを確認する
+## check-d2-version: 使う d2 (D2_BIN) が動作確認済みの v0.9.0 であることを確認する
 check-d2-version:
-	@./scripts/check-d2-version.sh "$(firstword $(D2))"
+	@./scripts/check-d2-version.sh "$(D2_BIN)"

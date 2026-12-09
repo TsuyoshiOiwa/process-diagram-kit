@@ -50,14 +50,12 @@ if [[ -n "${D2:-}" ]]; then
   read -r D2_BIN _ <<< "$D2"
 fi
 
-# バージョン確認の差し込み口（#23 の scripts/check-d2-version.sh）。
-# この PR では確認本体を呼ばない。
-# 二重実行を防ぐ環境変数: PDK_D2_VERSION_CHECKED=1
-# 例:
-#   if [[ -z "${PDK_D2_VERSION_CHECKED:-}" ]]; then
-#     export PDK_D2_VERSION_CHECKED=1
-#     "$ROOT/scripts/check-d2-version.sh" "$D2_BIN"
-#   fi
+# バージョン確認（scripts/check-d2-version.sh）。対象は上で決めた D2_BIN。
+# make が先に確認したときは PDK_D2_VERSION_CHECKED=1 で飛ばす。
+if [[ -z "${PDK_D2_VERSION_CHECKED:-}" ]]; then
+  export PDK_D2_VERSION_CHECKED=1
+  "$ROOT/scripts/check-d2-version.sh" "$D2_BIN"
+fi
 
 if [[ "$FILE" = /* ]]; then
   SRC="$FILE"

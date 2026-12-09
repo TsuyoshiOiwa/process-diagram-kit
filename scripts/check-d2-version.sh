@@ -5,8 +5,9 @@
 # 使い方:
 #   scripts/check-d2-version.sh [d2 のバイナリ]
 # 引数があるときはそのバイナリの --version を見る。
-# 引数が無いときは PATH の d2 を見る。
-# Makefile は $(firstword $(D2)) を渡す。scripts/render.sh は引数なし (PATH の d2)。
+# 引数が無いときは環境変数 D2_BIN、それも無ければ PATH の d2。
+# make と scripts/d2-compile.sh は、scripts/d2-flags.sh で決めた D2_BIN を渡す。
+# make D2= のときは、その先頭の語が D2_BIN になっている。
 #
 # PDK_SKIP_D2_VERSION_CHECK=1 のときだけ、バイナリがある場合に限って
 # 警告を出してバージョン判定をスキップする。1 以外 (true や yes) ではスキップしない。
@@ -16,7 +17,7 @@ set -euo pipefail
 
 REQUIRED="v0.9.0"
 RELEASE_URL="https://github.com/d2lang/d2/releases/tag/${REQUIRED}"
-D2_BIN="${1:-d2}"
+D2_BIN="${1:-${D2_BIN:-d2}}"
 
 print_install_help() {
   cat >&2 <<EOF
