@@ -14,7 +14,12 @@
 # 構成:
 #   - タスクをコンテナとして定義 (クラスは子要素を持てないため)
 #   - marker: 種別アイコン (サイズは vars.bpmn.task-icon-size)
-#   - desc:   説明文用の text 子要素 (未設定なら領域を取らない)
+#   - desc:   説明文用の text 子要素
+#             未設定時の label は U+200B (ZERO WIDTH SPACE)。
+#             図には出ないが、行の高さは「*」のときと同じだけ残る
+#             (空ラベルは d2 が拒否する。U+00A0 と U+3000 は空白として
+#             trim され、同様にコンパイルできない)。
+#             説明文は desc.label で上書きする
 #
 # アイコンパスについて:
 #   部分import では icon の相対パスが「図ファイルの位置」基準で
@@ -58,7 +63,8 @@ task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
@@ -92,7 +98,8 @@ ad-hoc-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
@@ -122,7 +129,8 @@ loop-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
@@ -152,7 +160,8 @@ multi-instance-parallel-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
@@ -182,7 +191,8 @@ multi-instance-sequential-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
@@ -212,7 +222,8 @@ compensation-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    # U+200B。空ラベルは d2 が拒否するため。説明は desc.label で上書きする
+    label: "​"
   }
   marker: {
     shape: image
