@@ -14,7 +14,7 @@ D2 (D2 Language) で BPMN 風の業務プロセス図を作成するためのテ
 | d2 CLI (v0.9.0 動作確認済み) | コンパイル・整形・検証 (`--layout=tala` を使用) |
 | VS Code 拡張 `terrastruct.d2` | エディタ内プレビュー・補完 |
 
-動作確認済みの d2 は v0.9.0 のみ。v0.10.x では図のコンパイルに失敗する。導入手順は README の「d2 の導入 (v0.9.0 を指定)」。`make fmt` / `make check` / `make build` / `make buildpng` / `make watch` は、実際に使う d2 (`D2` のバイナリ) が v0.9.0 以外だと、対応バージョンと導入方法を表示して失敗する。`PDK_SKIP_D2_VERSION_CHECK=1` を付けると警告を出して続行する。
+動作確認済みの d2 は v0.9.0 のみ。v0.10.x では図のコンパイルに失敗する。導入手順は README の「d2 の導入 (v0.9.0 を指定)」。`make fmt` / `make check` / `make build` / `make buildpng` / `make watch` は、実際に使う d2 (`D2` のバイナリ) が v0.9.0 以外だと、対応バージョンと導入方法を表示して失敗する。`PDK_SKIP_D2_VERSION_CHECK=1` を付けると、d2 があるときだけ警告を出してバージョン確認をスキップする。1 以外 (true や yes) ではスキップしない。d2 が無いときはこの変数を付けても導入案内を出して失敗する。
 
 ## ディレクトリ構成
 

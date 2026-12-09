@@ -8,7 +8,9 @@
 # 引数が無いときは PATH の d2 を見る。
 # Makefile は $(firstword $(D2)) を渡す。scripts/render.sh は引数なし (PATH の d2)。
 #
-# PDK_SKIP_D2_VERSION_CHECK=1 のときは警告を出して続行する。
+# PDK_SKIP_D2_VERSION_CHECK=1 のときだけ、バイナリがある場合に限って
+# 警告を出してバージョン判定をスキップする。1 以外 (true や yes) ではスキップしない。
+# d2 が無いときはこの変数を付けても導入案内を出して失敗する。
 # ソースからビルドした d2 は v0.9.0 のタグでも --version が v0.8.1-HEAD になる。
 set -euo pipefail
 
@@ -29,38 +31,52 @@ Windows は ${RELEASE_URL} の d2-${REQUIRED}-windows-amd64.msi を使います�
 EOF
 }
 
-if [ "${PDK_SKIP_D2_VERSION_CHECK:-}" = "1" ]; then
-  echo "warning: PDK_SKIP_D2_VERSION_CHECK=1 のため、d2 のバージョン確認をスキップして続行します。動作確認済みは ${REQUIRED} です。v0.10.x では図のコンパイルに失敗することがあります。" >&2
-  exit 0
+if [[ "$D2_BIN" == */* ]]; then
+  resolved="$D2_BIN"
+else
+  resolved="$(command -v "$D2_BIN" 2>/dev/null || true)"
 fi
 
-if [[ "$D2_BIN" == */* ]]; then
-  if [ ! -x "$D2_BIN" ]; then
-    echo "error: d2 コマンドが見つかりません (${D2_BIN})。" >&2
-    print_install_help
-    exit 1
-  fi
-elif ! command -v "$D2_BIN" >/dev/null 2>&1; then
+# ディレクトリは -x を通る。実行ファイルだけを d2 とみなす。
+if [ -z "$resolved" ] || [ ! -f "$resolved" ] || [ ! -x "$resolved" ]; then
   echo "error: d2 コマンドが見つかりません (${D2_BIN})。" >&2
   print_install_help
   exit 1
 fi
 
-version_output="$("$D2_BIN" --version 2>&1 || true)"
+if [ "${PDK_SKIP_D2_VERSION_CHECK+x}" = "x" ] && [ "$PDK_SKIP_D2_VERSION_CHECK" != "1" ]; then
+  specified="${PDK_SKIP_D2_VERSION_CHECK}"
+  if [ -z "$specified" ]; then
+    specified="空"
+  fi
+  echo "warning: PDK_SKIP_D2_VERSION_CHECK は 1 のときだけバージョン確認をスキップします (指定: ${specified})。" >&2
+fi
+
+if [ "${PDK_SKIP_D2_VERSION_CHECK:-}" = "1" ]; then
+  echo "warning: PDK_SKIP_D2_VERSION_CHECK=1 のため、d2 のバージョン確認をスキップして続行します。動作確認済みは ${REQUIRED} です。v0.10.x では図のコンパイルに失敗することがあります。" >&2
+  exit 0
+fi
+
+if version_output="$("$resolved" --version 2>&1)"; then
+  version_rc=0
+else
+  version_rc=$?
+fi
 actual="$(printf '%s\n' "$version_output" | head -n 1 | tr -d '\r')"
 actual="${actual#"${actual%%[![:space:]]*}"}"
 actual="${actual%"${actual##*[![:space:]]}"}"
 
+if [ "$version_rc" -ne 0 ] || [ -z "$actual" ]; then
+  echo "error: d2 のバージョンを判定できませんでした (${resolved})。" >&2
+  print_install_help
+  exit 1
+fi
+
 # 許可リスト。公式リリースの v0.9.0 のみ。足すときはこの case に追加する。
 case "$actual" in
   v0.9.0) ;;
-  "")
-    echo "error: d2 のバージョンを判定できませんでした (${D2_BIN})。" >&2
-    print_install_help
-    exit 1
-    ;;
   *)
-    echo "error: d2 のバージョンが対応外です (検出: ${actual}、バイナリ: ${D2_BIN})。" >&2
+    echo "error: d2 のバージョンが対応外です (検出: ${actual}、バイナリ: ${resolved})。" >&2
     print_install_help
     exit 1
     ;;

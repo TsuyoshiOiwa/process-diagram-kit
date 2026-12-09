@@ -72,6 +72,7 @@ help:
 # d2 v0.9.0 以外では、対応バージョンと導入方法を表示して失敗する。
 # 既存ターゲットのレシピは変えず、前提だけを足す。
 # 確認するバイナリはレシピが使う $(D2) の先頭 (PATH の d2 とは限らない)。
+# D2 のパスに空白は使えない。$(firstword) とレシピの展開が空白で分かれる。
 .PHONY: check-d2-version
 fmt check build buildpng watch: check-d2-version
 
