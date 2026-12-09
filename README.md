@@ -79,12 +79,13 @@ TSK-000001.desc.label: "作業をする"
 
 ```
 lib/bpmn.d2                  共通ライブラリエントリポイント (色トークン + クラス再公開)
+lib/bpmn-project.d2          二段深い図の入口 (icon-dir の上書き)
 lib/components/              要素別定義 (task / container / event / gateway / data / stroke)
 lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
-scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング)
+scripts/                     補助スクリプト (d2-compile.sh / render.sh / 座標設定)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
@@ -98,7 +99,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
-| `make clean` | `out/` を削除 |
+| `make clean` | `out/` と `tmp/` を削除（強制終了で残った作業ファイルも含む） |
 
 ## 運用フロー (要素 ID 管理)
 
@@ -134,7 +135,9 @@ d2 は import とアイコンパスを、コンパイルするファイルの位
 
 `lib/bpmn-project.d2` は `...@bpmn` の後に `icon-dir` を `../../lib/icons` へ上書きする。上書きは import の後に書く。三段以上は `../` を段数だけ増やし、`icon-dir` も図ファイルから `lib/icons` への同じ相対パスにする。
 
-`make build`、`make watch`、`scripts/render.sh` は、ファイルに書かれた `@../lib` の段数が実際のディレクトリと違うとき、`tmp/` にその段数のシンボリックリンクを作ってからコンパイルする。テンプレート (`@../lib`) を `works/sub/` のようなサブフォルダへコピーした図も、これらのコマンドではビルドできる。`d2` をファイルパスに直接かけるとき、およびエディタのプレビューは、この付け替えをしない。そのときはファイル位置に合わせた相対パス (`examples/project/` は `@../../lib/bpmn-project`) が必要。
+`make build`、`make watch`、`scripts/render.sh` は、ファイルに書かれた `@../lib` の段数が実際のディレクトリと違うとき、`tmp/` 配下のその実行専用の位置にシンボリックリンクを作ってからコンパイルする。テンプレート (`@../lib`) を `works/sub/` のようなサブフォルダへコピーした図も、これらのコマンドではビルドできる。図の中で段数が混在していると、これらのコマンドはエラーにする。`#` のコメントは段数の判定に使わない。`d2` をファイルパスに直接かけるとき、およびエディタのプレビューは、この付け替えをしない。そのときはファイル位置に合わせた相対パス (`examples/project/` は `@../../lib/bpmn-project`) が必要。
+
+Git Bash (Windows) では `ln -s` が既定でコピーを作るか、権限が無いと失敗する。失敗したとき、またはリンクではなく実体ファイルになったときは `cp` でビルドを続ける。このとき `make watch` はコピーを見ているため、元ファイルの編集は追跡されない。編集を追うには WSL を使うか、`MSYS=winsymlinks:nativestrict` と開発者モードで本物のシンボリックリンクを作る。強制終了 (SIGKILL) で残った `tmp/` は `make clean` で削除する。
 
 ## ライセンス
 

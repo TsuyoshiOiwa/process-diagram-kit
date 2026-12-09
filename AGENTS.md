@@ -18,12 +18,14 @@ D2 (D2 Language) で BPMN 風の業務プロセス図を作成するためのテ
 
 ```
 lib/bpmn.d2                  共通ライブラリのエントリポイント (色トークン vars + クラス定義 + 各コンポーネントの再公開)
+lib/bpmn-project.d2          二段深い図の入口 (icon-dir の上書き)
 lib/components/              要素別の定義ファイル (task / container / event / gateway / data / stroke)
 lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
-out/                         ビルド成果物の出力先 (make clean で削除、管理対象外)
+scripts/                     補助スクリプト (d2-compile.sh / render.sh / 座標設定)
+out/                         ビルド成果物の出力先 (make clean で tmp/ とともに削除、管理対象外)
 ```
 
 ## コマンド
@@ -32,9 +34,9 @@ out/                         ビルド成果物の出力先 (make clean で削�
 |---|---|
 | `make fmt` | 全 `.d2` を整形 |
 | `make check` | 全 `.d2` の構文検証 (`d2 validate`) |
-| `make build` | テンプレートとサンプルを `out/` に SVG 出力 |
+| `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make watch` | ライブプレビュー (`FILE=` で対象指定、ポート 39981 固定) |
-| `make clean` | `out/` を削除 |
+| `make clean` | `out/` と `tmp/` を削除 |
 
 ## 作業時のルール
 

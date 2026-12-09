@@ -1,9 +1,12 @@
-D2      := d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf
+# レイアウトとフォントの定義は scripts/d2-flags.sh（d2-compile.sh と共有）
+D2_LAYOUT := $(shell awk -F= '/^D2_LAYOUT=/{print $$2}' scripts/d2-flags.sh)
+D2_FONT   := $(shell awk -F= '/^D2_FONT=/{print $$2}' scripts/d2-flags.sh)
+D2        := d2 --layout=$(D2_LAYOUT) --font-regular=$(D2_FONT)
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
 OUT_DIR := out
 # tmp/ は、import の段数がファイル位置と違う図を build / watch / render.sh が
-# 解決するときの作業領域。段数が一致する図は tmp/ を使わない。
-# make clean は、途中で残った tmp/ も削除する。
+# 解決するときの作業領域。各実行は tmp/ 配下の自分のファイルまたはディレクトリだけを消す。
+# 段数が一致する図は tmp/ を使わない。強制終了で残ったものは make clean が削除する。
 TMP_DIR := tmp
 FILE    ?= examples/pizza-delivery.d2
 FMT     ?= svg
@@ -32,7 +35,6 @@ build:
 		mkdir -p $$(dirname "$$out"); \
 		./scripts/d2-compile.sh "$$f" "$$out" && echo "build: $$out" || status=1; \
 	done; \
-	rm -rf $(TMP_DIR); \
 	exit $$status
 
 ## buildpng:  build の PNG 出力版 (make buildpng)
@@ -46,7 +48,7 @@ watch:
 	mkdir -p $$(dirname "$$out"); \
 	./scripts/d2-compile.sh "$(FILE)" "$$out" --watch --browser 0 --port 39981
 
-## clean:  生成物と tmp/ を削除する
+## clean:  out/ と tmp/ を削除する (強制終了で残った stage も含む)
 clean:
 	rm -rf $(OUT_DIR) $(TMP_DIR)
 

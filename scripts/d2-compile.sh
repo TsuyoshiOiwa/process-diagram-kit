@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # 1 つの .d2 を tala + IPA フォントでコンパイルする。
+# レイアウトとフォントは scripts/d2-flags.sh（Makefile の fmt / validate と同じ）。
 #
 # d2 v0.9.0 は import と icon を、渡したファイルの位置から解決する。
-# ファイルに書かれた @../lib の段数と、実際のディレクトリ深さが一致すればその場でコンパイルする
-# (examples/project/ の @../../lib、templates/ や works/ 直下の @../lib)。
-# 一致しないとき (例: テンプレートの @../lib を works/sub/ に置いた図) は、
-# tmp/ 以下でその段数になる位置へシンボリックリンクを張ってからコンパイルする。
-# リンク先は実ファイルなので、watch 中の編集も追跡できる。
+# ファイルに書かれた @../lib の段数と、実際のディレクトリ深さが一致すればその場でコンパイルする。
+# 一致しないときは、tmp/ 配下のこの実行専用の位置へ置いてからコンパイルする。
+# 消し忘れは make clean が tmp/ ごと削除する。
 #
 # usage: scripts/d2-compile.sh <file.d2> <output> [d2 の追加フラグ...]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=d2-flags.sh
+source "$ROOT/scripts/d2-flags.sh"
 
 FILE="${1:?usage: d2-compile.sh <file.d2> <output> [d2 flags...]}"
 OUT="${2:?usage: d2-compile.sh <file.d2> <output> [d2 flags...]}"
@@ -28,58 +29,104 @@ if [[ ! -f "$SRC" ]]; then
   exit 1
 fi
 
-decision="$(python3 - "$ROOT" "$SRC" << 'PY'
-import os, re, sys
-root, src = sys.argv[1], sys.argv[2]
-text = open(src, encoding="utf-8").read()
-match = re.search(r"@((?:\.\./)+)lib\b", text)
-if not match:
-    print("inplace")
-    raise SystemExit(0)
-prefix = match.group(1) + "lib"
-actual = os.path.relpath(os.path.join(root, "lib"), os.path.dirname(os.path.abspath(src)))
-if prefix == actual:
-    print("inplace")
-else:
-    print("stage", prefix.count(".."))
-PY
-)"
+# 行コメントと行末コメントを除いた本文から @../lib の段数を集める。
+body="$(awk '
+  {
+    sub(/[[:space:]]+#.*$/, "")
+    if ($0 ~ /^[[:space:]]*#/) next
+    if ($0 ~ /^[[:space:]]*$/) next
+    print
+  }
+' "$SRC")"
+rels="$(printf '%s\n' "$body" | grep -oE '@(\.\./)+lib' | sed 's/^@//' | sort -u || true)"
+
+import_rel=""
+if [[ -n "$rels" ]]; then
+  nrels="$(printf '%s\n' "$rels" | grep -c .)"
+  if [[ "$nrels" -gt 1 ]]; then
+    shown="$(printf '%s\n' "$rels" | sed 's/^/@/' | paste -sd' ' -)"
+    echo "d2-compile: import の段数が混在しています ($FILE): $shown" >&2
+    echo "d2-compile: 図内の @../lib は同じ段数にしてください" >&2
+    exit 1
+  fi
+  import_rel="$rels"
+fi
+
+# ファイルのディレクトリから lib/ までの相対パス (例: ../../lib)。
+actual_lib_rel() {
+  local dir="$1" root="$2" d parent steps=0 rel="" i=0
+  d="$(cd "$dir" && pwd)"
+  root="$(cd "$root" && pwd)"
+  while [[ "$d" != "$root" ]]; do
+    parent="$(dirname "$d")"
+    if [[ "$parent" == "$d" ]]; then
+      return 1
+    fi
+    d="$parent"
+    steps=$((steps + 1))
+  done
+  while [[ "$i" -lt "$steps" ]]; do
+    rel+="../"
+    i=$((i + 1))
+  done
+  printf '%s\n' "${rel}lib"
+}
 
 stage=""
-stage_dir=""
+owned=""
 cleanup() {
-  if [[ -n "$stage" ]]; then
+  if [[ -n "$owned" && -d "$owned" ]]; then
+    rm -rf "$owned"
+  elif [[ -n "$stage" ]]; then
     rm -f "$stage"
   fi
-  if [[ -n "$stage_dir" ]]; then
-    dir="$stage_dir"
-    while [[ "$dir" == "$ROOT/tmp"* && "$dir" != "$ROOT" ]]; do
-      rmdir "$dir" 2>/dev/null || break
-      dir="$(dirname "$dir")"
-    done
+  if [[ -d "$ROOT/tmp" ]]; then
+    rmdir "$ROOT/tmp" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
 
 compile_path="$SRC"
-if [[ "$decision" == stage\ * ]]; then
-  n="${decision#stage }"
-  stage_dir="$ROOT/tmp"
-  i=1
-  while [[ "$i" -lt "$n" ]]; do
-    stage_dir+="/d${i}"
-    i=$((i + 1))
-  done
-  mkdir -p "$stage_dir"
-  stage="$stage_dir/stage-$$-$(basename "$SRC")"
-  ln -sfn "$SRC" "$stage"
-  compile_path="$stage"
-  echo "stage: $FILE -> ${stage#"$ROOT"/} ($decision)" >&2
+if [[ -n "$import_rel" ]]; then
+  if ! actual="$(actual_lib_rel "$(dirname "$SRC")" "$ROOT")"; then
+    echo "d2-compile: ファイルがリポジトリ外です ($FILE)" >&2
+    exit 1
+  fi
+  if [[ "$import_rel" != "$actual" ]]; then
+    n="$(printf '%s' "$import_rel" | grep -o '\.\./' | wc -l | tr -d '[:space:]')"
+    unique="stage-$$-${RANDOM}"
+    mkdir -p "$ROOT/tmp"
+    if [[ "$n" -le 1 ]]; then
+      stage="$ROOT/tmp/${unique}-$(basename "$SRC")"
+    else
+      owned="$ROOT/tmp/${unique}"
+      stage_dir="$owned"
+      extra=$((n - 2))
+      i=0
+      while [[ "$i" -lt "$extra" ]]; do
+        stage_dir+="/d${i}"
+        i=$((i + 1))
+      done
+      mkdir -p "$stage_dir"
+      stage="$stage_dir/$(basename "$SRC")"
+    fi
+    # Git Bash の ln -s は既定でコピーになる、または権限不足で失敗する。
+    # リンクでなければコピーしてビルドを続ける。watch の編集追跡はリンクのときだけ有効。
+    if ln -sfn "$SRC" "$stage" 2>/dev/null && [[ -L "$stage" ]]; then
+      echo "stage: $FILE -> ${stage#"$ROOT"/} (stage $n, link)" >&2
+    else
+      rm -f "$stage"
+      cp "$SRC" "$stage"
+      echo "stage: $FILE -> ${stage#"$ROOT"/} (stage $n, copy)" >&2
+      echo "d2-compile: シンボリックリンクを作れなかったためコピーしました。make watch では元ファイルの編集は追跡されません ($FILE)" >&2
+    fi
+    compile_path="$stage"
+  fi
 fi
 
 mkdir -p "$(dirname "$OUT")"
-d2 --layout=tala \
-  --font-regular="$ROOT/fonts/opentype/ipafont-gothic/ipag.ttf" \
+d2 --layout="$D2_LAYOUT" \
+  --font-regular="$D2_FONT" \
   "$@" \
   "$compile_path" \
   "$OUT"
