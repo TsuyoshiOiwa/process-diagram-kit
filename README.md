@@ -102,10 +102,48 @@ out/                         ビルド成果物の出力先 (管理対象外)
 
 ## 運用フロー (要素 ID 管理)
 
-`examples/` の実例のように、`component-list.md` で
+`examples/project/` の実例のように、`examples/project/component-list.md` で
 アクター (POL)・ユースケース (UC)・タスク (TSK) などの要素 ID 台帳を管理し、
 図ファイルではキー = 要素 ID (例: `TSK-000001`) として参照する運用を想定しています。
-実例: `examples/component-list.md` / `examples/UC-01001.d2`
+実例: `examples/project/component-list.md` / `examples/project/UC-01004.d2`
+
+## サンプル
+
+`examples/` 配下のファイルと、それぞれが何を示すサンプルかは次のとおりです。
+使える要素の見本は [`examples/component-check.d2`](examples/component-check.d2) (要素カタログ) を開いてください。
+
+| ファイル | 何を示すサンプルか |
+|---|---|
+| [`examples/pizza-delivery.d2`](examples/pizza-delivery.d2) | ピザ配達プロセス。冒頭のプレビュー画像の元 |
+| [`examples/component-check.d2`](examples/component-check.d2) | 全要素の見た目を確認する動作確認用の図 (要素カタログ) |
+| [`examples/library-usecase01.d2`](examples/library-usecase01.d2) | 図書館の貸し出しフロー (貸出と予約分岐) |
+| [`examples/example-task.d2`](examples/example-task.d2) | タスク単体の見た目 |
+| [`examples/notification-flow.d2`](examples/notification-flow.d2) | 独自拡張 (通知フローと通知イベント) |
+| [`examples/project/component-list.md`](examples/project/component-list.md) | 要素 ID の台帳 (POL / UC / TSK など) |
+| [`examples/project/BUC-01001.d2`](examples/project/BUC-01001.d2) | 業務ユースケース: 知識の新規登録 |
+| [`examples/project/BUC-01002.d2`](examples/project/BUC-01002.d2) | 業務ユースケース: 知識の更新 |
+| [`examples/project/UC-01003.d2`](examples/project/UC-01003.d2) | ユースケース: 記憶原本基本情報の更新 |
+| [`examples/project/UC-01004.d2`](examples/project/UC-01004.d2) | ユースケース: 記憶原本の登録 |
+| [`examples/project/UC-01005.d2`](examples/project/UC-01005.d2) | ユースケース: 知識構築タスクの結果確認・レビュー |
+| [`examples/project/UC-01006.d2`](examples/project/UC-01006.d2) | ユースケース: 知識の公開 |
+| [`examples/project/UC-01007.d2`](examples/project/UC-01007.d2) | ユースケース: 知識の公開中止 |
+| [`examples/project/UC-01008.d2`](examples/project/UC-01008.d2) | ユースケース: 記憶原本の再アップロード |
+| [`examples/project/UC-03001.d2`](examples/project/UC-03001.d2) | ユースケース: 知識の構築 |
+
+台帳の UC-01001（知識の新規登録）と UC-01002（知識の更新）に対応する図ファイルは v0.2.0 で削除済みです。今の図は `examples/project/BUC-01001.d2` / `examples/project/BUC-01002.d2` と、分割後の `examples/project/UC-01004.d2`〜`examples/project/UC-01008.d2` です。
+
+冒頭の `examples/preview.png` は、次のコマンドで `examples/pizza-delivery.d2` から再生成できます (d2 v0.9.0、`--layout=tala`、IPA フォント)。`examples/` 直下の図は、ファイル位置から `../lib` を解決できるため、このコマンドをリポジトリ直下で実行します。
+
+```bash
+d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
+  examples/pizza-delivery.d2 examples/preview.png
+```
+
+要素カタログと通知フローの描画例です。同じコマンドで入力の `.d2` と出力先を入れ替えて再生成できます。
+
+<img src="examples/component-check.png" width="720" alt="examples/component-check.d2 を d2 v0.9.0 で描画した要素カタログ">
+
+<img src="examples/notification-flow.png" width="720" alt="examples/notification-flow.d2 を d2 v0.9.0 で描画した通知フロー">
 
 ## AI 支援での作図 (opencode)
 

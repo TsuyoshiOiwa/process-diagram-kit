@@ -63,7 +63,7 @@ title.near: top-center
 ### タスク (テンプレート)
 
 キーに要素 ID (`TSK-001001` 等) を使う。ラベルは重ね書きせず、キー名 (要素 ID) を
-タスク名としてそのまま表示し、処理内容は `desc.label` に書く (実例: `works/UC-01001.d2`)。
+タスク名としてそのまま表示し、処理内容は `desc.label` に書く (実例: `examples/project/UC-01004.d2`)。
 
 ```d2
 TSK-001001: @../lib/components/task.task

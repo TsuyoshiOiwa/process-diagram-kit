@@ -7,7 +7,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 
 - 要素・フローの定義方法は `bpmn-diagram` スキルを参照 (本スキルは**配置のみ**を扱う)
 - 座標調整の実績ある手順と tala レイアウトの挙動知見を集約している
-- 実例: `works/library-usecase01.d2` (調整履歴: `history.txt`)
+- 実例: `examples/library-usecase01.d2`
 
 ## ツール
 
