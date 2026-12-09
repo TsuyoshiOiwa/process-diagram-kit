@@ -14,6 +14,8 @@
   並行する `make watch` の作業ファイルは消さない）(#6)
 - `templates/process.d2` を整形済みにし、`make fmt` を繰り返しても
   追跡対象の `.d2` に差分が出ないようにした (#6)
+- `make check` は未定義の `.class` 名を検知しない
+  （d2 v0.9.0 は警告を出さない。クラス一覧は `lib/components` の `classes:`）(#6)
 
 ### 変更
 

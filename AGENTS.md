@@ -38,6 +38,8 @@ out/                         ビルド成果物の出力先 (make clean で tmp/
 | `make watch` | ライブプレビュー (`FILE=` で対象指定、ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` を削除 |
 
+`make check` は未定義の `.class` 名を検知しない（クラス一覧は `lib/components` の `classes:` を参照）。
+
 ## 作業時のルール
 
 - BPMN 図 (`.d2`) を作成・編集するときは `bpmn-diagram` スキルを読み込む (新規図の作成手順・要素カタログ・接続・レイアウトの規約・D2 の制約はスキル側に集約している)

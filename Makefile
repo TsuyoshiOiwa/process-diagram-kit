@@ -41,6 +41,7 @@ check:
 	@status=0; \
 	dir=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf "$$dir"' EXIT; \
+	trap 'exit 1' INT TERM HUP; \
 	for f in $$(find lib -name '*.d2' 2>/dev/null); do \
 		$(D2_CMD) validate "$$f" && echo "check: $$f" || status=1; \
 	done; \

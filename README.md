@@ -101,6 +101,8 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` を削除（強制終了で残った作業ファイルも含む） |
 
+`make check` は未定義の `.class` 名を検知しない（クラス一覧は `lib/components` の `classes:` を参照）。
+
 ## 運用フロー (要素 ID 管理)
 
 `examples/` の実例のように、`component-list.md` で
