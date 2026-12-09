@@ -89,6 +89,8 @@ scripts/                     補助スクリプト (座標一括設定・単一�
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
 
+`examples/` 配下の各ファイルの用途は、下の「サンプル」にまとめています。
+
 ## コマンド
 
 | コマンド | 内容 |
@@ -132,17 +134,16 @@ out/                         ビルド成果物の出力先 (管理対象外)
 
 台帳の UC-01001（知識の新規登録）と UC-01002（知識の更新）に対応する図ファイルは v0.2.0 で削除済みです。今の図は `examples/project/BUC-01001.d2` / `examples/project/BUC-01002.d2` と、`examples/project/UC-01003.d2`、分割後の `examples/project/UC-01004.d2`〜`examples/project/UC-01008.d2`、`examples/project/UC-03001.d2` です。
 
-冒頭の `examples/preview.png` は、次のコマンドで `examples/pizza-delivery.d2` から再生成できます (d2 v0.9.0、`--layout=tala`)。`examples/` 直下の図は、ファイル位置から `../lib` を解決できるため、このコマンドをリポジトリ直下で実行します。見出しは semibold / bold で描かれるため、本文と同じ IPA ゴシック (`fonts/opentype/ipafont-gothic/ipag.ttf`) を `--font-semibold` と `--font-bold` にも指定します。リポジトリに別の太字ファイルは無いので、3 つとも同じファイルです。指定しないと日本語の見出しが環境のフォントで補われ、字形が変わります。掲載中の `examples/preview.png` は、この指定を足す前からリポジトリにある画像のままです。
+冒頭の `examples/preview.png` は、次のコマンドで `examples/pizza-delivery.d2` から再生成できます (d2 v0.9.0、`--layout=tala`)。これは `make buildpng` と `scripts/render.sh` と同じく、`--font-regular` だけを IPA ゴシック (`fonts/opentype/ipafont-gothic/ipag.ttf`) に指定します。`examples/` 直下の図は、ファイル位置から `../lib` を解決できるため、このコマンドをリポジトリ直下で実行します。
 
 ```bash
-d2 --layout=tala \
-  --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
-  --font-semibold=./fonts/opentype/ipafont-gothic/ipag.ttf \
-  --font-bold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
   examples/pizza-delivery.d2 examples/preview.png
 ```
 
-要素カタログと通知フローの描画例です。同じコマンドで入力の `.d2` と出力先を入れ替えて再生成できます。
+`--font-bold`、`--font-semibold`、`--font-italic` は指定していません。これらの字形は環境のフォントで補われるため、再生成すると文字の字形が少し変わることがあります。配置は `--font-regular` だけで決まるので、`make buildpng` の出力と揃います。掲載中の `examples/preview.png` は main にある画像のままです。
+
+要素カタログと通知フローの描画例は、上と同じコマンドで作っています。入力の `.d2` と出力先を入れ替えて再生成できます。
 
 <img src="examples/component-check.png" width="720" alt="examples/component-check.d2 を d2 v0.9.0 で描画した要素カタログ">
 
