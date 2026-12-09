@@ -71,9 +71,10 @@ help:
 
 # d2 v0.9.0 以外では、対応バージョンと導入方法を表示して失敗する。
 # 既存ターゲットのレシピは変えず、前提だけを足す。
+# 確認するバイナリはレシピが使う $(D2) の先頭 (PATH の d2 とは限らない)。
 .PHONY: check-d2-version
 fmt check build buildpng watch: check-d2-version
 
-## check-d2-version: d2 が動作確認済みの v0.9.0 であることを確認する
+## check-d2-version: 使う d2 が動作確認済みの v0.9.0 であることを確認する
 check-d2-version:
-	@./scripts/check-d2-version.sh
+	@./scripts/check-d2-version.sh "$(firstword $(D2))"
