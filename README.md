@@ -57,7 +57,7 @@ TSK-000001.desc.label: "作業をする"
 ## 独自拡張 (BPMN 非標準)
 
 標準 BPMN では書きにくい「同一プール内の特定ユーザー宛ての非同期通知」を表すため、
-次の 3 つの独自クラスを追加している。仕様の詳細は `examples/notification-flow.d2` と
+次の 3 種類の独自拡張 (通知イベントのクラス 4 種と `notification-flow`) を追加している。仕様の詳細は `examples/notification-flow.d2` と
 `.opencode/skills/bpmn-diagram/SKILL.md` を参照。
 
 - `start-notification-catch-event` / `intermediate-notification-catch-event`:
