@@ -133,15 +133,35 @@ d2 は import とアイコンパスを、コンパイルするファイルの位
 ...@../../lib/bpmn-project
 ```
 
-`lib/bpmn-project.d2` は `...@bpmn` の後に `icon-dir` を `../../lib/icons` へ上書きする。上書きは import の後に書く。三段以上は `../` を段数だけ増やし、`icon-dir` も図ファイルから `lib/icons` への同じ相対パスにする。
+`lib/bpmn-project.d2` は `...@bpmn` の後に `icon-dir` を `../../lib/icons` へ上書きする。上書きは import の後に書く。三段以上は `../` を段数だけ増やし、`icon-dir` も図ファイルから `lib/icons` への同じ相対パスにする。`works/a/b/my.d2`（リポジトリ直下から三段）に、そのままコピーして置ける例:
 
-`make build`、`make watch`、`scripts/render.sh` は、import 行に書かれた `@../lib` の段数が実際のディレクトリと違うとき、`tmp/` 配下のその実行専用のディレクトリ（`mktemp -d`）にシンボリックリンクを作ってからコンパイルする。段数を見るのは `...@` と `キー: @` の行だけである。ラベルや Markdown の文字列、`#` コメントは数えない。図の中の import 行で段数が混在していると、これらのコマンドはエラーにする。テンプレート (`@../lib`) を `works/sub/` のようなサブフォルダへコピーした図も、これらのコマンドではビルドできる。`d2` をファイルパスに直接かけるとき、およびエディタのプレビューは、この付け替えをしない。そのときはファイル位置に合わせた相対パス (`examples/project/` は `@../../lib/bpmn-project`) が必要。
+```d2
+...@../../../lib/bpmn
+vars: {
+  bpmn.icon-dir: "../../../lib/icons"
+}
+
+direction: right
+
+開始.class: start-none-event
+開始: 開始
+TSK-000001: @../../../lib/components/task.task
+TSK-000001.desc.label: "作業をする"
+終了.class: end-none-event
+終了: 完了
+
+開始 -> TSK-000001 -> 終了
+```
+
+`vars` は `...@../../../lib/bpmn` の後に書く。`icon-dir` を書き忘れると、SVG は `failed to bundle ../lib/icons/marker-loop.svg` で失敗する。図から `lib/icons` への相対パスを、spread の後に上書きする。
+
+`make build`、`make watch`、`scripts/render.sh` は、import 行に書かれた `@../lib` の段数が実際のディレクトリと違うとき、`tmp/` 配下のその実行専用のディレクトリ（`mktemp -d`）にシンボリックリンクを作ってからコンパイルする。段数を見るのは `...@` と `キー: @` の行だけである。ラベルや `#` コメント、`|md` から次の `|` までの Markdown ブロックは数えない。図の中の import 行で段数が混在していると、これらのコマンドはエラーにする。テンプレート (`@../lib`) を `works/sub/` のようなサブフォルダへコピーした図も、これらのコマンドではビルドできる。`d2` をファイルパスに直接かけるとき、およびエディタのプレビューは、この付け替えをしない。そのときはファイル位置に合わせた相対パス (`examples/project/` は `@../../lib/bpmn-project`) が必要。
 
 段数が合わずに付け替える図は、同じ階層の別ファイル（`@./helper` や `icon: ./pic.svg`）を相対パスで参照できない。リンクは図ファイル 1 つと `lib/` だけを置く。`scripts/d2-compile.sh` のプロセスだけに SIGINT を送ると、子プロセスの d2 が残り `tmp/` が残ることがある。端末の Ctrl-C（`make watch` を含む）では片づく。残った `tmp/` は `make clean` で削除する。
 
-d2 本体は `D2_BIN`（既定 `d2`）、レイアウトは `D2_LAYOUT`（既定 `tala`）。`make build D2_LAYOUT=dagre` はレイアウトを差し替える。`make build D2=/path/to/d2` または `D2='/path/to/d2 --layout=tala'` は先頭の語で `D2_BIN` を上書きする。定義は `scripts/d2-flags.sh`。
+d2 本体は `D2_BIN`（既定 `d2`）、レイアウトは `D2_LAYOUT`（既定 `tala`）。`make build D2_LAYOUT=dagre` はレイアウトを差し替える。`make build D2=/path/to/d2` は、そのパスを `D2_BIN` にする。`D2='d2 --layout=elk'` のように引数を付けても、使うのは先頭の語だけなので、レイアウトは `D2_LAYOUT` のままである。パスに空白がある `D2='/Program Files/d2/d2.exe'` は空白で切れるため使えない。空白のないパスにする。定義は `scripts/d2-flags.sh`。
 
-Git Bash (Windows) では `ln -s` が既定でコピーを作るか、権限が無いと失敗する。失敗したとき、またはリンクではなく実体ファイルになったときは `cp` でビルドを続ける。このとき `make watch` はコピーを見ているため、元ファイルの編集は追跡されない。編集を追うには WSL を使うか、`MSYS=winsymlinks:nativestrict` と開発者モードで本物のシンボリックリンクを作る。強制終了 (SIGKILL) で残った `tmp/` は `make clean` で削除する。
+Git Bash (Windows) では、シンボリックリンクを作れないときビルドが自動でファイルのコピーに切り替わる。`ln -s` が失敗した場合も、リンクではなく実体ファイルになった場合も同じである。コピーのあいだ `make watch` は元ファイルの編集を追跡しない。編集を追うには WSL を使うか、`MSYS=winsymlinks:nativestrict` と開発者モードで本物のシンボリックリンクを作る。強制終了 (SIGKILL) で残った `tmp/` は `make clean` で削除する。
 
 ## ライセンス
 

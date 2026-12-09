@@ -73,12 +73,22 @@ fi
 # ラベルや Markdown の文字列中の @../lib は数えない。
 # 行コメントと行末コメントも除く。
 body="$(awk '
+  BEGIN { inblock = 0 }
   {
-    sub(/[[:space:]]+#.*$/, "")
-    if ($0 ~ /^[[:space:]]*#/) next
-    if ($0 ~ /^[[:space:]]*$/) next
-    if ($0 ~ /^[[:space:]]*\.\.\.@(\.\.\/)+lib/) { print; next }
-    if ($0 ~ /^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*@(\.\.\/)+lib/) { print; next }
+    if (inblock) {
+      if ($0 ~ /^[[:space:]]*\|[[:space:]]*$/) inblock = 0
+      next
+    }
+    line = $0
+    sub(/[[:space:]]+#.*$/, "", line)
+    if (line ~ /^[[:space:]]*#/) next
+    if (line ~ /^[[:space:]]*$/) next
+    if (line ~ /\|md[[:space:]]*$/ || line ~ /:[[:space:]]*\|[[:space:]]*$/) {
+      inblock = 1
+      next
+    }
+    if (line ~ /^[[:space:]]*\.\.\.@(\.\.\/)+lib/) { print line; next }
+    if (line ~ /^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*@(\.\.\/)+lib/) { print line; next }
   }
 ' "$SRC")"
 rels="$(printf '%s\n' "$body" | grep -oE '@(\.\./)+lib' | sed 's/^@//' | sort -u || true)"

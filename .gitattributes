@@ -1,0 +1,4 @@
+# Git Bash の core.autocrlf=true でも、チェックアウトを LF のままにする。
+# CRLF だと make が env: 'bash\r' で失敗する。
+*.sh text eol=lf
+Makefile text eol=lf
