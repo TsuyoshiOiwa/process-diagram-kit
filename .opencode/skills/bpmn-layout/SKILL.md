@@ -15,7 +15,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 |---|---|
 | `./scripts/render.sh <file.d2> [png\|svg]` | 単一ファイルを tala + IPA フォントで `out/` に高速ビルド (反復確認用) |
 | `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`--unset NODE.top` で行削除) |
-| `make fmt` / `make check` | 整形・構文検証 |
+| `make fmt` / `make check` | 整形・検証 (check は import の解決も含む) |
 | `make buildpng` | 全図を `out/` に PNG 出力 (最終確認) |
 | `make watch FILE=works/xxx.d2` | ライブプレビュー (ポート 39981) |
 

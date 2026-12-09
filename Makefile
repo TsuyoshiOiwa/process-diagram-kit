@@ -30,10 +30,21 @@ FMT     ?= svg
 fmt:
 	@for f in $(SRCS); do $(D2_CMD) fmt $$f && echo "fmt: $$f"; done
 
-## check:  全 .d2 ファイルの構文を検証する (CI 用)
+## check:  全 .d2 を検証する (CI 用)
+##         d2 v0.9.0 の validate は import の実在を見ない。
+##         lib/ は $(D2_CMD) で validate する。D2_BIN と D2_LAYOUT は
+##         scripts/d2-flags.sh と共有し、make D2= と make D2_LAYOUT= が効く。
+##         templates / examples / works は make build と同じ d2-compile.sh で
+##         コンパイルする (出力先だけ一時ディレクトリ)。
+##         消すのはその一時ディレクトリだけ。tmp/ の他の実行分は消さない。
 check:
 	@status=0; \
-	for f in $(SRCS); do $(D2_CMD) validate $$f || status=1; done; \
+	dir=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf "$$dir"' EXIT; \
+	for f in $$(find lib -name '*.d2' 2>/dev/null); do \
+		$(D2_CMD) validate "$$f" && echo "check: $$f" || status=1; \
+	done; \
+	$(MAKE) --no-print-directory build OUT_DIR="$$dir" FMT=svg || status=1; \
 	exit $$status
 
 ## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダも対象)

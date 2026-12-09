@@ -33,7 +33,7 @@ out/                         ビルド成果物の出力先 (make clean で tmp/
 | コマンド | 内容 |
 |---|---|
 | `make fmt` | 全 `.d2` を整形 |
-| `make check` | 全 `.d2` の構文検証 (`d2 validate`) |
+| `make check` | 全 `.d2` を検証する。図は `make build` と同じ条件でコンパイルし、import の解決も確認する |
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make watch` | ライブプレビュー (`FILE=` で対象指定、ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` を削除 |
