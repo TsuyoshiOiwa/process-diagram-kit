@@ -23,6 +23,8 @@
 - `make clean` は `out/` と `tmp/` を削除する
 - `d2` をファイルに直接かけるときは付け替えをしない。二段深い図は
   `@../../lib` と `lib/bpmn-project.d2` を使う
+- 動作確認済みの d2 を v0.9.0 に固定した (AGENTS.md、`lib/bpmn.d2` ヘッダ、opencode スキル)。v0.10.x は未対応
+- d2 が v0.9.0 でないとき、`make fmt` / `check` / `build` / `buildpng` / `watch` と `scripts/render.sh` は対応バージョンと導入方法を表示して失敗する
 
 ## v0.2.0 (2026-10-15)
 

@@ -8,6 +8,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 - 完成イメージ: `examples/pizza-delivery.d2`
 - 要素の実定義: `lib/components/*.d2` (本スキルと矛盾する場合は実定義を優先)
 - レイアウト (direction・top/left 等の座標調整) は `bpmn-layout` スキルで扱う (タイトルの `title.near` は固定値のみ使用)
+- 使用する d2 は v0.9.0 (動作確認済み)。v0.10.x では図のコンパイルに失敗する
 
 ## 作成ワークフロー
 

@@ -6,6 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+"$ROOT/scripts/check-d2-version.sh"
 
 FILE="${1:?usage: render.sh <file.d2> [png|svg]}"
 FMT="${2:-png}"

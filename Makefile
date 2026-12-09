@@ -68,3 +68,12 @@ clean:
 ## help:   Make ターゲットの一覧を表示する
 help:
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## //'
+
+# d2 v0.9.0 以外では、対応バージョンと導入方法を表示して失敗する。
+# 既存ターゲットのレシピは変えず、前提だけを足す。
+.PHONY: check-d2-version
+fmt check build buildpng watch: check-d2-version
+
+## check-d2-version: d2 が動作確認済みの v0.9.0 であることを確認する
+check-d2-version:
+	@./scripts/check-d2-version.sh
