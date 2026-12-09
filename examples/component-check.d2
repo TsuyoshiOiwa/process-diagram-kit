@@ -301,3 +301,21 @@ direction: right
   class: data-association
   label: 派生
 }
+
+# ------------------------------------------------------------
+# テキスト注釈 (components/annotation.d2)
+#   1 行と 2 行。タスクへは association (点線・矢印なし) で結ぶ
+#   本文の改行は行末の \ 。最後の行には \ を付けない
+# ------------------------------------------------------------
+一行注記: @../lib/components/annotation.text-annotation
+一行注記.body: |md
+  1行の注釈
+|
+補償タスク -- 一行注記: {class: association}
+
+二行注記: @../lib/components/annotation.text-annotation
+二行注記.body: |md
+  2行の注釈。\
+  括弧は本文の高さに合う
+|
+逐次マルチインスタンスタスク -- 二行注記: {class: association}
