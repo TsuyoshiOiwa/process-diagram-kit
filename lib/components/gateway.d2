@@ -20,7 +20,11 @@
 #   - SVG アイコン側に菱形の外枠が含まれるため、クラスは
 #     shape: image でアイコンをそのまま表示する
 #     (D2 側での枠描画・色指定は不要)
-#   - ラベルは菱形の外上部に配置 (label.near: outside-top-center)
+#   - ラベルの位置は固定しない (label.near を書かない)。
+#     d2 v0.9.0 の TALA は、空いている側にラベルを置く。
+#     outside-top-center に固定すると、上から接続する
+#     エッジの矢じりがラベルに重なる。下側に固定すると、
+#     下へ出る分岐がラベルを貫く (issue #5)
 #
 # アイコンパスについて:
 #   クラス内の icon は「図ファイルの位置」基準で解決されるため、
@@ -34,7 +38,6 @@ classes: {
   exclusive-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-exclusive.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -43,7 +46,6 @@ classes: {
   parallel-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-parallel.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -52,7 +54,6 @@ classes: {
   inclusive-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-inclusive.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -61,7 +62,6 @@ classes: {
   complex-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-complex.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -70,7 +70,6 @@ classes: {
   event-based-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-event-based.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48

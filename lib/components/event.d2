@@ -28,7 +28,10 @@
 #   - SVG アイコン側に外枠の円 (単一 / 二重 / 太線) が
 #     含まれるため、クラスは shape: image でアイコンを
 #     そのまま表示する (D2 側での枠描画・色指定は不要)
-#   - ラベルは円の外上部に配置 (label.near: outside-top-center)
+#   - ラベルの位置は固定しない (label.near を書かない)。
+#     d2 v0.9.0 の TALA は、空いている側にラベルを置く。
+#     outside-top-center に固定すると、上から接続する
+#     エッジの矢じりがラベルに重なる (issue #5)
 #
 # アイコンパスについて:
 #   クラス内の icon は「図ファイルの位置」基準で解決されるため、
@@ -45,7 +48,6 @@ classes: {
   start-none-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-none-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -54,7 +56,6 @@ classes: {
   start-message-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-message-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -63,7 +64,6 @@ classes: {
   start-timer-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-timer-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -72,7 +72,6 @@ classes: {
   start-conditional-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-conditional-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -81,7 +80,6 @@ classes: {
   start-signal-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-signal-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -90,7 +88,6 @@ classes: {
   start-multiple-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-multiple-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -99,7 +96,6 @@ classes: {
   start-parallel-multiple-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-parallel-multiple-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -108,7 +104,6 @@ classes: {
   start-escalation-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-escalation-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -117,7 +112,6 @@ classes: {
   start-error-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-error-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -130,7 +124,6 @@ classes: {
   intermediate-none-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-none-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -139,7 +132,6 @@ classes: {
   intermediate-message-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-message-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -148,7 +140,6 @@ classes: {
   intermediate-message-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-message-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -157,7 +148,6 @@ classes: {
   intermediate-timer-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-timer-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -166,7 +156,6 @@ classes: {
   intermediate-conditional-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-conditional-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -175,7 +164,6 @@ classes: {
   intermediate-link-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-link-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -184,7 +172,6 @@ classes: {
   intermediate-link-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-link-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -193,7 +180,6 @@ classes: {
   intermediate-signal-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-signal-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -202,7 +188,6 @@ classes: {
   intermediate-signal-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-signal-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -211,7 +196,6 @@ classes: {
   intermediate-multiple-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-multiple-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -220,7 +204,6 @@ classes: {
   intermediate-multiple-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-multiple-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -229,7 +212,6 @@ classes: {
   intermediate-parallel-multiple-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-parallel-multiple-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -238,7 +220,6 @@ classes: {
   intermediate-escalation-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-escalation-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -247,7 +228,6 @@ classes: {
   intermediate-escalation-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-escalation-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -256,7 +236,6 @@ classes: {
   intermediate-compensation-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-compensation-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -265,7 +244,6 @@ classes: {
   intermediate-compensation-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-compensation-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -274,7 +252,6 @@ classes: {
   intermediate-cancel-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-cancel-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -283,7 +260,6 @@ classes: {
   intermediate-error-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-error-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -306,7 +282,6 @@ classes: {
   start-notification-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/start-notification-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -315,7 +290,6 @@ classes: {
   intermediate-notification-catch-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-notification-catch-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -324,7 +298,6 @@ classes: {
   intermediate-notification-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/intermediate-notification-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -333,7 +306,6 @@ classes: {
   end-notification-throw-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-notification-throw-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -346,7 +318,6 @@ classes: {
   end-none-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-none-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -355,7 +326,6 @@ classes: {
   end-message-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-message-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -364,7 +334,6 @@ classes: {
   end-escalation-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-escalation-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -373,7 +342,6 @@ classes: {
   end-error-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-error-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -382,7 +350,6 @@ classes: {
   end-cancel-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-cancel-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -391,7 +358,6 @@ classes: {
   end-compensation-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-compensation-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -400,7 +366,6 @@ classes: {
   end-signal-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-signal-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -409,7 +374,6 @@ classes: {
   end-multiple-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-multiple-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
@@ -418,7 +382,6 @@ classes: {
   end-terminate-event: {
     shape: image
     icon: ${bpmn.icon-dir}/end-terminate-event.svg
-    label.near: outside-top-center
     style.font-size: 12
     width: 48
     height: 48
