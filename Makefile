@@ -5,7 +5,7 @@ TMP_DIR := tmp
 FILE    ?= examples/pizza-delivery.d2
 FMT     ?= svg
 
-.PHONY: fmt check build buildpng watch clean help
+.PHONY: fmt check build buildpng verify-out watch clean help
 
 ## fmt:    全 .d2 ファイルを整形する
 fmt:
@@ -35,6 +35,61 @@ build:
 ## buildpng:  build の PNG 出力版 (make buildpng)
 buildpng:
 	@$(MAKE) build FMT=png
+
+## verify-out: templates / examples / works の SVG と PNG が $(OUT_DIR) にあることを確認する
+##             出力先は OUT_DIR を使う。CI は make verify-out を呼ぶ
+verify-out: SHELL := /bin/bash
+verify-out:
+	@set -eu; \
+	status=0; \
+	count=0; \
+	while IFS= read -r src; do \
+		count=$$((count + 1)); \
+		for ext in svg png; do \
+			out="$(OUT_DIR)/$${src%.d2}.$${ext}"; \
+			if [ ! -s "$$out" ]; then \
+				echo "missing or empty: $$out"; \
+				status=1; \
+				continue; \
+			fi; \
+			if [ "$$ext" = svg ]; then \
+				if ! grep -q '<svg' "$$out"; then \
+					echo "svg marker missing: $$out"; \
+					status=1; \
+					continue; \
+				fi; \
+				svg_end=$$(tail -c 32 "$$out" | tr -d ' \t\r\n'); \
+				case "$$svg_end" in \
+					*'</svg>') ;; \
+					*) \
+						echo "svg end marker missing: $$out"; \
+						status=1; \
+						continue; \
+						;; \
+				esac; \
+			else \
+				sig=$$(od -An -t x1 -N 8 "$$out" | tr -d ' \n' | tr 'A-F' 'a-f'); \
+				iend=$$(tail -c 12 "$$out" | od -An -t x1 | tr -d ' \n' | tr 'A-F' 'a-f'); \
+				if [ "$$sig" != "89504e470d0a1a0a" ]; then \
+					echo "png signature mismatch: $$out ($$sig)"; \
+					status=1; \
+					continue; \
+				fi; \
+				if [ "$$iend" != "0000000049454e44ae426082" ]; then \
+					echo "png IEND mismatch: $$out ($$iend)"; \
+					status=1; \
+					continue; \
+				fi; \
+			fi; \
+			echo "ok: $$out"; \
+		done; \
+	done < <(find templates examples works -name '*.d2' | sort); \
+	if [ "$$count" -eq 0 ]; then \
+		echo "no .d2 sources under templates, examples, or works"; \
+		exit 1; \
+	fi; \
+	echo "checked $$count diagrams"; \
+	exit $$status
 
 ## watch:  指定ファイルをライブプレビューする (make watch FILE=examples/foo.d2 / VS Code のポート転送で localhost:39981 を開く)
 ##         実ファイルへのシンボリックリンクを tmp/ に張り (衝突回避のためランダム名) import 解決と編集追跡を両立する

@@ -1,4 +1,4 @@
-# d2 を v0.9.0 に固定し、push と pull_request で構文検証と全図ビルドを行う。
+# d2 を v0.9.0 に固定し、main への push と pull_request で構文検証と全図ビルドを行う。
 # v0.10.x ではこのリポジトリの図がコンパイルできない (#1)。TALA は v0.9.0 に同梱されている。
 # make fmt は実行しない。templates/process.d2 の空白差分は #6 であり、#9 は fmt を要求していない。
 
@@ -6,14 +6,16 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+# ワークフロー名が CI なので、先頭に ci- を付けるとグループ名が ci-CI-... になる。
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -58,39 +60,4 @@ jobs:
         run: make buildpng
 
       - name: SVG と PNG の出力を確認する
-        run: |
-          set -eu
-          status=0
-          count=0
-          while IFS= read -r src; do
-            count=$((count + 1))
-            for ext in svg png; do
-              out="out/${src%.d2}.${ext}"
-              if [ ! -s "${out}" ]; then
-                echo "missing or empty: ${out}"
-                status=1
-                continue
-              fi
-              if [ "${ext}" = "svg" ]; then
-                if ! grep -q '<svg' "${out}"; then
-                  echo "svg marker missing: ${out}"
-                  status=1
-                  continue
-                fi
-              else
-                sig="$(od -An -t x1 -N 8 "${out}" | tr -d ' \n' | tr 'A-F' 'a-f')"
-                if [ "${sig}" != "89504e470d0a1a0a" ]; then
-                  echo "png signature mismatch: ${out} (${sig})"
-                  status=1
-                  continue
-                fi
-              fi
-              echo "ok: ${out}"
-            done
-          done < <(find templates examples works -name '*.d2' | sort)
-          if [ "${count}" -eq 0 ]; then
-            echo "no .d2 sources under templates, examples, or works"
-            exit 1
-          fi
-          echo "checked ${count} diagrams"
-          exit "${status}"
+        run: make verify-out

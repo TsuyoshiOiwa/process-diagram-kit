@@ -1,5 +1,9 @@
 # process-diagram-kit
 
+[![CI](https://github.com/TsuyoshiOiwa/process-diagram-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/TsuyoshiOiwa/process-diagram-kit/actions/workflows/ci.yml)
+
+main への push と pull request では、GitHub Actions が d2 v0.9.0 で図の検証とビルドを実行します。
+
 [D2](https://d2lang.com/) で BPMN 風の業務プロセス図を描くためのテンプレート・クラス定義集と、
 AI エージェント用スキル (opencode) のセットです。
 
