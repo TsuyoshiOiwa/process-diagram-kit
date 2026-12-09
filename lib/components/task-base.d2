@@ -2,7 +2,11 @@
 # タスクテンプレートの共通部
 #
 # lib/components/task.d2 から ...@task-base で広げる。
-# marker.icon は呼び出し側が足す。単体では図にしない。
+# marker.icon は呼び出し側が足す。
+# 図から部分 import しないこと。
+# x: @../lib/components/task-base は icon が無く、
+# ビルドが image shape must include an "icon" field で失敗する
+# (d2 validate は通る)。
 # ============================================================
 grid-rows: 2
 grid-columns: 1

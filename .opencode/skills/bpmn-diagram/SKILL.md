@@ -89,7 +89,17 @@ TSK-001001.desc.label: "知識原本を\nアップロードする"   # 説明文
 | `task.receive-task` | 受信タスク |
 | `task.business-rule-task` | ビジネスルールタスク |
 
-種別アイコン（`user` / `service` / `manual` / `script` / `send` / `receive` / `business-rule`）と、`ad-hoc` / `loop` / `multi-instance` / `compensation` は同じ `marker` を使うため併用できない。どちらか一方のテンプレートを選ぶ。
+種別アイコン（`user` / `service` / `manual` / `script` / `send` / `receive` / `business-rule`）と、`ad-hoc` / `loop` / `multi-instance` / `compensation` は、テンプレートだけでは併用できない。どちらも同じ `marker` を使うため、テンプレートはどちらか一方を選ぶ。
+
+図側でコンテナ自身に `icon` と `icon.near: top-left` を足すと、種別アイコンを左上、`marker` を下中央に同時に出せる（d2 v0.9.0、`--layout=tala` で確認）。コンテナの `icon` はグリッドのセルを占めるため、タスクは縦横に大きくなりやすい。
+
+```d2
+TSK-001002: @../lib/components/task.loop-task
+TSK-001002.icon: ${bpmn.icon-dir}/task-user.svg
+TSK-001002.icon.near: top-left
+```
+
+`lib/components/task-base.d2` は共通部だけで `marker.icon` を持たない。図から部分 import しないこと（`x: @../lib/components/task-base` はビルドが `image shape must include an "icon" field` で失敗する。`d2 validate` は通る）。
 
 アイコン SVG の線は常に黒で、`vars.bpmn.task-stroke` を変えても追従しない。枠の色だけがトークンに従う。
 
@@ -259,7 +269,7 @@ BPMN 規則:
 
 ## D2 の仕様上の制約
 
-- アイコン (marker) は grid の 2 行目に入るため下中央に出る。座標や `near` では位置を指定できない
+- アイコン (marker) は grid の 2 行目に入るため下中央に出る。子要素 (marker) の座標や `near` では位置を指定できない。コンテナ自身の `icon.near` は別で、上の併用例のように左上へ置ける
 - コンテナのサイズは子要素とパディングから自動決定される (最小値の指定は不可)
 - タスク名・説明文 (`desc.label`) は自動折返ししない (長い場合はダブルクォート内の `\n` で改行する)
 - 縦書き不可のため、プール・レーンのラベル帯は横書き・左中央で代用される

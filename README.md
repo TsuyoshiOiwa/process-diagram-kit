@@ -60,7 +60,7 @@ TSK-000001.desc.label: "作業をする"
 [`.opencode/skills/bpmn-diagram/SKILL.md`](.opencode/skills/bpmn-diagram/SKILL.md) の「要素カタログ」が正です。
 タスクはテンプレートの部分 import で、汎用・アドホック・ループ・並列マルチインスタンス・逐次マルチインスタンス・補償・ユーザー・サービス・手動・スクリプト・送信・受信・ビジネスルールの 13 種です。
 
-種別アイコン（user / service / manual / script / send / receive / business-rule）と、ad-hoc / loop / multi-instance / compensation は同じ marker を使うため併用できません。アイコンの線は常に黒で、`vars.bpmn.task-stroke` には追従しません。
+種別アイコン（user / service / manual / script / send / receive / business-rule）と、ad-hoc / loop / multi-instance / compensation は、テンプレートだけでは併用できません。図側でコンテナに `icon` と `icon.near: top-left` を足せば併用できます（タスクは大きくなりやすい。書き方はスキルの要素カタログ）。アイコンの線は常に黒で、`vars.bpmn.task-stroke` には追従しません。
 
 見た目の確認図は [`examples/component-check.d2`](examples/component-check.d2) です。
 
