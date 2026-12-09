@@ -89,6 +89,10 @@ TSK-001001.desc.label: "知識原本を\nアップロードする"   # 説明文
 | `task.receive-task` | 受信タスク |
 | `task.business-rule-task` | ビジネスルールタスク |
 
+種別アイコン（`user` / `service` / `manual` / `script` / `send` / `receive` / `business-rule`）と、`ad-hoc` / `loop` / `multi-instance` / `compensation` は同じ `marker` を使うため併用できない。どちらか一方のテンプレートを選ぶ。
+
+アイコン SVG の線は常に黒で、`vars.bpmn.task-stroke` を変えても追従しない。枠の色だけがトークンに従う。
+
 ### イベント (クラス・36種 + 独自拡張 4種)
 
 クラス名の規則: `start-<種別>-event` / `intermediate-<種別>-<catch|throw>-event` / `end-<種別>-event`
@@ -255,7 +259,7 @@ BPMN 規則:
 
 ## D2 の仕様上の制約
 
-- アイコン (marker) の位置はレイアウトエンジンが決める (座標指定は不可)
+- アイコン (marker) は grid の 2 行目に入るため下中央に出る。座標や `near` では位置を指定できない
 - コンテナのサイズは子要素とパディングから自動決定される (最小値の指定は不可)
 - タスク名・説明文 (`desc.label`) は自動折返ししない (長い場合はダブルクォート内の `\n` で改行する)
 - 縦書き不可のため、プール・レーンのラベル帯は横書き・左中央で代用される

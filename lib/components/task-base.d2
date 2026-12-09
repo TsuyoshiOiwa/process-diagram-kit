@@ -1,0 +1,32 @@
+# ============================================================
+# タスクテンプレートの共通部
+#
+# lib/components/task.d2 から ...@task-base で広げる。
+# marker.icon は呼び出し側が足す。単体では図にしない。
+# ============================================================
+grid-rows: 2
+grid-columns: 1
+horizontal-gap: 0
+vertical-gap: 6
+style: {
+  fill: ${bpmn.task-fill}
+  stroke: ${bpmn.task-stroke}
+  stroke-width: 2
+  border-radius: 6
+  font-size: 18
+}
+desc: {
+  shape: text
+  # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
+  label: "​"
+}
+marker: {
+  shape: image
+  label: ""
+  style: {
+    stroke-width: 0
+    fill: transparent
+  }
+  width: 24
+  height: 24
+}

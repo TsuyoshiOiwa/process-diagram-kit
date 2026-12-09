@@ -3,7 +3,8 @@
 #
 # 図ファイルから直接 部分import して使う
 # (テンプレートは実要素として描画されるため、bpmn.d2 経由の
-#  spread import はしない)
+#  spread import はしない。共通部は同じディレクトリの
+#  task-base.d2 を、このファイルの中で ...@task-base する)
 #
 # 使い方:
 #   ...@../lib/bpmn                  # vars (色) のために必須
@@ -21,7 +22,7 @@
 #             コンパイルに失敗する。d2 validate (make check) では
 #             検出されず、ビルド時にエラーになる。
 #             d2 は "\u200b" をエスケープとして解釈しないため、
-#             ソースにはこの実文字を置く。
+#             task-base.d2 の desc.label にこの実文字を置く。削除しない。
 #             未設定でも説明行の高さは残る（「*」のときと同じ）。
 #             説明行ごと消すときは、そのタスクで desc: null とする。
 #             高さが変わる（d2 v0.9.0 で確認。汎用タスクは 75 から 59、
@@ -35,7 +36,7 @@
 #   vars.bpmn.icon-dir を上書きすること。
 #
 # 制約 (D2 の仕様上):
-#   - marker の位置はレイアウトエンジンが決める (下中央等の固定は不可)
+#   - marker は grid の 2 行目に入るため下中央に出る。子要素の座標や near では位置を指定できない
 #   - コンテナのサイズは子要素とパディングから自動決定される
 #   - タスク名・説明文 (desc.label) は自動折返ししない (長い場合はダブルクォート内の \n で改行する)
 # ============================================================
@@ -55,407 +56,96 @@ classes: {
   }
 }
 
+# --------------------------------------------------------
+# タスク
+# 共通の grid / style / desc / marker は task-base.d2。
+# 各テンプレートは ...@task-base で広げ、marker.icon だけを足す。
+# 汎用 task だけ marker を隠し、幅と高さを 18 にする。
+# 種別アイコンと ad-hoc / loop / multi-instance / compensation は
+# 同じ marker なので併用できない。
+# --------------------------------------------------------
+
 # 汎用タスク (アイコンなし)
 task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-loop.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-      opacity: 0
-    }
-    width: 18
-    height: 18
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-loop.svg
+  marker.style.opacity: 0
+  marker.width: 18
+  marker.height: 18
 }
 
 # --------------------------------------------------------
-# タスク種別 (下中央のアイコンで識別)
+# マーカー付きタスク (grid の 2 行目、下中央のアイコン)
 # --------------------------------------------------------
+
 # ad hoc task
 ad-hoc-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-ad-hoc.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-ad-hoc.svg
 }
 
 # loop task
 loop-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-loop.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-loop.svg
 }
 
 # parallel multi-instance task
 multi-instance-parallel-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-multi-instance-parallel.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-multi-instance-parallel.svg
 }
 
 # sequential multi-instance task
 multi-instance-sequential-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-multi-instance-sequential.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-multi-instance-sequential.svg
 }
 
 # compensation task
 compensation-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    # 不可視の U+200B。意図した文字なので削除しない（消すと空ラベルでコンパイルエラー）
-    label: "​"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/marker-compensation.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/marker-compensation.svg
 }
 
-# --------------------------------------------------------
-# BPMN タスク種別 (アクティビティの種類)
-# ad-hoc / loop と同じ構造。違いは marker.icon のみ。
-# desc は既存 task と同じ label: "*"。
-# --------------------------------------------------------
 # user task
 user-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-user.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-user.svg
 }
 
 # service task
 service-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-service.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-service.svg
 }
 
 # manual task
 manual-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-manual.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-manual.svg
 }
 
 # script task
 script-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-script.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-script.svg
 }
 
 # send task
 send-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-send.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-send.svg
 }
 
 # receive task
 receive-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-receive.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-receive.svg
 }
 
 # business rule task
 business-rule-task: {
-  grid-rows: 2
-  grid-columns: 1
-  horizontal-gap: 0
-  vertical-gap: 6
-  style: {
-    fill: ${bpmn.task-fill}
-    stroke: ${bpmn.task-stroke}
-    stroke-width: 2
-    border-radius: 6
-    font-size: 18
-  }
-  desc: {
-    shape: text
-    label: "*"
-  }
-  marker: {
-    shape: image
-    label: ""
-    icon: ${bpmn.icon-dir}/task-business-rule.svg
-    style: {
-      stroke-width: 0
-      fill: transparent
-    }
-    width: 24
-    height: 24
-  }
+  ...@task-base
+  marker.icon: ${bpmn.icon-dir}/task-business-rule.svg
 }

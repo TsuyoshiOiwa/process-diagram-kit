@@ -56,25 +56,11 @@ TSK-000001.desc.label: "作業をする"
 
 ## 要素カタログ (タスク)
 
-イベント・ゲートウェイ・データ・フローを含む一覧は
-[`.opencode/skills/bpmn-diagram/SKILL.md`](.opencode/skills/bpmn-diagram/SKILL.md) の「要素カタログ」です。
-タスクはテンプレートの部分 import で、次の種別が使えます。
+イベント・ゲートウェイ・データ・フローを含む一覧と、タスク 13 種の対応表は
+[`.opencode/skills/bpmn-diagram/SKILL.md`](.opencode/skills/bpmn-diagram/SKILL.md) の「要素カタログ」が正です。
+タスクはテンプレートの部分 import で、汎用・アドホック・ループ・並列マルチインスタンス・逐次マルチインスタンス・補償・ユーザー・サービス・手動・スクリプト・送信・受信・ビジネスルールの 13 種です。
 
-| テンプレート | 内容 |
-|---|---|
-| `task.task` | 汎用タスク (アイコンなし) |
-| `task.ad-hoc-task` | アドホックタスク |
-| `task.loop-task` | ループタスク |
-| `task.multi-instance-parallel-task` | 並列マルチインスタンスタスク |
-| `task.multi-instance-sequential-task` | 逐次マルチインスタンスタスク |
-| `task.compensation-task` | 補償タスク |
-| `task.user-task` | ユーザータスク |
-| `task.service-task` | サービスタスク |
-| `task.manual-task` | 手動タスク |
-| `task.script-task` | スクリプトタスク |
-| `task.send-task` | 送信タスク |
-| `task.receive-task` | 受信タスク |
-| `task.business-rule-task` | ビジネスルールタスク |
+種別アイコン（user / service / manual / script / send / receive / business-rule）と、ad-hoc / loop / multi-instance / compensation は同じ marker を使うため併用できません。アイコンの線は常に黒で、`vars.bpmn.task-stroke` には追従しません。
 
 見た目の確認図は [`examples/component-check.d2`](examples/component-check.d2) です。
 
