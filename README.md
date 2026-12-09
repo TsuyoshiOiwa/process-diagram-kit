@@ -20,24 +20,84 @@ AI エージェント用スキル (opencode) のセットです。
 
 | ツール | 用途 |
 |---|---|
-| [d2](https://d2lang.com/) (v0.9.0+) | コンパイル・整形・検証。レイアウトは `--layout=tala` を使用 |
-| VS Code 拡張 `terrastruct.d2` | エディタ内プレビュー・補完 |
+| [d2](https://d2lang.com/) (**v0.9.0** 動作確認済み) | コンパイル・整形・検証。レイアウトは `--layout=tala` を使用 |
+| Git | リポジトリの取得 |
 | GNU make | 整形・検証・ビルドの統一コマンド |
+| VS Code 拡張 `terrastruct.d2` (任意) | エディタ内プレビュー・補完 |
+
+### d2 の導入 (v0.9.0 を指定)
+
+> **バージョンについて**: 本リポジトリで動作確認済みの d2 は **v0.9.0** です。
+> 公式インストーラをバージョン指定なしで実行すると最新版 (v0.10.x) が入りますが、
+> v0.10.x では図のコンパイルに失敗します (#1)。導入時は必ず **v0.9.0 を指定**してください。
+
+> **TALA について**: レイアウトエンジン TALA は OSS であり、**d2 v0.9.0 以降に同梱**されています。
+> 別途のプラグイン導入やライセンスキーは不要です
+> (出典: [d2 v0.9.0 changelog](https://github.com/d2lang/d2/releases/tag/v0.9.0))。
+> `Makefile` は `--layout=tala` を付けて d2 を呼び出します。
+
+**macOS / Linux** — 公式インストーラで v0.9.0 を指定してインストールします。
+
+```bash
+curl -fsSL https://d2lang.com/install.sh | sh -s -- --version v0.9.0 --method=standalone
+```
+
+- `--method=standalone` を付けているのは、macOS で Homebrew が入っているとインストーラが
+  既定で Homebrew を使い、バージョン指定が効かないことがあるためです。
+- インストール先が `~/.local` になった場合は、表示に従って `PATH` に `~/.local/bin` を追加してください。
+- 手動で入れる場合は、[d2 v0.9.0 のリリース](https://github.com/d2lang/d2/releases/tag/v0.9.0) から
+  OS / アーキテクチャに合った `d2-v0.9.0-<os>-<arch>.tar.gz` を取得してください。
+
+**Windows** — [d2 v0.9.0 のリリース](https://github.com/d2lang/d2/releases/tag/v0.9.0) から
+`d2-v0.9.0-windows-amd64.msi` をダウンロードしてインストールします (PATH への追加はインストーラが行います)。
+WSL を使う場合は、WSL 内で上記の macOS / Linux の手順を実行してください。
+
+その他の導入方法は公式の [インストール手順](https://github.com/d2lang/d2/blob/master/docs/INSTALL.md) を参照してください。
+
+**導入確認**
+
+```bash
+d2 --version    # v0.9.0 と表示されれば OK
+d2 layout       # 一覧に tala (bundled) があれば OK
+```
+
+**GNU make** — macOS は Xcode Command Line Tools、多くの Linux ディストリビューションは標準または
+パッケージ (`make`) で入ります。Windows では WSL の利用を想定しています (Windows ネイティブ環境は未検証)。
 
 ## クイックスタート
 
 ```bash
+# 0. リポジトリを取得
+git clone https://github.com/TsuyoshiOiwa/process-diagram-kit.git
+cd process-diagram-kit
+
 # 1. 新規図を作業フォルダへコピー
 cp templates/process.d2 works/my-process.d2
 
-# 2. 編集 (クラス・テンプレートの詳細は .opencode/skills/bpmn-diagram/SKILL.md)
+# 2. 編集 (任意。クラス・テンプレートの詳細は .opencode/skills/bpmn-diagram/SKILL.md)
 
 # 3. 整形 → 検証 → ビルド
 make fmt
 make check
 make build
-open out/my-process.svg
 ```
+
+`make build` は、ソースと同じディレクトリ構造で `out/` に出力します。
+`works/my-process.d2` の出力先は **`out/works/my-process.svg`** です。
+
+**4. 図を表示する** — 環境に合わせて次のいずれかを使います。
+
+| 環境 | 表示方法 |
+|---|---|
+| macOS | `open out/works/my-process.svg` |
+| Linux (デスクトップ) | `xdg-open out/works/my-process.svg` |
+| Windows | エクスプローラーで `out\works\my-process.svg` をダブルクリックしてブラウザで開く、または PowerShell で `start out\works\my-process.svg` |
+| GUI が無い環境・共通 | `make watch FILE=works/my-process.d2` を実行し、ブラウザで <http://localhost:39981> を開く (終了は Ctrl+C) |
+| VS Code (共通) | 拡張 `terrastruct.d2` を入れ、`works/my-process.d2` を開いてプレビュー |
+
+成功すると、テンプレート (`templates/process.d2`) 由来の次の図が表示されます。
+
+<img src="docs/quickstart-template.png" width="720" alt="テンプレート templates/process.d2 から d2 v0.9.0 で生成した図">
 
 図の最小構成:
 
@@ -85,6 +145,7 @@ templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
 scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング)
+docs/                        ドキュメント用画像 (クイックスタートの期待結果)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
