@@ -45,8 +45,13 @@ curl -fsSL https://d2lang.com/install.sh | sh -s -- --version v0.9.0 --method=st
 - `--method=standalone` を付けているのは、macOS で Homebrew が入っているとインストーラが
   既定で Homebrew を使い、バージョン指定が効かないことがあるためです。
 - インストール先が `~/.local` になった場合は、表示に従って `PATH` に `~/.local/bin` を追加してください。
+- すでに別バージョンの d2（Homebrew 版や v0.10.x など）が PATH にあると、`~/.local` に入れた
+  v0.9.0 よりそちらが優先されることがあります。インストーラが `shadowed` と警告した場合や、
+  下の導入確認で v0.9.0 にならない場合は、`which d2` で実体を確認し、`~/.local/bin` を PATH の先頭に置いてください。
 - 手動で入れる場合は、[d2 v0.9.0 のリリース](https://github.com/d2lang/d2/releases/tag/v0.9.0) から
-  OS / アーキテクチャに合った `d2-v0.9.0-<os>-<arch>.tar.gz` を取得してください。
+  OS / アーキテクチャに合った `d2-v0.9.0-<os>-<arch>.tar.gz` を取得して展開します。
+  展開した `bin/d2` を PATH の通った場所（例: `~/.local/bin`）へ置くか、展開ディレクトリで同梱の
+  `make install`（インストール先を変えるときは `PREFIX=$HOME/.local`）を実行してください。
 
 **Windows** — [d2 v0.9.0 のリリース](https://github.com/d2lang/d2/releases/tag/v0.9.0) から
 `d2-v0.9.0-windows-amd64.msi` をダウンロードしてインストールします (PATH への追加はインストーラが行います)。
@@ -57,6 +62,7 @@ WSL を使う場合は、WSL 内で上記の macOS / Linux の手順を実行し
 **導入確認**
 
 ```bash
+which d2        # 意図したバイナリか（別バージョンが優先されていないか）
 d2 --version    # v0.9.0 と表示されれば OK
 d2 layout       # 一覧に tala (bundled) があれば OK
 ```
@@ -91,7 +97,8 @@ make build
 |---|---|
 | macOS | `open out/works/my-process.svg` |
 | Linux (デスクトップ) | `xdg-open out/works/my-process.svg` |
-| Windows | エクスプローラーで `out\works\my-process.svg` をダブルクリックしてブラウザで開く、または PowerShell で `start out\works\my-process.svg` |
+| Windows (WSL) | WSL 内で `explorer.exe out/works/my-process.svg` を実行し、Windows 側のアプリで開く。開けない場合は `explorer.exe .` でエクスプローラーを開き、`out/works/my-process.svg` を開く。または `make watch FILE=works/my-process.d2` を実行し、Windows のブラウザで <http://localhost:39981> を開く (終了は Ctrl+C)。WSL での表示は未検証 |
+| Windows (ネイティブ、未検証) | エクスプローラーで `out\works\my-process.svg` をダブルクリックしてブラウザで開く、または PowerShell で `start out\works\my-process.svg` |
 | GUI が無い環境・共通 | `make watch FILE=works/my-process.d2` を実行し、ブラウザで <http://localhost:39981> を開く (終了は Ctrl+C) |
 | VS Code (共通) | 拡張 `terrastruct.d2` を入れ、`works/my-process.d2` を開いてプレビュー |
 
