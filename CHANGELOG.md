@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### 追加
+
+- テキスト注釈 `text-annotation` を追加した (#13)。`lib/components/annotation.d2` のテンプレートで、左側が `[` 形の括弧、本文は左寄せ。タスクや分岐元ゲートウェイへは既存の `association` (点線・矢印なし) で結ぶ。色トークンは `vars.bpmn.annotation-stroke`。利用例は `examples/text-annotation.d2`
+
 ## v0.2.0 (2026-10-15)
 
 ### 追加

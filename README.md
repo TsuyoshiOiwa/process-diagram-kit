@@ -11,6 +11,7 @@ AI エージェント用スキル (opencode) のセットです。
   `class:` 指定だけで使える (アイコン SVG 付き 60 種以上)
 - **プール / レーン / タスクは D2 テンプレート** (部分 import) で提供
 - **色トークンの集約**: 配色は `lib/bpmn.d2` の `vars.bpmn` を変更するだけで全体に反映
+- **テキスト注釈**: `[` 形の括弧と、点線の `association` (`examples/text-annotation.d2`)
 - **独自拡張 (BPMN 非標準) 同梱**: 同一プール内の特定ユーザー宛ての非同期通知を表す
   Notification Flow / Notification Catch Event を提供
 - **opencode スキル同梱**: `bpmn-diagram` (作図) / `bpmn-layout` (レイアウト調整) の
@@ -75,11 +76,35 @@ TSK-000001.desc.label: "作業をする"
 システム.通知登録 <-> ユーザー.通知待ち: { class: notification-flow }
 ```
 
+## テキスト注釈
+
+テキスト注釈はテンプレート `annotation.text-annotation` です。左側が `[` 形の括弧
+(上・左・下の線。右は開いている) で、本文は左寄せです。要素との関連は既存の
+`association` (点線・矢印なし) を `--` とセットで使います。
+
+d2 ではフローの線そのものを接続先にできないため、分岐への注釈は分岐元の
+ゲートウェイ (またはフローの端の要素) に付けます。
+
+```d2
+金額注記: @../lib/components/annotation.text-annotation
+金額注記.body: |md
+  10 万円超は部長承認。\
+  それ以外は上長承認。
+|
+申請 -- 金額注記: { class: association }
+```
+
+実例: [`examples/text-annotation.d2`](examples/text-annotation.d2)
+(タスクへの注釈と、金額分岐への注釈。本文は 1 行 / 2 行 / 4 行)
+
+イベント・ゲートウェイ・データ・フローを含む一覧は
+[`.opencode/skills/bpmn-diagram/SKILL.md`](.opencode/skills/bpmn-diagram/SKILL.md) の「要素カタログ」です。
+
 ## ディレクトリ構成
 
 ```
 lib/bpmn.d2                  共通ライブラリエントリポイント (色トークン + クラス再公開)
-lib/components/              要素別定義 (task / container / event / gateway / data / stroke)
+lib/components/              要素別定義 (task / container / event / gateway / data / stroke / annotation)
 lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図

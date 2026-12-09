@@ -24,6 +24,15 @@
 #     顧客: 顧客
 #     営業: @../lib/components/container.lane
 #
+# テキスト注釈 (テンプレート) の使い方:
+#   クラスは子要素を持てないため、括弧は
+#   lib/components/annotation.d2 のテンプレートで組む
+#     金額注記: @../lib/components/annotation.text-annotation
+#     金額注記.body: |md
+#       10 万円超は部長承認
+#     |
+#     申請 -- 金額注記: { class: association }
+#
 # フロー (接続) のクラスは lib/components/stroke.d2 で、
 # イベント種別 (アイコン付き) のクラスは lib/components/event.d2 で、
 # ゲートウェイ種別 (アイコン付き) のクラスは lib/components/gateway.d2 で、
@@ -87,6 +96,8 @@ vars: {
     sequence-stroke: "#4B5563"
     message-stroke: "#9333EA"
     association-stroke: "#9CA3AF"
+    # テキスト注釈の括弧 (association の点線とは別に濃さを選べる)
+    annotation-stroke: "#4B5563"
     # 通知フロー (本ライブラリ独自拡張)
     notification-stroke: "#EA580C"
   }
@@ -117,6 +128,10 @@ classes: {
   # プール / レーン
   #   テンプレートのため lib/components/container.d2 を
   #   図から部分import する
+  #
+  # テキスト注釈
+  #   テンプレートのため lib/components/annotation.d2 を
+  #   図から部分import する (text-annotation)
   #
   # フロー (接続に適用)
   #   lib/components/stroke.d2 で定義し冒頭で再公開

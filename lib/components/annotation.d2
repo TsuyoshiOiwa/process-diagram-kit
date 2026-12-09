@@ -1,0 +1,146 @@
+# ============================================================
+# BPMN テキスト注釈 (テンプレート)
+#
+# 図ファイルから直接 部分import して使う
+# (テンプレートは実要素として描画されるため、bpmn.d2 経由の
+#  spread import はしない。spread すると全図に注釈が 1 つ出る)
+#
+# 使い方:
+#   ...@../lib/bpmn                  # vars (色) のために必須
+#   金額注記: @../lib/components/annotation.text-annotation
+#   金額注記.body: |md
+#     10 万円超は部長承認。\
+#     それ以外は上長承認。
+#   |
+#   申請 -- 金額注記: { class: association }
+#
+# 構成:
+#   - 3 行 × 3 列のグリッドで `[` 形の括弧を組む
+#       上段: 左の角・短い横棒・(本文幅の空き)
+#       中段: 縦棒・本文との空き・本文
+#       下段: 左の角・短い横棒・(本文幅の空き)
+#   - 右は開いている。横棒は本文の幅までは伸ばさない
+#   - 中段の高さは本文の高さに揃う (グリッドが同じ行の高さを揃える)
+#   - 色は vars.bpmn.annotation-stroke のみ
+#
+# 本文:
+#   - body を |md で上書きする。改行は行末の \ にする
+#   - これで各行が左端で揃う
+#   - 未設定時の body は「注釈」(枠の高さを保つための初期値)
+#
+# 接続:
+#   - 既存の association (点線・矢印なし) を「--」とセットで使う
+#   - D2 v0.9.0 ではエッジ (シーケンスフロー等) を接続先にできない。
+#     フローへの注釈は、分岐元ゲートウェイなど端の要素に付ける
+#
+# 子の並びを変えないこと。グリッドの位置は定義順で決まる。
+# クラスにできない理由と、試して採用しなかった描き方は
+# .opencode/skills/bpmn-diagram/SKILL.md を参照。
+# ============================================================
+
+text-annotation: {
+  label: ""
+  grid-rows: 3
+  grid-columns: 3
+  vertical-gap: 0
+  horizontal-gap: 0
+  style: {
+    fill: transparent
+    stroke-width: 0
+  }
+
+  # 上段: 左上の角、短い横棒、本文幅ぶんの空き
+  cap-left: {
+    shape: rectangle
+    label: ""
+    width: 2
+    height: 2
+    style: {
+      fill: ${bpmn.annotation-stroke}
+      stroke-width: 0
+    }
+  }
+  cap-mid: {
+    shape: rectangle
+    label: ""
+    width: 12
+    height: 2
+    style: {
+      fill: ${bpmn.annotation-stroke}
+      stroke-width: 0
+    }
+  }
+  cap-right: {
+    shape: rectangle
+    label: ""
+    width: 1
+    height: 2
+    style: {
+      fill: transparent
+      stroke-width: 0
+      opacity: 0
+    }
+  }
+
+  # 中段: 縦棒 (行の高さ = 本文の高さ)、本文との隙間、本文
+  stem: {
+    shape: rectangle
+    label: ""
+    width: 2
+    height: 2
+    style: {
+      fill: ${bpmn.annotation-stroke}
+      stroke-width: 0
+    }
+  }
+  pad: {
+    shape: rectangle
+    label: ""
+    width: 12
+    height: 2
+    style: {
+      fill: transparent
+      stroke-width: 0
+      opacity: 0
+    }
+  }
+  body: |md
+    注釈
+  | {
+    shape: text
+    style.font-size: 14
+  }
+
+  # 下段: 左下の角、短い横棒、本文幅ぶんの空き
+  foot-left: {
+    shape: rectangle
+    label: ""
+    width: 2
+    height: 2
+    style: {
+      fill: ${bpmn.annotation-stroke}
+      stroke-width: 0
+    }
+  }
+  foot-mid: {
+    shape: rectangle
+    label: ""
+    width: 12
+    height: 2
+    style: {
+      fill: ${bpmn.annotation-stroke}
+      stroke-width: 0
+    }
+  }
+  foot-right: {
+    shape: rectangle
+    label: ""
+    width: 1
+    height: 2
+    style: {
+      fill: transparent
+      stroke-width: 0
+      opacity: 0
+    }
+  }
+}
