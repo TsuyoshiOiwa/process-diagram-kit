@@ -11,7 +11,10 @@
   - 図の「更新日時」を YYYY/MM/DD に統一 (テンプレートに書式を明記)
   - library-usecase01 のプール ID を `PRM-` から `POL-` に変更
   - BUC-01001 / BUC-01002 の先頭コメントを、システムレーンがある構成に合わせた
-- `examples/example-task.d2` のアイコンを外部 URL から同梱の `lib/icons/task-service.svg` に変更し、ビルドに外部ネットワークが不要になった
+- `examples/example-task.d2` のアイコンを外部 URL から同梱の
+  `lib/icons/task-service.svg` に変更し、ビルドに外部ネットワークが不要になった。
+  参照は `vars.bpmn.icon-dir` 経由にし、図を深い階層でコンパイルするときは
+  アイコンディレクトリの上書きで解決する
 
 ## v0.2.0 (2026-10-15)
 

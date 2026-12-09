@@ -1,3 +1,9 @@
+# アイコンは lib/bpmn.d2 の vars.bpmn.icon-dir 経由。
+# 既定の ../lib/icons は、このファイルの位置 (examples/ 直下) と
+# make build がコピーする tmp/ 直下の両方で lib/icons を指す。
+# より深い階層でその場でコンパイルするときは vars.bpmn.icon-dir を上書きする。
+...@../lib/bpmn
+
 task: {
   grid-rows: 2
   grid-columns: 1
@@ -15,8 +21,7 @@ task: {
   icon-bottom: {
     shape: image
     label: ""
-    # リポジトリ内の SVG を参照する (ビルドに外部ネットワークは不要)
-    icon: ../lib/icons/task-service.svg
+    icon: ${bpmn.icon-dir}/task-service.svg
     style: {
       stroke-width: 0
       fill: transparent
