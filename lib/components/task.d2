@@ -244,3 +244,218 @@ compensation-task: {
     height: 24
   }
 }
+
+# --------------------------------------------------------
+# BPMN タスク種別 (アクティビティの種類)
+# ad-hoc / loop と同じ構造。違いは marker.icon のみ。
+# desc は既存 task と同じ label: "*"。
+# --------------------------------------------------------
+# user task
+user-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-user.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# service task
+service-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-service.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# manual task
+manual-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-manual.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# script task
+script-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-script.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# send task
+send-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-send.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# receive task
+receive-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-receive.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}
+
+# business rule task
+business-rule-task: {
+  grid-rows: 2
+  grid-columns: 1
+  horizontal-gap: 0
+  vertical-gap: 6
+  style: {
+    fill: ${bpmn.task-fill}
+    stroke: ${bpmn.task-stroke}
+    stroke-width: 2
+    border-radius: 6
+    font-size: 18
+  }
+  desc: {
+    shape: text
+    label: "*"
+  }
+  marker: {
+    shape: image
+    label: ""
+    icon: ${bpmn.icon-dir}/task-business-rule.svg
+    style: {
+      stroke-width: 0
+      fill: transparent
+    }
+    width: 24
+    height: 24
+  }
+}

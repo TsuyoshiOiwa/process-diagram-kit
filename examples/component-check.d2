@@ -28,6 +28,27 @@ direction: right
 補償タスク: @../lib/components/task.compensation-task
 補償タスク: compensation-task
 
+ユーザータスク: @../lib/components/task.user-task
+ユーザータスク: user-task
+
+サービスタスク: @../lib/components/task.service-task
+サービスタスク: service-task
+
+手動タスク: @../lib/components/task.manual-task
+手動タスク: manual-task
+
+スクリプトタスク: @../lib/components/task.script-task
+スクリプトタスク: script-task
+
+送信タスク: @../lib/components/task.send-task
+送信タスク: send-task
+
+受信タスク: @../lib/components/task.receive-task
+受信タスク: receive-task
+
+ビジネスルールタスク: @../lib/components/task.business-rule-task
+ビジネスルールタスク: business-rule-task
+
 # ------------------------------------------------------------
 # フロー (components/stroke.d2)
 #   接続に class を適用する
@@ -53,6 +74,9 @@ direction: right
   class: data-association
   label: データ関連
 }
+
+# タスク種別 7 種 (アイコンがラベルや他マーカーと重ならないことの確認)
+補償タスク -> ユーザータスク -> サービスタスク -> 手動タスク -> スクリプトタスク -> 送信タスク -> 受信タスク -> ビジネスルールタスク
 
 # ------------------------------------------------------------
 # イベント (components/event.d2)

@@ -6,6 +6,10 @@
 
 - 説明を書いていないタスクに出ていたプレースホルダ「*」を、ゼロ幅スペース (U+200B) に置き換えた (#4)
 
+### 追加
+
+- タスク種別テンプレート 7 種を追加した (#12)。`task.user-task` / `task.service-task` / `task.manual-task` / `task.script-task` / `task.send-task` / `task.receive-task` / `task.business-rule-task`。アイコンは既存の `lib/icons/task-*.svg` を marker に配線
+
 ## v0.2.0 (2026-10-15)
 
 ### 追加

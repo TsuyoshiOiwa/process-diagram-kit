@@ -81,6 +81,13 @@ TSK-001001.desc.label: "知識原本を\nアップロードする"   # 説明文
 | `task.multi-instance-parallel-task` | 並列マルチインスタンスタスク |
 | `task.multi-instance-sequential-task` | 逐次マルチインスタンスタスク |
 | `task.compensation-task` | 補償タスク |
+| `task.user-task` | ユーザータスク |
+| `task.service-task` | サービスタスク |
+| `task.manual-task` | 手動タスク |
+| `task.script-task` | スクリプトタスク |
+| `task.send-task` | 送信タスク |
+| `task.receive-task` | 受信タスク |
+| `task.business-rule-task` | ビジネスルールタスク |
 
 ### イベント (クラス・36種 + 独自拡張 4種)
 
