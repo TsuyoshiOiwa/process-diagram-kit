@@ -62,6 +62,8 @@ vars: {
     # ※ 部分import したテンプレート内の icon は
     #    図ファイルの位置を基準に解決されるため、ここで指定する
     #    (図が別階層にある場合は図側で vars.bpmn.icon-dir を上書き)
+    #    二段深い図は lib/bpmn-project.d2 がこの上書きを行う
+    #    (上書きは ...@bpmn の後に書く)
     icon-dir: "../lib/icons"
     # イベント
     start-fill: "#DCFCE7"

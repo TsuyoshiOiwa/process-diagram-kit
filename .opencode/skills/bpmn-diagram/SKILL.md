@@ -24,15 +24,26 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 ...@../lib/bpmn
 ```
 
-`works/`、`examples/` 直下、`templates/` は `lib/` の一つ上の隣なので `@../lib/...`。
-`examples/project/` のようにさらに一段深い図は `@../../lib/...` とし、アイコンを図の位置から解決するため `icon-dir` を上書きする。
+`works/`、`examples/` 直下、`templates/` は `lib/` の隣（一段）なので `@../lib/...`。
+
+二段深い図 (`examples/project/` など) は入口 `lib/bpmn-project.d2` を spread する。
 
 ```d2
-...@../../lib/bpmn
+...@../../lib/bpmn-project
+```
+
+`lib/bpmn-project.d2` では、`icon-dir` の上書きを `...@bpmn` の後に書く。前に書くと上書きが効かず、SVG のバンドルが `../lib/icons` を探して失敗する。
+
+```d2
+...@bpmn
 vars: {
   bpmn.icon-dir: "../../lib/icons"
 }
 ```
+
+三段以上は `../` を段数だけ増やし、`icon-dir` も図ファイルから `lib/icons` への同じ相対パスにする。
+
+`make build` / `make watch` / `scripts/render.sh` は、書いた `@../lib` の段数がディレクトリと違う図を `tmp/` の合う位置へリンクしてからコンパイルする。テンプレートを `works/sub/` に置いた図もこの経路でビルドできる。`d2` をファイルパスに直接かけるときは、ファイル位置に合わせた相対パスが必要。
 
 タイトルは md ブロック + `title.near: top-center` (固定値) で記述し、更新日時を記載する。
 
@@ -261,4 +272,4 @@ BPMN 規則:
 - 縦書き不可のため、プール・レーンのラベル帯は横書き・左中央で代用される
 - `works/` は `lib/` と同階層のため `vars.bpmn.icon-dir` の上書きは不要。
   それ以外の階層に図を置く場合のみ図側で `icon-dir` を上書きする
-  (`examples/project/` は `@../../lib/...` と `vars: { bpmn.icon-dir: "../../lib/icons" }`)
+  (`examples/project/` は `...@../../lib/bpmn-project`。上書き本体は `lib/bpmn-project.d2` で、`...@bpmn` の後に書く)

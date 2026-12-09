@@ -1,6 +1,9 @@
 D2      := d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
 OUT_DIR := out
+# tmp/ は、import の段数がファイル位置と違う図を build / watch / render.sh が
+# 解決するときの作業領域。段数が一致する図は tmp/ を使わない。
+# make clean は、途中で残った tmp/ も削除する。
 TMP_DIR := tmp
 FILE    ?= examples/pizza-delivery.d2
 FMT     ?= svg
@@ -17,16 +20,19 @@ check:
 	for f in $(SRCS); do $(D2) validate $$f || status=1; done; \
 	exit $$status
 
-## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダ再帰対応)
-##         各ファイルの位置のままコンパイルする。相対 import はファイル位置から解決する
-##         (lib/ の隣は @../lib、examples/project/ は @../../lib)
+## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダも対象)
+##         @../lib の段数がディレクトリと一致する図はその場でコンパイルする
+##         (一段: templates/ examples/ works/ 直下の @../lib、二段: examples/project/ の @../../lib)
+##         一致しない図 (例: works/sub/foo.d2 がテンプレートの @../lib のまま) は
+##         tmp/ の合う深さにシンボリックリンクを張ってからコンパイルする
 build:
 	@status=0; \
 	for f in $$(find templates examples works -name '*.d2' 2>/dev/null); do \
 		out=$(OUT_DIR)/$${f%.d2}.$(FMT); \
-		mkdir -p $$(dirname $$out); \
-		$(D2) $$f $$out && echo "build: $$out" || status=1; \
+		mkdir -p $$(dirname "$$out"); \
+		./scripts/d2-compile.sh "$$f" "$$out" && echo "build: $$out" || status=1; \
 	done; \
+	rm -rf $(TMP_DIR); \
 	exit $$status
 
 ## buildpng:  build の PNG 出力版 (make buildpng)
@@ -34,13 +40,13 @@ buildpng:
 	@$(MAKE) build FMT=png
 
 ## watch:  指定ファイルをライブプレビューする (make watch FILE=examples/foo.d2 / VS Code のポート転送で localhost:39981 を開く)
-##         ファイルの位置のまま監視する。相対 import はファイル位置から解決する
+##         コンパイル位置は build と同じ (段数が違えば tmp/ のシンボリックリンク)。出力は out/<FILE から .d2 を除いたパス>.svg
 watch:
-	@out=$(OUT_DIR)/$(FILE:.d2=.svg); \
+	@out=$(OUT_DIR)/$(FILE:.d2=).svg; \
 	mkdir -p $$(dirname "$$out"); \
-	$(D2) --watch --browser 0 --port 39981 "$(FILE)" "$$out"
+	./scripts/d2-compile.sh "$(FILE)" "$$out" --watch --browser 0 --port 39981
 
-## clean:  生成物を削除する
+## clean:  生成物と tmp/ を削除する
 clean:
 	rm -rf $(OUT_DIR) $(TMP_DIR)
 

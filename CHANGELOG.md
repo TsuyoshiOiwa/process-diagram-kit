@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### 修正
+
+- `examples/project/*.d2` を、ファイル位置から解決できる `...@../../lib/bpmn-project` に変更
+- 二段深い図の `icon-dir` 上書きを `lib/bpmn-project.d2` に集約
+  (`...@bpmn` の後に書く)
+
+### 変更
+
+- `make build` / `make watch` / `scripts/render.sh` は、`@../lib` の段数が
+  ディレクトリと一致する図をその場でコンパイルする
+- 段数が一致しない図 (例: テンプレートの `@../lib` を `works/sub/` に置いた図) は、
+  `tmp/` にその段数のシンボリックリンクを作ってからコンパイルする
+- `make clean` は `out/` と、残っていれば `tmp/` を削除する
+- `d2` をファイルに直接かけるときは付け替えをしない。二段深い図は
+  `@../../lib` と `lib/bpmn-project.d2` を使う
+
 ## v0.2.0 (2026-10-15)
 
 ### 追加
