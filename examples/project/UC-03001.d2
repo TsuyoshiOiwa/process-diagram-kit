@@ -12,7 +12,10 @@
 #   - 備考: 構築失敗時のリトライは扱わず、再試行は BUC-01001 側の
 #           原本再アップロード / 公開中止に任せる
 # ============================================================
-...@../lib/bpmn
+...@../../lib/bpmn
+vars: {
+  bpmn.icon-dir: "../../lib/icons"
+}
 
 direction: down
 
@@ -25,7 +28,7 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001 プール: 開発部
 # ------------------------------------------------------------
-POL-001: @../lib/components/container.pool
+POL-001: @../../lib/components/container.pool
 POL-001: 開発部 (POL-001)
 POL-001: {
   top: 0
@@ -33,7 +36,7 @@ POL-001: {
   direction: down
 
   # ---- ACT-001 レーン: 知識管理者 (通知の宛先) ----
-  ACT-001: @../lib/components/container.lane
+  ACT-001: @../../lib/components/container.lane
   ACT-001: 知識管理者 (ACT-001)
   ACT-001: {
     top: 0
@@ -42,7 +45,7 @@ POL-001: {
   }
 
   # ---- ACT-003 レーン: システム ----
-  ACT-003: @../lib/components/container.lane
+  ACT-003: @../../lib/components/container.lane
   ACT-003: システム (ACT-003)
   ACT-003: {
     top: 100
@@ -56,17 +59,17 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-003003: @../lib/components/task.task
+    TSK-003003: @../../lib/components/task.task
     TSK-003003.desc.label: "記憶原本と基本情報を\nもとに知識の構築を行う"
     TSK-003003.top: 320
     TSK-003003.left: 260
 
-    TSK-003013: @../lib/components/task.task
+    TSK-003013: @../../lib/components/task.task
     TSK-003013.desc.label: 構築した知識を登録する
     TSK-003013.top: 320
     TSK-003013.left: 860
 
-    TSK-003014: @../lib/components/task.task
+    TSK-003014: @../../lib/components/task.task
     TSK-003014.desc.label: "知識構築タスクステータスを\n更新する"
     TSK-003014.top: 320
     TSK-003014.left: 1120

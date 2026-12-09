@@ -24,6 +24,16 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 ...@../lib/bpmn
 ```
 
+`works/`、`examples/` 直下、`templates/` は `lib/` の一つ上の隣なので `@../lib/...`。
+`examples/project/` のようにさらに一段深い図は `@../../lib/...` とし、アイコンを図の位置から解決するため `icon-dir` を上書きする。
+
+```d2
+...@../../lib/bpmn
+vars: {
+  bpmn.icon-dir: "../../lib/icons"
+}
+```
+
 タイトルは md ブロック + `title.near: top-center` (固定値) で記述し、更新日時を記載する。
 
 ```d2
@@ -251,3 +261,4 @@ BPMN 規則:
 - 縦書き不可のため、プール・レーンのラベル帯は横書き・左中央で代用される
 - `works/` は `lib/` と同階層のため `vars.bpmn.icon-dir` の上書きは不要。
   それ以外の階層に図を置く場合のみ図側で `icon-dir` を上書きする
+  (`examples/project/` は `@../../lib/...` と `vars: { bpmn.icon-dir: "../../lib/icons" }`)

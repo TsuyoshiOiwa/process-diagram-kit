@@ -5,7 +5,10 @@
 #   - 備考: TSK-001017 / TSK-003010 は UC-01002 から流用
 #           TSK-001018 / TSK-003011 はこの UC 用の新規タスク
 # ============================================================
-...@../lib/bpmn
+...@../../lib/bpmn
+vars: {
+  bpmn.icon-dir: "../../lib/icons"
+}
 
 direction: down
 
@@ -18,7 +21,7 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001 プール: 開発部
 # ------------------------------------------------------------
-POL-001: @../lib/components/container.pool
+POL-001: @../../lib/components/container.pool
 POL-001: 開発部 (POL-001)
 POL-001: {
   top: 0
@@ -26,7 +29,7 @@ POL-001: {
   direction: down
 
   # ---- ACT-001 レーン: 知識管理者 ----
-  ACT-001: @../lib/components/container.lane
+  ACT-001: @../../lib/components/container.lane
   ACT-001: 知識管理者 (ACT-001)
   ACT-001: {
     top: 0
@@ -40,12 +43,12 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-001017: @../lib/components/task.task
+    TSK-001017: @../../lib/components/task.task
     TSK-001017.desc.label: "更新対象の記憶原本を\n選択する"
     TSK-001017.top: 0
     TSK-001017.left: 200
 
-    TSK-001018: @../lib/components/task.task
+    TSK-001018: @../../lib/components/task.task
     TSK-001018.desc.label: "記憶原本基本情報を\n更新する"
     TSK-001018.top: 0
     TSK-001018.left: 500
@@ -64,7 +67,7 @@ POL-001: {
   }
 
   # ---- ACT-003 レーン: システム ----
-  ACT-003: @../lib/components/container.lane
+  ACT-003: @../../lib/components/container.lane
   ACT-003: システム (ACT-003)
   ACT-003: {
     top: 500
@@ -72,13 +75,13 @@ POL-001: {
     direction: right
 
     # ---- 原本情報表示 ----
-    TSK-003010: @../lib/components/task.task
+    TSK-003010: @../../lib/components/task.task
     TSK-003010.desc.label: "記憶原本情報を\n表示する"
     TSK-003010.top: 0
     TSK-003010.left: 200
 
     # ---- 基本情報更新処理 ----
-    TSK-003011: @../lib/components/task.task
+    TSK-003011: @../../lib/components/task.task
     TSK-003011.desc.label: "記憶原本基本情報の\n更新を行う"
     TSK-003011.top: 0
     TSK-003011.left: 700

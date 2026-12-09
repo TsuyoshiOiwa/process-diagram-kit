@@ -11,7 +11,10 @@
 #           公開しない場合は UC-01007 の前段で再登録するか？を
 #           判断する (原本再アップロード → UC-01008 / 中止 → UC-01007)
 # ============================================================
-...@../lib/bpmn
+...@../../lib/bpmn
+vars: {
+  bpmn.icon-dir: "../../lib/icons"
+}
 
 direction: down
 
@@ -24,7 +27,7 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001 プール: 開発部
 # ------------------------------------------------------------
-POL-001: @../lib/components/container.pool
+POL-001: @../../lib/components/container.pool
 POL-001: 開発部 (POL-001)
 POL-001: {
   top: 0
@@ -32,7 +35,7 @@ POL-001: {
   direction: down
 
   # ---- ACT-001 レーン: 知識管理者 ----
-  ACT-001: @../lib/components/container.lane
+  ACT-001: @../../lib/components/container.lane
   ACT-001: 知識管理者 (ACT-001)
   ACT-001: {
     top: 0
@@ -46,12 +49,12 @@ POL-001: {
     開始.left: 0
 
     # ---- UC (サブプロセス) ----
-    UC-01004: @../lib/components/task.task
+    UC-01004: @../../lib/components/task.task
     UC-01004.desc.label: "記憶原本の登録"
     UC-01004.top: 0
     UC-01004.left: 200
 
-    UC-01008: @../lib/components/task.task
+    UC-01008: @../../lib/components/task.task
     UC-01008.desc.label: "記憶原本の再アップロード"
     UC-01008.top: 300
     UC-01008.left: 200
@@ -62,17 +65,17 @@ POL-001: {
     知識構築完了.top: 0
     知識構築完了.left: 600
 
-    UC-01005: @../lib/components/task.task
+    UC-01005: @../../lib/components/task.task
     UC-01005.desc.label: "構築した知識の\nレビュー"
     UC-01005.top: 0
     UC-01005.left: 900
 
-    UC-01006: @../lib/components/task.task
+    UC-01006: @../../lib/components/task.task
     UC-01006.desc.label: "知識の公開"
     UC-01006.top: 0
     UC-01006.left: 1400
 
-    UC-01007: @../lib/components/task.task
+    UC-01007: @../../lib/components/task.task
     UC-01007.desc.label: "知識の公開中止"
     UC-01007.top: 300
     UC-01007.left: 1400
@@ -108,14 +111,14 @@ POL-001: {
     終了中止.left: 1600
   }
 
-  ACT-003: @../lib/components/container.lane
+  ACT-003: @../../lib/components/container.lane
   ACT-003: システム (ACT-001)
   ACT-003: {
     top: 600
     left: 0
     direction: right
 
-    UC-03001: @../lib/components/task.task
+    UC-03001: @../../lib/components/task.task
     UC-03001.desc.label: "知識の構築"
     UC-03001.top: 0
     UC-03001.left: 600
