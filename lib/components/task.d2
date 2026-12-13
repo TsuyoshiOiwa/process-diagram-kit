@@ -14,7 +14,10 @@
 # 構成:
 #   - タスクをコンテナとして定義 (クラスは子要素を持てないため)
 #   - marker: 種別アイコン (サイズは vars.bpmn.task-icon-size)
-#   - desc:   説明文用の text 子要素 (未設定なら領域を取らない)
+#   - desc:   説明文用の text 子要素 (未設定なら 1 行分の領域を確保し何も表示しない。
+#            D2 は text 図形に空ラベル (空白のみを含む) を許さないため、既定値には
+#            ゼロ幅スペース (U+200B) を指定する。目に見えない文字なので、
+#            この行を書き換えるときに消さないこと)
 #
 # アイコンパスについて:
 #   部分import では icon の相対パスが「図ファイルの位置」基準で
@@ -58,7 +61,7 @@ task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
@@ -92,7 +95,7 @@ ad-hoc-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
@@ -122,7 +125,7 @@ loop-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
@@ -152,7 +155,7 @@ multi-instance-parallel-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
@@ -182,7 +185,7 @@ multi-instance-sequential-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
@@ -212,7 +215,7 @@ compensation-task: {
   }
   desc: {
     shape: text
-    label: "*"
+    label: "​"
   }
   marker: {
     shape: image
