@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.3.1 (2026-12-14)
+
+コメント・ドキュメントを実装・実態に合わせて修正 (描画が変わるのは
+`BUC-01001.d2` のレーンラベル 1 箇所と、動作確認図への要素追加のみ)。
+
+### 追加
+
+- 動作確認図 `examples/component-check.d2` に通知イベント (独自拡張 4 種) と
+  `notification-flow` の接続例を追加
+  - 開始 catch / 中間 catch / 中間 throw / 終了 throw を 1 行に並べ、
+    中間スロー `<->` 開始キャッチを `notification-flow` で接続
+
+### 変更
+
+- プール / レーンのラベル位置の説明を実装に合わせて修正
+  (ラベルは `label.near: outside-top-left` でコンテナ外の左上に表示。「左中央」の記述を修正)
+  - `lib/bpmn.d2`、`lib/components/container.d2`、`bpmn-diagram` スキル、`examples/component-check.d2`
+- 利用例 9 本 (`examples/BUC-*.d2`、`examples/UC-*.d2`) のヘッダーコメントを現状の配置に修正
+  - v0.2.0 の再編成前の `works/` 配下を参照していた元定義・流用元の記述を修正
+  - `BUC-01001.d2` の ACT-003 レーンのラベル「システム (ACT-001)」を「システム (ACT-003)」に修正
+  - レーンコメントのタイポ (A6T-003 → ACT-003) と、通知イベントを「メッセージ」としていたコメントを修正
+- ドキュメント例のタスク ID を台帳 `examples/component-list.md` に合わせて修正
+  (TSK-001001「知識原本」→ TSK-001003「記憶原本」: `lib/bpmn.d2`、`lib/components/task.d2`、`bpmn-diagram` スキル)
+- `README.md` のクイックスタートの出力先を `out/works/my-process.svg` に修正し、
+  要素 ID 台帳の実例パスを `examples/UC-01003.d2` に修正。ディレクトリ構成に `fonts/` と `CHANGELOG.md` を追加
+- `AGENTS.md` の `make build` の説明を修正し、`make buildpng` の行とディレクトリ構成の
+  `scripts/`・`fonts/` を追加
+- 必要な d2 の版数を「v0.9.0+」に統一 (`AGENTS.md`、`lib/bpmn.d2` の「v0.8+」を修正)
+- `bpmn-layout` スキルの実例パスを `examples/library-usecase01.d2` に修正
+  (存在しない `works/library-usecase01.d2` と `history.txt` への言及を削除)
+- `examples/library-usecase01.d2` の、削除済みの非圧縮版を参照するコメントを削除
+- `.gitignore` から無効な否定パターン (`!lib/icons/*.svg`、`!lib/icons/*.png`) を削除
+
 ## v0.3.0 (2026-12-13)
 
 ### 追加
