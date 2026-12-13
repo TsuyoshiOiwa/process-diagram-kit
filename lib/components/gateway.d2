@@ -9,12 +9,13 @@
 #   判定.class: exclusive-gateway
 #   判定: 受注可否
 #
-# 構成 (全 5種・新SVGセットと 1:1):
-#   - exclusive-gateway:   排他 (XOR, × マーク)
-#   - parallel-gateway:    並列 (AND, + マーク)
-#   - inclusive-gateway:   包含 (OR, ○ マーク)
-#   - complex-gateway:     複雑 (× と + の複合マーク)
-#   - event-based-gateway: イベント駆動 (二重円 + 星マーク)
+# 構成 (全 6種・新SVGセットと 1:1):
+#   - exclusive-gateway:            排他 (XOR, × マーク)
+#   - parallel-gateway:             並列 (AND, + マーク)
+#   - inclusive-gateway:            包含 (OR, ○ マーク)
+#   - complex-gateway:              複雑 (× と + の複合マーク)
+#   - event-based-gateway:          イベント駆動 (二重円 + 星マーク)
+#   - parallel-event-based-gateway: 並列イベント駆動 (二重円 + + マーク)
 #
 # 規約:
 #   - SVG アイコン側に菱形の外枠が含まれるため、クラスは
@@ -70,6 +71,15 @@ classes: {
   event-based-gateway: {
     shape: image
     icon: ${bpmn.icon-dir}/gateway-event-based.svg
+    label.near: outside-top-center
+    style.font-size: 12
+    width: 48
+    height: 48
+  }
+  # parallel event-based gateway (並列イベント駆動分岐)
+  parallel-event-based-gateway: {
+    shape: image
+    icon: ${bpmn.icon-dir}/gateway-parallel-event-based.svg
     label.near: outside-top-center
     style.font-size: 12
     width: 48

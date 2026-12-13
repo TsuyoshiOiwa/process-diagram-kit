@@ -133,7 +133,7 @@ catch (受信) / throw (送信) で表す (ベルアイコン。throw は塗り�
 通知発行: 通知を発行
 ```
 
-### ゲートウェイ (クラス・5種)
+### ゲートウェイ (クラス・6種)
 
 | クラス | BPMN 要素 |
 |---|---|
@@ -142,6 +142,7 @@ catch (受信) / throw (送信) で表す (ベルアイコン。throw は塗り�
 | `inclusive-gateway` | 包含 (OR, 複数条件分岐) |
 | `complex-gateway` | 複雑条件 |
 | `event-based-gateway` | イベント駆動分岐 |
+| `parallel-event-based-gateway` | 並列イベント駆動分岐 |
 
 ### データ要素 (クラス・3種)
 
