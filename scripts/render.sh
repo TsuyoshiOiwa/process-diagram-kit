@@ -18,5 +18,11 @@ SRC="$TMP/render-$$-$(basename "$FILE")"
 trap 'rm -f "$SRC"; rmdir "$TMP" 2>/dev/null || true' EXIT
 cp "$FILE" "$SRC"
 
-d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf "$SRC" "$OUT"
+# Makefile の D2 変数と同じオプション (図内のすべての文字に同じ書体 IPA ゴシックを使う)
+d2 --layout=tala \
+    --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
+    --font-bold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+    --font-semibold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+    --font-italic=./fonts/opentype/ipafont-gothic/ipag.ttf \
+    "$SRC" "$OUT"
 echo "rendered: $OUT"

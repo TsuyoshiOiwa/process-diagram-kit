@@ -25,6 +25,8 @@ AI エージェント用スキル (opencode) のセットです。
 | VS Code 拡張 `terrastruct.d2` | エディタ内プレビュー・補完 |
 | GNU make | 整形・検証・ビルドの統一コマンド |
 
+図内のすべての文字 (太字・斜体指定を含む) に IPA ゴシック (`fonts/opentype/ipafont-gothic/ipag.ttf`) を使う。
+
 ## クイックスタート
 
 ```bash

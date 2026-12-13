@@ -1,4 +1,9 @@
-D2      := d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf
+# 図内のすべての文字 (太字・斜体指定を含む) に同じ書体 (IPA ゴシック) を使う
+D2      := d2 --layout=tala \
+           --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf \
+           --font-bold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+           --font-semibold=./fonts/opentype/ipafont-gothic/ipag.ttf \
+           --font-italic=./fonts/opentype/ipafont-gothic/ipag.ttf
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
 DIAGS   := $(shell find templates examples works -name '*.d2' 2>/dev/null)
 OUT_DIR := out
