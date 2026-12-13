@@ -34,9 +34,14 @@ check:
 
 ## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダ再帰対応)
 ##         各ファイルを tmp/ 直下にコピーしてからビルドすることで @../lib の相対 import を解決する
+##         先にソースが削除済みの古い成果物を掃除する
 build:
 	@mkdir -p $(TMP_DIR); \
 		trap 'rm -f $(TMP_DIR)/build-$$$$-*' EXIT; trap 'exit 130' INT TERM; \
+		find $(OUT_DIR)/templates $(OUT_DIR)/examples $(OUT_DIR)/works -type f \( -name '*.svg' -o -name '*.png' \) 2>/dev/null | while read -r o; do \
+			s=$${o#$(OUT_DIR)/}; s=$${s%.*}.d2; [ -f "$$s" ] || { echo "stale: $$o"; rm -f "$$o"; }; \
+		done; \
+		find $(OUT_DIR)/templates $(OUT_DIR)/examples $(OUT_DIR)/works -mindepth 1 -type d -empty -delete 2>/dev/null || true; \
 		status=0; \
 		for f in $(DIAGS); do \
 			src=$(TMP_DIR)/build-$$$$-$$(basename $$f); \
