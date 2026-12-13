@@ -11,6 +11,7 @@ AI エージェント用スキル (opencode) のセットです。
   `class:` 指定だけで使える (アイコン SVG 51 種同梱)
 - **プール / レーン / タスクは D2 テンプレート** (部分 import) で提供
 - **色トークンの集約**: 配色は `lib/bpmn.d2` の `vars.bpmn` を変更するだけで全体に反映
+  (イベント・ゲートウェイのアイコンは除く)
 - **独自拡張 (BPMN 非標準) 同梱**: 同一プール内の特定ユーザー宛ての非同期通知を表す
   Notification Flow / Notification Catch Event を提供
 - **opencode スキル同梱**: `bpmn-diagram` (作図) / `bpmn-layout` (レイアウト調整) の
