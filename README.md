@@ -39,7 +39,7 @@ cp templates/process.d2 works/my-process.d2
 make fmt
 make check
 make build
-open out/my-process.svg
+open out/works/my-process.svg
 ```
 
 図の最小構成:
@@ -88,7 +88,9 @@ templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
 scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査)
+fonts/                       IPA フォント (レンダリングに使用)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
+CHANGELOG.md                 変更履歴
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
 
@@ -108,7 +110,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 `examples/` の実例のように、`component-list.md` で
 アクター (POL)・ユースケース (UC)・タスク (TSK) などの要素 ID 台帳を管理し、
 図ファイルではキー = 要素 ID (例: `TSK-000001`) として参照する運用を想定しています。
-実例: `examples/component-list.md` / `examples/UC-01001.d2`
+実例: `examples/component-list.md` / `examples/UC-01003.d2`
 
 ## AI 支援での作図 (opencode)
 
