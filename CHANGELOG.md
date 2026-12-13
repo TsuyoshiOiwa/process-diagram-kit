@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0 (2026-12-13)
+
+### 変更
+
+- BPMN 記号アイコン (`lib/icons/`) のデザインずれを修正
+  - 複合イベント 4種: `start-multiple-event` /
+    `intermediate-multiple-catch-event` /
+    `intermediate-multiple-throw-event` / `end-multiple-event` を星形から
+    BPMN 標準の五角形に変更
+  - `event-based-gateway` の崩れた星形を、二重円内の中央揃えの五角形に変更
+  - `start-error-event` / `intermediate-error-catch-event` の稲妻を
+    白抜きに変更 (他の catch 系イベントと同一。塗りつぶしは end のみ)
+  - `intermediate-link-catch-event` の矢印の軸が矢頭に食い込むのを修正
+  - マーカー `marker-ad-hoc` / `marker-loop` / `marker-compensation` を
+    中央揃えに変更 (loop は矢頭を円弧の端に接合)
+  - タスクアイコン `task-manual` の手のひらを横切る斜線を修正
+- `examples/preview.png` をアイコン修正後の図で再生成
+
 ## v0.2.0 (2026-10-15)
 
 ### 追加
