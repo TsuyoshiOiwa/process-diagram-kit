@@ -31,10 +31,10 @@
 #   - ラベルは円の外上部に配置 (label.near: outside-top-center)
 #
 # アイコンパスについて:
-#   クラス内の icon は「図ファイルの位置」基準で解決されるため、
-#   vars.bpmn.icon-dir (lib/bpmn.d2 で定義) を経由して参照する。
-#   図が別階層にある場合は図側で vars.bpmn.icon-dir を上書き
-#   すること (task.d2 と同じ仕組み)。
+#   クラス内の icon は lib 自身の位置を基準に、lib 側の既定値
+#   (vars.bpmn.icon-dir: ../lib/icons) で解決されるため、図側で
+#   vars.bpmn.icon-dir を上書きしても効かない (task.d2 のテンプレート
+#   とは異なる)。図は lib/ と同階層に置き、上書きはしないこと。
 # ============================================================
 
 classes: {
