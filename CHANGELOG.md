@@ -21,6 +21,9 @@
   - v0.2.0 の再編成前の `works/` 配下を参照していた元定義・流用元の記述を修正
   - `BUC-01001.d2` の ACT-003 レーンのラベル「システム (ACT-001)」を「システム (ACT-003)」に修正
   - レーンコメントのタイポ (A6T-003 → ACT-003) と、通知イベントを「メッセージ」としていたコメントを修正
+  - 構成 (レーン構成) の説明を BUC-01001 / BUC-01002 / UC-03001 で実態に合わせて修正
+- `.d2` のコメントから要素数 (「全 36種」など) の記述を削除
+  (実体との整合を保守する必要があるため。`examples/component-check.d2`、`lib/components/*.d2` のヘッダー)
 - ドキュメント例のタスク ID を台帳 `examples/component-list.md` に合わせて修正
   (TSK-001001「知識原本」→ TSK-001003「記憶原本」: `lib/bpmn.d2`、`lib/components/task.d2`、`bpmn-diagram` スキル)
 - `README.md` のクイックスタートの出力先を `out/works/my-process.svg` に修正し、
@@ -32,6 +35,7 @@
   (存在しない `works/library-usecase01.d2` と `history.txt` への言及を削除)
 - `examples/library-usecase01.d2` の、削除済みの非圧縮版を参照するコメントを削除
 - `.gitignore` から無効な否定パターン (`!lib/icons/*.svg`、`!lib/icons/*.png`) を削除
+- `templates/process.d2` を `make fmt` の結果に整形 (空白のみ)
 
 ## v0.3.0 (2026-12-13)
 
