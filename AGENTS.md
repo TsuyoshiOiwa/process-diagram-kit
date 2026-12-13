@@ -11,7 +11,7 @@ D2 (D2 Language) で BPMN 風の業務プロセス図を作成するためのテ
 
 | ツール | 用途 |
 |---|---|
-| d2 CLI (v0.8+) | コンパイル・整形・検証 (`--layout=tala` を使用) |
+| d2 CLI (v0.9.0+) | コンパイル・整形・検証 (`--layout=tala` を使用) |
 | VS Code 拡張 `terrastruct.d2` | エディタ内プレビュー・補完 |
 
 ## ディレクトリ構成
@@ -23,6 +23,8 @@ lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
+scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査)
+fonts/                       IPA フォント (レンダリングに使用)
 out/                         ビルド成果物の出力先 (make clean で削除、管理対象外)
 ```
 
@@ -32,7 +34,8 @@ out/                         ビルド成果物の出力先 (make clean で削�
 |---|---|
 | `make fmt` | 全 `.d2` を整形 |
 | `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
-| `make build` | テンプレートとサンプルを `out/` に SVG 出力 |
+| `make build` | テンプレート・サンプル・works を `out/` に SVG 出力 |
+| `make buildpng` | 同上を PNG 出力 |
 | `make watch` | ライブプレビュー (`FILE=` で対象指定、ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
 
