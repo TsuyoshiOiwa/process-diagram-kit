@@ -5,6 +5,9 @@
 ### 追加
 
 - 並列イベント駆動ゲートウェイ `parallel-event-based-gateway` を追加 (ゲートウェイは全 6 種に)
+- レイアウト検査スクリプト `scripts/svgcheck.py` を追加
+  - d2 出力 SVG の重なり・交差を検査する (ノード同士 / フロー×ノード / フロー×ラベル / ラベル同士 /
+    フロー同士の交差・重複)。`--boxes` で座標一覧、`--align` で縦横の整列を確認できる
 - 補助クラス `empty` / `description` を `...@../lib/bpmn` 経由で使えるようにし、動作確認図に使用例を追加
   - BPMN の要素ではないレイアウト補助のクラス (間隔調整・注記)。実例: `examples/component-check.d2`
 

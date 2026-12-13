@@ -87,7 +87,7 @@ lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 works/                       作業者が作成する図の作業フォルダ
-scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング)
+scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
