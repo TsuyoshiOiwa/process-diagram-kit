@@ -1,5 +1,6 @@
 D2      := d2 --layout=tala --font-regular=./fonts/opentype/ipafont-gothic/ipag.ttf
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
+DIAGS   := $(shell find templates examples works -name '*.d2' 2>/dev/null)
 OUT_DIR := out
 TMP_DIR := tmp
 FILE    ?= examples/pizza-delivery.d2
@@ -11,11 +12,25 @@ FMT     ?= svg
 fmt:
 	@for f in $(SRCS); do $(D2) fmt $$f && echo "fmt: $$f"; done
 
-## check:  全 .d2 ファイルの構文を検証する (CI 用)
+## check:  全 .d2 ファイルを検証する (CI 用)
+##         d2 validate は import・クラス・アイコンの解決を検証しないため、図はコンパイルも行う
+##         図は build と同じく tmp/ 直下へコピーしてコンパイルする (@../lib の相対 import を解決するため)
 check:
-	@status=0; \
-	for f in $(SRCS); do $(D2) validate $$f || status=1; done; \
-	exit $$status
+	@mkdir -p $(TMP_DIR); \
+		trap 'rm -f $(TMP_DIR)/check-$$$$-*' EXIT; trap 'exit 130' INT TERM; \
+		status=0; \
+		for f in $(SRCS); do \
+			msg=$$($(D2) validate $$f 2>&1) || { printf '%s\n' "$$msg" | grep -v '^info:' >&2; echo "check: NG (validate) $$f"; status=1; }; \
+		done; \
+		for f in $(DIAGS); do \
+			src=$(TMP_DIR)/check-$$$$-$$(basename $$f); \
+			cp $$f $$src; \
+			$(D2) $$src /dev/null >/dev/null 2>&1 || { echo "check: NG (compile) $$f"; status=1; }; \
+			rm -f $$src; \
+		done; \
+		rmdir $(TMP_DIR) 2>/dev/null || true; \
+		[ $$status -eq 0 ] && echo "check: OK ($(words $(SRCS)) files)"; \
+		exit $$status
 
 ## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダ再帰対応)
 ##         各ファイルを tmp/ 直下にコピーしてからビルドすることで @../lib の相対 import を解決する

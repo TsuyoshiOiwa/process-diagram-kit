@@ -94,7 +94,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | コマンド | 内容 |
 |---|---|
 | `make fmt` | 全 `.d2` を整形 |
-| `make check` | 全 `.d2` の構文検証 (`d2 validate`) |
+| `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
