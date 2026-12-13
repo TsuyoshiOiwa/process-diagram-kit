@@ -34,7 +34,7 @@ out/                         ビルド成果物の出力先 (make clean で削�
 | `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
 | `make build` | テンプレートとサンプルを `out/` に SVG 出力 |
 | `make watch` | ライブプレビュー (`FILE=` で対象指定、ポート 39981 固定) |
-| `make clean` | `out/` を削除 |
+| `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
 
 ## 作業時のルール
 

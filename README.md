@@ -98,7 +98,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
-| `make clean` | `out/` を削除 |
+| `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
 
 ## 運用フロー (要素 ID 管理)
 

@@ -35,36 +35,42 @@ check:
 ## build:  テンプレート・サンプル・works の全 .d2 を out/ に SVG 出力する (子フォルダ再帰対応)
 ##         各ファイルを tmp/ 直下にコピーしてからビルドすることで @../lib の相対 import を解決する
 build:
-	@mkdir -p $(TMP_DIR)
-	@status=0; \
-	for f in $$(find templates examples works -name '*.d2' 2>/dev/null); do \
-		src=$(TMP_DIR)/$$(basename $$f); \
-		cp $$f $$src; \
-		out=$(OUT_DIR)/$${f%.d2}.$(FMT); \
-		mkdir -p $$(dirname $$out); \
-		$(D2) $$src $$out && echo "build: $$out" || status=1; \
-	done; \
-	rm -rf $(TMP_DIR); \
-	exit $$status
+	@mkdir -p $(TMP_DIR); \
+		trap 'rm -f $(TMP_DIR)/build-$$$$-*' EXIT; trap 'exit 130' INT TERM; \
+		status=0; \
+		for f in $(DIAGS); do \
+			src=$(TMP_DIR)/build-$$$$-$$(basename $$f); \
+			cp $$f $$src; \
+			out=$(OUT_DIR)/$${f%.d2}.$(FMT); \
+			mkdir -p $$(dirname "$$out"); \
+			$(D2) $$src $$out && echo "build: $$out" || status=1; \
+			rm -f $$src; \
+		done; \
+		rmdir $(TMP_DIR) 2>/dev/null || true; \
+		exit $$status
 
 ## buildpng:  build の PNG 出力版 (make buildpng)
 buildpng:
 	@$(MAKE) build FMT=png
 
-## watch:  指定ファイルをライブプレビューする (make watch FILE=examples/foo.d2 / VS Code のポート転送で localhost:39981 を開く)
-##         実ファイルへのシンボリックリンクを tmp/ に張り (衝突回避のためランダム名) import 解決と編集追跡を両立する
+## watch:   指定ファイルをライブプレビューする (make watch FILE=examples/foo.d2 / VS Code のポート転送で localhost:39981 を開く)
+##         実ファイルへのシンボリックリンクを tmp/ に張り (衝突回避のため PID 付き) import 解決と編集追跡を両立する
+##         リンクは watch の終了時に削除される
 watch:
-	@mkdir -p $(TMP_DIR)
-	@link=$(TMP_DIR)/watch-$$(date +%s%N)-$(notdir $(FILE)); \
-	ln -sfn "$(CURDIR)/$(FILE)" "$$link"; \
-	out=$(OUT_DIR)/$${FILE%.d2}.svg; \
-	mkdir -p $$(dirname "$$out"); \
-	$(D2) --watch --browser 0 --port 39981 "$$link" "$$out"
+	@mkdir -p $(TMP_DIR); \
+		link=$(TMP_DIR)/watch-$$$$-$(notdir $(FILE)); \
+		trap 'rm -f "$$link"; rmdir $(TMP_DIR) 2>/dev/null || true' EXIT; trap 'exit 130' INT TERM; \
+		ln -sfn "$(CURDIR)/$(FILE)" "$$link"; \
+		out=$(OUT_DIR)/$${FILE%.d2}.svg; \
+		mkdir -p $$(dirname "$$out"); \
+		$(D2) --watch --browser 0 --port 39981 "$$link" "$$out"
 
-## clean:  生成物を削除する
+## clean:   生成物を削除する (out/ 配下と tmp/ の作業ファイル。稼働中の make watch のリンク tmp/watch-* は残す)
 clean:
-	rm -rf $(OUT_DIR) $(TMP_DIR)
+	rm -rf $(OUT_DIR)
+	@find $(TMP_DIR) -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || true; \
+		rmdir $(TMP_DIR) 2>/dev/null || true
 
-## help:   Make ターゲットの一覧を表示する
+## help:    Make ターゲットの一覧を表示する
 help:
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## //'
