@@ -9,7 +9,7 @@ direction: down
 
 title: |md
   # ピザ配達
-  更新日時: 2026/09/13
+  更新日時: 2026/12/14
 |
 title.near: top-center
 
@@ -26,26 +26,44 @@ title.near: top-center
   注文.left: 0
   決済方法1.class: exclusive-gateway
   決済方法1: 決済方法
+  決済方法1.top: 0
+  決済方法1.left: 265
   ネット決済: @../lib/components/task.task
   ネット決済: ネット決済で支払う
+  ネット決済.top: 150
+  ネット決済.left: 265
   ピザ注文: @../lib/components/task.task
   ピザ注文: ピザの注文をする
+  ピザ注文.top: 0
+  ピザ注文.left: 530
   待機.class: event-based-gateway
   待機: 連絡待ち
+  待機.top: 0
+  待機.left: 936
   キャンセル受信.class: intermediate-message-catch-event
   キャンセル受信: キャンセル連絡受信
+  キャンセル受信.top: 150
+  キャンセル受信.left: 936
   断念.class: end-none-event
   断念: 注文断念
+  断念.top: 150
+  断念.left: 1094
   受取.class: intermediate-message-catch-event
   受取: ピザ受け取り
+  受取.top: 0
+  受取.left: 1202
   決済方法2.class: exclusive-gateway
   決済方法2: 決済方法
+  決済方法2.top: 0
+  決済方法2.left: 1404
   支払: @../lib/components/task.task
   支払: 代金を支払う
+  支払.top: 300
+  支払.left: 1356
   食事.class: end-none-event
   食事: 食事完了
   食事.top: 0
-  食事.left: 1700
+  食事.left: 1562
   注文 -> 決済方法1
   決済方法1 -> ネット決済: 前払い
   ネット決済 -> ピザ注文
@@ -64,7 +82,7 @@ title.near: top-center
 ピザ店: @../lib/components/container.pool
 ピザ店: ピザ店
 ピザ店: {
-  top: 500
+  top: 550
   left: 0
   direction: down
   # ---- レーン: 受付 ----
@@ -81,53 +99,83 @@ title.near: top-center
 
     注文確認: @../lib/components/task.task
     注文確認: 注文内容確認
+    注文確認.top: 0
+    注文確認.left: 138
     在庫確認.class: exclusive-gateway
     在庫確認: 在庫確認
+    在庫確認.top: 0
+    在庫確認.left: 402
     注文処理依頼: @../lib/components/task.task
     注文処理依頼: 注文処理を依頼する
+    注文処理依頼.top: 150
+    注文処理依頼.left: 320
     決済方法.class: exclusive-gateway
     決済方法: 決済方法
+    決済方法.top: 0
+    決済方法.left: 570
     決済キャンセル: @../lib/components/task.task
     決済キャンセル: 決済キャンセル処理
+    決済キャンセル.top: 150
+    決済キャンセル.left: 674
     お詫び: @../lib/components/task.task
     お詫び: 丁重にお詫び
+    お詫び.top: 0
+    お詫び.left: 708
     断了.class: end-none-event
     断了: 注文キャンセル
+    断了.top: 0
+    断了.left: 942
   }
 
   # ---- レーン: 調理 ----
   調理: @../lib/components/container.lane
   調理: 調理
   調理: {
-    top: 1050
-    left: 200
+    top: 810
+    left: 100
     direction: right
     調理開始: @../lib/components/task.task
     調理開始: ピザを調理
+    調理開始.top: 0
+    調理開始.left: 271
     焼成.class: intermediate-timer-catch-event
     焼成: オーブンで焼成
+    焼成.top: 0
+    焼成.left: 512
     検品: @../lib/components/task.task
     検品: 検品・梱包
+    検品.top: 0
+    検品.left: 680
   }
 
   # ---- レーン: 配達 ----
   配達: @../lib/components/container.lane
   配達: 配達
   配達: {
-    top: 550
-    left: 700
+    top: 480
+    left: 550
     direction: right
     配達手配: @../lib/components/task.task
     配達手配: 配達手配
     配達手配.desc.label: 配送先とピザの照合
+    配達手配.top: 0
+    配達手配.left: 201
     配達実施: @../lib/components/task.task
     配達実施: ピザ配達
+    配達実施.top: 0
+    配達実施.left: 471
     決済方法.class: exclusive-gateway
     決済方法: 決済方法
+    決済方法.top: 0
+    決済方法.left: 660
     代金受領: @../lib/components/task.task
     代金受領: 代金受領
+    代金受領.top: 0
+    代金受領.left: 798
     完了.class: end-none-event
     完了: 配達完了
+    完了.top: 0
+    完了.left: 997
   }
 
   # ---- シーケンスフロー ----
@@ -157,6 +205,8 @@ title.near: top-center
     - 配送情報
     - 決済情報
   |
+  受付.注文情報1.top: 150
+  受付.注文情報1.left: 138
   配達.注文情報2.class: data-object
   配達.注文情報2: |md
     注文情報
@@ -164,11 +214,15 @@ title.near: top-center
     - 配送情報
     - 決済情報
   |
+  配達.注文情報2.top: 0
+  配達.注文情報2.left: 0
   調理.ピザ情報1.class: data-object
   調理.ピザ情報1: |md
     注文情報
     - ピザ情報
   |
+  調理.ピザ情報1.top: 0
+  調理.ピザ情報1.left: 70
 
   # ---- データ関連 ----
   受付.注文確認 -> 受付.注文情報1: {
