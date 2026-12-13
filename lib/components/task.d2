@@ -13,7 +13,8 @@
 #
 # 構成:
 #   - タスクをコンテナとして定義 (クラスは子要素を持てないため)
-#   - marker: 種別アイコン (サイズは vars.bpmn.task-icon-size)
+#   - marker: 種別アイコン (アイコン付き 5 種のサイズは vars.bpmn.task-icon-size。
+#            汎用タスクの不可視 marker は固定 18)
 #   - desc:   説明文用の text 子要素 (未設定なら 1 行分の領域を確保し何も表示しない。
 #            D2 は text 図形に空ラベル (空白のみを含む) を許さないため、既定値には
 #            ゼロ幅スペース (U+200B) を指定する。目に見えない文字なので、
@@ -105,8 +106,8 @@ ad-hoc-task: {
       stroke-width: 0
       fill: transparent
     }
-    width: 24
-    height: 24
+    width: ${bpmn.task-icon-size}
+    height: ${bpmn.task-icon-size}
   }
 }
 
@@ -135,8 +136,8 @@ loop-task: {
       stroke-width: 0
       fill: transparent
     }
-    width: 24
-    height: 24
+    width: ${bpmn.task-icon-size}
+    height: ${bpmn.task-icon-size}
   }
 }
 
@@ -165,8 +166,8 @@ multi-instance-parallel-task: {
       stroke-width: 0
       fill: transparent
     }
-    width: 24
-    height: 24
+    width: ${bpmn.task-icon-size}
+    height: ${bpmn.task-icon-size}
   }
 }
 
@@ -195,8 +196,8 @@ multi-instance-sequential-task: {
       stroke-width: 0
       fill: transparent
     }
-    width: 24
-    height: 24
+    width: ${bpmn.task-icon-size}
+    height: ${bpmn.task-icon-size}
   }
 }
 
@@ -225,7 +226,7 @@ compensation-task: {
       stroke-width: 0
       fill: transparent
     }
-    width: 24
-    height: 24
+    width: ${bpmn.task-icon-size}
+    height: ${bpmn.task-icon-size}
   }
 }
