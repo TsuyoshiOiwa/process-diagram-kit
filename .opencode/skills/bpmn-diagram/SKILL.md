@@ -68,8 +68,8 @@ title.near: top-center
 タスク名としてそのまま表示し、処理内容は `desc.label` に書く (実例: `works/UC-01001.d2`)。
 
 ```d2
-TSK-001001: @../lib/components/task.task
-TSK-001001.desc.label: "知識原本を\nアップロードする"   # 説明文 (\n で改行)
+TSK-001003: @../lib/components/task.task
+TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文 (\n で改行)
 ```
 
 | テンプレート | 内容 |
