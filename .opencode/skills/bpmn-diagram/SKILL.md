@@ -156,6 +156,18 @@ catch (受信) / throw (送信) で表す (ベルアイコン。throw は塗り�
 | クラス | 内容 |
 |---|---|
 | `subprocess` | サブプロセス (破線枠の角丸矩形) |
+| `empty` | 何も表示しない空の要素 (間隔調整・ダミーノード用) |
+| `description` | 説明文 (text, 12px。ラベルは要素側で指定) |
+
+`empty` / `description` は `lib/components/task.d2` の補助クラス。BPMN の要素ではなく
+レイアウトの補助 (間隔調整・注記) なので、プロセスの要素には使わない
+(実例: `examples/component-check.d2`)。
+
+```d2
+ダミー.class: empty
+注記.class: description
+注記: 補足説明
+```
 
 ### 独自拡張 (BPMN 非標準)
 

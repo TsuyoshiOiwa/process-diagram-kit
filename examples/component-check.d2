@@ -301,3 +301,20 @@ direction: right
   class: data-association
   label: 派生
 }
+
+# ------------------------------------------------------------
+# 補助クラス (components/task.d2 の classes)
+#   empty:       何も表示しない空の要素 (間隔調整・ダミーノード)
+#   description: 説明文 (text, 12px)
+# ------------------------------------------------------------
+補助クラスの例: {
+  direction: right
+
+  ダミー.class: empty
+
+  注記.class: description
+  注記: 左の空きは empty (何も表示しない要素)
+}
+
+図の注記.class: description
+図の注記: この図は lib/components/ のテンプレートとクラスの見た目を確認するためのものです

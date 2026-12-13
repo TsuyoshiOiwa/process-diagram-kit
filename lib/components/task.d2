@@ -3,7 +3,8 @@
 #
 # 図ファイルから直接 部分import して使う
 # (テンプレートは実要素として描画されるため、bpmn.d2 経由の
-#  spread import はしない)
+#  spread import はしない。先頭の補助クラス classes のみ
+#  lib/bpmn.d2 が再公開する)
 #
 # 使い方:
 #   ...@../lib/bpmn                  # vars (色) のために必須
@@ -32,7 +33,11 @@
 #   - タスク名・説明文 (desc.label) は自動折返ししない (長い場合はダブルクォート内の \n で改行する)
 # ============================================================
 
+# 補助クラス (図から class で参照する。lib/bpmn.d2 が再公開する)
+#   BPMN の要素ではない。間隔調整・注記などレイアウトの補助として使い、
+#   プロセスの要素には使わないこと (使用例: examples/component-check.d2)
 classes: {
+  # empty: 何も表示しない空の要素 (間隔調整・ダミーノード用)
   empty: {
     label: ""
     style.opacity: 0
@@ -40,8 +45,8 @@ classes: {
       opacity: 0
     }
   }
+  # description: 説明文 (text, 12px。ラベルは要素側で指定する)
   description: {
-    label: "empty"
     shape: text
     style: {font-size: 12}
   }
