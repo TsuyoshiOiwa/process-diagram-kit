@@ -17,6 +17,12 @@
     中央揃えに変更 (loop は矢頭を円弧の端に接合)
   - タスクアイコン `task-manual` の手のひらを横切る斜線を修正
 - `examples/preview.png` をアイコン修正後の図で再生成
+- `lib/bpmn.d2` の `layout-engine` を `elk` から `tala` に変更 (`--layout=tala` 未指定でも座標指定 `top` / `left` を持つ図がコンパイル可能に)
+- `examples/project/` 配下の利用例 9 本と台帳 `component-list.md` を `examples/` 直下へ移動し、`examples/project/` を廃止 (`lib/` と同階層に置くことで、そのままの位置でのコンパイルと VS Code 拡張のプレビューが可能に)
+- `make check` がコンパイル検証を含むように変更 (`d2 validate` に加え、`tmp/` 経由での図のコンパイル検証を実施)
+- `make watch` 実行中に `make build` / `make clean` を実行しても watch が停止しないように修正。watch の一時リンクを終了時に削除 (`tmp/` の一時ファイルを用途・PID 付きで分離し、`make clean` では `tmp/watch-*` シンボリックリンクを残す)
+- `make build` でソースが削除済みの古い成果物 (`*.svg` / `*.png`) と空ディレクトリを掃除するように変更
+- 外部 URL アイコンを参照していた実験用の `examples/example-task.d2` を削除
 
 ## v0.2.0 (2026-10-15)
 
