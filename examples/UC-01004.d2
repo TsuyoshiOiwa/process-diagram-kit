@@ -1,7 +1,6 @@
 # ============================================================
-# UC-01004 記憶原本の登録
+# UC-01004
 #   - 元定義: BUC-01001.d2 (BUC-01001 知識の新規登録の分割)
-#   - 構成: POL-001 開発部
 #   - 備考: 開始イベントは 1 つとし、再登録する / 原本再アップロードの
 #           経路選択は前段 (BUC-01001) のゲートウェイが担う
 #   - 備考: GTW-003001 (排他) で記憶原本の登録結果を判定し、
@@ -16,25 +15,25 @@
 
 direction: down
 
-title: |md
-  # UC-01004 記憶原本の登録
-  更新日時: 2026-10-15
-|
+title: @../examples/component-list.titles.UC-01004
 title.near: top-center
 
+# 更新日時 (図ごとの情報。title は台帳から import)
+更新日時.class: description
+更新日時: "更新日時: 2026-10-15"
+更新日時.near: top-center
+
 # ------------------------------------------------------------
-# POL-001 プール: 開発部
+# POL-001
 # ------------------------------------------------------------
-POL-001: @../lib/components/container.pool
-POL-001: 開発部 (POL-001)
+POL-001: @../examples/component-list.POL-001
 POL-001: {
   top: 0
   left: 0
   direction: down
 
-  # ---- ACT-001 レーン: 知識管理者 ----
-  ACT-001: @../lib/components/container.lane
-  ACT-001: 知識管理者 (ACT-001)
+  # ---- ACT-001 ----
+  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
     top: 0
     left: 0
@@ -47,28 +46,23 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-001007: @../lib/components/task.task
-    TSK-001007.desc.label: "記憶原本登録の\n必要情報を表示する"
+    TSK-001007: @../examples/component-list.TSK-001007
     TSK-001007.top: 0
     TSK-001007.left: 300
 
-    TSK-001008: @../lib/components/task.task
-    TSK-001008.desc.label: "記憶原本登録に\n必要な情報を確認する"
+    TSK-001008: @../examples/component-list.TSK-001008
     TSK-001008.top: 0
     TSK-001008.left: 600
 
-    TSK-001001: @../lib/components/task.task
-    TSK-001001.desc.label: 記憶原本を用意する
+    TSK-001001: @../examples/component-list.TSK-001001
     TSK-001001.top: 0
     TSK-001001.left: 900
 
-    TSK-001002: @../lib/components/task.task
-    TSK-001002.desc.label: "記憶原本基本情報を\n登録する"
+    TSK-001002: @../examples/component-list.TSK-001002
     TSK-001002.top: 0
     TSK-001002.left: 1200
 
-    TSK-001003: @../lib/components/task.task
-    TSK-001003.desc.label: "記憶原本を\nアップロードする"
+    TSK-001003: @../examples/component-list.TSK-001003
     TSK-001003.top: 0
     TSK-001003.left: 1700
 
@@ -78,8 +72,7 @@ POL-001: {
     GTW-001004.top: 0
     GTW-001004.left: 1500
 
-    TSK-001019: @../lib/components/task.task
-    TSK-001019.desc.label: "知識構築タスクを\n確認する"
+    TSK-001019: @../examples/component-list.TSK-001019
     TSK-001019.top: 0
     TSK-001019.left: 2900
 
@@ -89,29 +82,25 @@ POL-001: {
     処理終了.left: 3200
   }
 
-  # ---- ACT-003 レーン: システム ----
-  ACT-003: @../lib/components/container.lane
-  ACT-003: システム (ACT-003)
+  # ---- ACT-003 ----
+  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
     top: 800
     left: 0
     direction: right
 
     # ---- 必要情報返却 (照会に応答) ----
-    TSK-003006: @../lib/components/task.task
-    TSK-003006.desc.label: "記憶原本登録の\n必要情報を返却する"
+    TSK-003006: @../examples/component-list.TSK-003006
     TSK-003006.top: 0
     TSK-003006.left: 600
 
     # ---- 基本情報登録処理 ----
-    TSK-003001: @../lib/components/task.task
-    TSK-003001.desc.label: "記憶原本基本情報の\n新規登録を行う"
+    TSK-003001: @../examples/component-list.TSK-003001
     TSK-003001.top: 0
     TSK-003001.left: 1200
 
     # ---- 原本登録・知識構築処理 ----
-    TSK-003002: @../lib/components/task.task
-    TSK-003002.desc.label: "記憶原本の\n新規登録を行う"
+    TSK-003002: @../examples/component-list.TSK-003002
     TSK-003002.top: 0
     TSK-003002.left: 1700
 
@@ -120,8 +109,7 @@ POL-001: {
     GTW-003001.top: 0
     GTW-003001.left: 2000
 
-    TSK-003012: @../lib/components/task.task
-    TSK-003012.desc.label: "知識構築タスクを\n登録する"
+    TSK-003012: @../examples/component-list.TSK-003012
     TSK-003012.top: 0
     TSK-003012.left: 2300
 
@@ -130,8 +118,7 @@ POL-001: {
     GTW-003003.top: 0
     GTW-003003.left: 2600
 
-    TSK-003004: @../lib/components/task.task
-    TSK-003004.desc.label: "知識構築タスク情報を\n表示する"
+    TSK-003004: @../examples/component-list.TSK-003004
     TSK-003004.top: 0
     TSK-003004.left: 2900
 
@@ -141,8 +128,7 @@ POL-001: {
   }
 
   # ---- データ ----
-  TRANSFER-00.class: data-object
-  TRANSFER-00: "DAO-004\n知識種別定義"
+  TRANSFER-00: @../examples/component-list.DAO-004
 
   ACT-003.TSK-003006 -> TRANSFER-00: {
     class: data-association
@@ -151,8 +137,7 @@ POL-001: {
     class: data-association
   }
 
-  TRANSFER-01.class: data-object
-  TRANSFER-01: "DAO-001\n記憶原本"
+  TRANSFER-01: @../examples/component-list.DAO-001
 
   ACT-001.TSK-001003 -> TRANSFER-01: {
     class: data-association
@@ -161,8 +146,7 @@ POL-001: {
     class: data-association
   }
 
-  TRANSFER-02.class: data-object
-  TRANSFER-02: "DAO-001\n記憶原本基本情報"
+  TRANSFER-02: @../examples/component-list.DAO-007
 
   ACT-001.TSK-001002 -> TRANSFER-02: {
     class: data-association
@@ -171,8 +155,7 @@ POL-001: {
     class: data-association
   }
 
-  TRANSFER-03.class: data-object
-  TRANSFER-03: "DAO-006\n知識構築タスク"
+  TRANSFER-03: @../examples/component-list.DAO-006
 
   ACT-003.TSK-003012 -> TRANSFER-03: {
     class: data-association

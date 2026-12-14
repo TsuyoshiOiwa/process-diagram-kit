@@ -1,7 +1,6 @@
 # ============================================================
-# BUC-01001 知識の新規登録
+# BUC-01001
 #   - 元定義: examples/component-list.md
-#   - 構成: POL-001 開発部 (ACT-001 知識管理者 / ACT-003 システム)
 #   - 構成要素: UC-01004 / UC-01008 / UC-01005 / UC-01006 / UC-01007
 #     (詳細は各 UC 図を参照)
 #   - 備考: UC-01004 の後、知識構築完了の通知を受信して
@@ -15,25 +14,25 @@
 
 direction: down
 
-title: |md
-  # BUC-01001 知識の新規登録
-  更新日時: 2026/10/10
-|
+title: @../examples/component-list.titles.BUC-01001
 title.near: top-center
 
+# 更新日時 (図ごとの情報。title は台帳から import)
+更新日時.class: description
+更新日時: "更新日時: 2026-10-10"
+更新日時.near: top-center
+
 # ------------------------------------------------------------
-# POL-001 プール: 開発部
+# POL-001
 # ------------------------------------------------------------
-POL-001: @../lib/components/container.pool
-POL-001: 開発部 (POL-001)
+POL-001: @../examples/component-list.POL-001
 POL-001: {
   top: 0
   left: 0
   direction: down
 
-  # ---- ACT-001 レーン: 知識管理者 ----
-  ACT-001: @../lib/components/container.lane
-  ACT-001: 知識管理者 (ACT-001)
+  # ---- ACT-001 ----
+  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
     top: 0
     left: 0
@@ -46,13 +45,11 @@ POL-001: {
     開始.left: 0
 
     # ---- UC (サブプロセス) ----
-    UC-01004: @../lib/components/task.task
-    UC-01004.desc.label: "記憶原本の登録"
+    UC-01004: @../examples/component-list.UC-01004
     UC-01004.top: 0
     UC-01004.left: 200
 
-    UC-01008: @../lib/components/task.task
-    UC-01008.desc.label: "記憶原本の再アップロード"
+    UC-01008: @../examples/component-list.UC-01008
     UC-01008.top: 300
     UC-01008.left: 200
 
@@ -62,18 +59,15 @@ POL-001: {
     知識構築完了.top: 0
     知識構築完了.left: 600
 
-    UC-01005: @../lib/components/task.task
-    UC-01005.desc.label: "構築した知識の\nレビュー"
+    UC-01005: @../examples/component-list.UC-01005
     UC-01005.top: 0
     UC-01005.left: 900
 
-    UC-01006: @../lib/components/task.task
-    UC-01006.desc.label: "知識の公開"
+    UC-01006: @../examples/component-list.UC-01006
     UC-01006.top: 0
     UC-01006.left: 1400
 
-    UC-01007: @../lib/components/task.task
-    UC-01007.desc.label: "知識の公開中止"
+    UC-01007: @../examples/component-list.UC-01007
     UC-01007.top: 300
     UC-01007.left: 1400
 
@@ -90,6 +84,8 @@ POL-001: {
 
     GTW-001009.class: exclusive-gateway
     GTW-001009: 再試行するか？
+    GTW-001009.top: 288
+    GTW-001009.left: 792
 
     GTW-001004.class: parallel-gateway
     GTW-001004: 非同期処理
@@ -108,15 +104,13 @@ POL-001: {
     終了中止.left: 1600
   }
 
-  ACT-003: @../lib/components/container.lane
-  ACT-003: システム (ACT-003)
+  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
     top: 600
     left: 0
     direction: right
 
-    UC-03001: @../lib/components/task.task
-    UC-03001.desc.label: "知識の構築"
+    UC-03001: @../examples/component-list.UC-03001
     UC-03001.top: 0
     UC-03001.left: 600
 
