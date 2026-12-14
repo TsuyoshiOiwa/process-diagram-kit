@@ -16,7 +16,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 |---|---|
 | `./scripts/render.sh <file.d2> [png\|svg]` | 単一ファイルを tala + IPA フォントで `out/` に高速ビルド (反復確認用) |
 | `python3 scripts/svgcheck.py out/xxx.svg [--boxes] [--edges] [--align A,B]` | 出力 SVG の重なり・交差を検査 (ノード同士 / フロー×ノード / フロー×ラベル / ラベル同士 / フロー同士の交差・重複)。`--boxes` で座標一覧、`--align` で縦横の整列確認 |
-| `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`--unset NODE.top` で行削除) |
+| `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`top`/`left` はペア必須。ブロック形式は閉じ `}` の後ろに挿入、`--unset NODE.top` で行削除) |
 | `make fmt` / `make check` | 整形・構文検証 |
 | `make buildpng` | 全図を `out/` に PNG 出力 (最終確認) |
 | `make watch FILE=works/xxx.d2` | ライブプレビュー (ポート 39981) |
@@ -28,12 +28,12 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
    (座標は `--boxes`、フローの ID は `--edges` で確認。文字幅は概算のため、フロー×ラベル・ラベル同士は目視で確定させる)
 3. 問題 (交差・大回り・未整列・余白過多) を 1 箇所ずつ特定する
 4. `scripts/d2setpos.py` で座標を変更する
-   (既存行はインデントを維持して値だけ置換、無ければノード定義行の直後に挿入)
+   (既存行はインデントを維持して値だけ置換、無ければノード定義の末尾直後に挿入。ブロック形式は閉じ `}`・複数行文字列は閉じ `|` の後ろに挿入。`top` / `left` はペア必須)
 5. `make fmt` → 再描画 → `svgcheck.py` を再実行して確認する
    (縦・横の整列は `--align A.B,C.D[:y]` で中心座標を比べる。差が 1px 以内なら OK)
 6. 収束したら `make check` と `make buildpng` で仕上げる
 
-注意: スクリプトや sed/python での一括置換は、インデント違いで**無音で失敗**することがある。
+注意: `d2setpos.py` 以外の sed/python での一括置換は、インデント違いで**無音で失敗**することがある。
 編集後は `grep` で反映を必ず確認してから描画する。
 
 ## 座標の目安 (規約)
