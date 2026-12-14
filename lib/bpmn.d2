@@ -24,6 +24,12 @@
 #     顧客: 顧客
 #     営業: @../lib/components/container.lane
 #
+# 要素 ID を台帳 (component-list.md) で管理する図では:
+#   タスク・プール・レーン・データ要素を上記のテンプレート・クラスで直書きせず、
+#   台帳から生成した要素定義 (component-list.d2、make ledger) を部分import する
+#     TSK-001017: @../examples/component-list.TSK-001017
+#   (名前は台帳にあり図には書かない。詳細は README の運用フローと bpmn-diagram スキル)
+#
 # フロー (接続) のクラスは lib/components/stroke.d2 で、
 # イベント種別 (アイコン付き) のクラスは lib/components/event.d2 で、
 # ゲートウェイ種別 (アイコン付き) のクラスは lib/components/gateway.d2 で、
