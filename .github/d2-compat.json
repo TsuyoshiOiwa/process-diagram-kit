@@ -1,0 +1,40 @@
+{
+  "baseline_version": "v0.9.0",
+  "d2_repo": "d2lang/d2",
+  "png": {
+    "channel_tolerance": 8,
+    "diff_ratio_warn_percent": 0.1,
+    "diff_ratio_fail_percent": 1.0,
+    "size_diff_tolerance_px": 0,
+    "generate_diff_image_above_percent": 0.0
+  },
+  "svgcheck": {
+    "allow_element_count_change": false,
+    "max_issue_increase_total": 0,
+    "max_issue_increase_by_kind": {
+      "N-N": 0,
+      "N-C": 0,
+      "E-N": 0,
+      "E-T": 0,
+      "N-T": 0,
+      "T-T": 0,
+      "E-E": 0,
+      "E-O": 0
+    },
+    "bbox_shift_warn_px": 2.0,
+    "bbox_shift_fail_px": 10.0
+  },
+  "scripts_check": {
+    "require_all_scripts_covered": true,
+    "render_target": "templates/process.d2",
+    "d2setpos_target": "templates/process.d2"
+  },
+  "verdict": {
+    "fail_on_warn": false
+  },
+  "issue": {
+    "base_labels": [
+      "d2-compat"
+    ]
+  }
+}

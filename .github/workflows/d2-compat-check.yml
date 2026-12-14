@@ -1,0 +1,491 @@
+name: d2 Version Compatibility Check
+
+on:
+  schedule:
+    # 毎日 JST 09:00 (UTC 00:00) に最新リリース版 vs d2 最新 Release を検証
+    - cron: '0 0 * * *'
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      target_version:
+        description: '検証する d2 リリースタグ (空なら d2lang/d2 の最新正式リリース)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: d2-compat-check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve versions & skip check
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.plan.outputs.should_run }}
+      skip_reason: ${{ steps.plan.outputs.skip_reason }}
+      allow_issue_update: ${{ steps.plan.outputs.allow_issue_update }}
+      kit_ref: ${{ steps.plan.outputs.kit_ref }}
+      kit_sha: ${{ steps.plan.outputs.kit_sha }}
+      kit_checkout_ref: ${{ steps.plan.outputs.kit_checkout_ref }}
+      baseline_version: ${{ steps.plan.outputs.baseline_version }}
+      baseline_download_url: ${{ steps.plan.outputs.baseline_download_url }}
+      target_version: ${{ steps.plan.outputs.target_version }}
+      target_download_url: ${{ steps.plan.outputs.target_download_url }}
+      existing_issue_number: ${{ steps.plan.outputs.existing_issue_number }}
+      existing_issue_url: ${{ steps.plan.outputs.existing_issue_url }}
+
+    steps:
+      - name: Checkout workflow repo (with tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve kit ref, d2 versions, and check duplicate runs
+        id: plan
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const { execFileSync } = require('child_process');
+
+            const config = JSON.parse(fs.readFileSync('.github/d2-compat.json', 'utf8'));
+            const baselineVersion = config.baseline_version;
+            const [d2Owner, d2Repo] = config.d2_repo.split('/');
+            const baseLabels = (config.issue && config.issue.base_labels) || ['d2-compat'];
+            const primaryLabel = baseLabels[0] || 'd2-compat';
+
+            const eventName = context.eventName;
+            const semverTagRe = /^v\d+\.\d+\.\d+$/;
+            const allowIssueUpdate = eventName === 'schedule' || eventName === 'push';
+
+            // 1. 検証対象 process-diagram-kit の Ref / SHA を解決
+            let kitRef = '';
+            let kitCheckoutRef = '';
+            let kitSha = '';
+
+            if (eventName === 'workflow_dispatch') {
+              kitRef = context.ref.replace(/^refs\/heads\//, '').replace(/^refs\/tags\//, '');
+              kitCheckoutRef = context.sha;
+              kitSha = context.sha;
+            } else if (eventName === 'push') {
+              const tagName = context.ref.replace(/^refs\/tags\//, '');
+              if (!semverTagRe.test(tagName)) {
+                core.setOutput('should_run', 'false');
+                core.setOutput('skip_reason', `対象外タグ (${tagName}) のためスキップ`);
+                core.setOutput('allow_issue_update', 'false');
+                return;
+              }
+              kitRef = tagName;
+              kitCheckoutRef = context.sha;
+              kitSha = context.sha;
+            } else {
+              // schedule: GitHub Releases latest → 未作成なら最新 vX.Y.Z Git タグ
+              try {
+                const rel = await github.rest.repos.getLatestRelease({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                });
+                kitRef = rel.data.tag_name;
+                core.info(`Resolved kit release from GitHub Releases: ${kitRef}`);
+              } catch (err) {
+                if (err.status !== 404) throw err;
+                const rawTags = execFileSync(
+                  'git',
+                  ['tag', '--list', 'v*.*.*', '--sort=-v:refname'],
+                  { encoding: 'utf8' }
+                );
+                const tags = rawTags
+                  .split('\n')
+                  .map((t) => t.trim())
+                  .filter((t) => semverTagRe.test(t));
+                if (tags.length === 0) {
+                  core.setFailed('process-diagram-kit のリリースタグ (vX.Y.Z) が見つかりません');
+                  return;
+                }
+                kitRef = tags[0];
+                core.info(`Resolved kit release from git tags: ${kitRef}`);
+              }
+              kitSha = execFileSync('git', ['rev-parse', `${kitRef}^{commit}`], { encoding: 'utf8' }).trim();
+              kitCheckoutRef = kitSha;
+            }
+
+            // 2. d2 の baseline / target リリースと linux-amd64 アセット URL を取得
+            async function resolveD2Release(requestedTag) {
+              let resp;
+              if (requestedTag) {
+                const normTag = requestedTag.startsWith('v') ? requestedTag : `v${requestedTag}`;
+                resp = await github.rest.repos.getReleaseByTag({
+                  owner: d2Owner,
+                  repo: d2Repo,
+                  tag: normTag,
+                });
+              } else {
+                resp = await github.rest.repos.getLatestRelease({
+                  owner: d2Owner,
+                  repo: d2Repo,
+                });
+              }
+              const tag = resp.data.tag_name;
+              const assetName = `d2-${tag}-linux-amd64.tar.gz`;
+              const asset = (resp.data.assets || []).find((a) => a.name === assetName);
+              if (!asset) {
+                throw new Error(`${config.d2_repo}@${tag} に ${assetName} アセットが見つかりません`);
+              }
+              return { tag, url: asset.browser_download_url };
+            }
+
+            const manualTarget = (context.payload.inputs && context.payload.inputs.target_version || '').trim();
+            const baselineRel = await resolveD2Release(baselineVersion);
+            const targetRel = await resolveD2Release(manualTarget || '');
+
+            core.setOutput('allow_issue_update', String(allowIssueUpdate));
+            core.setOutput('kit_ref', kitRef);
+            core.setOutput('kit_sha', kitSha);
+            core.setOutput('kit_checkout_ref', kitCheckoutRef);
+            core.setOutput('baseline_version', baselineRel.tag);
+            core.setOutput('baseline_download_url', baselineRel.url);
+            core.setOutput('target_version', targetRel.tag);
+            core.setOutput('target_download_url', targetRel.url);
+
+            // 3. target == baseline スキップ判定 (全トリガー共通)
+            if (targetRel.tag === baselineRel.tag) {
+              const reason = `target (${targetRel.tag}) が基準版 (${baselineRel.tag}) と同一のためスキップ`;
+              core.info(reason);
+              core.setOutput('should_run', 'false');
+              core.setOutput('skip_reason', reason);
+              return;
+            }
+
+            // 4. schedule / タグ push 時のみ既存 Issue のメタデータを確認して重複スキップ判定
+            let existingIssue = null;
+            let existingMeta = null;
+
+            if (allowIssueUpdate) {
+              const issues = await github.paginate(github.rest.issues.listForRepo, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                labels: primaryLabel,
+                state: 'all',
+                per_page: 100,
+              });
+              const metaRe = /<!--\s*d2-compat-meta:\s*(\{[\s\S]*?\})\s*-->/;
+              const matched = [];
+              for (const iss of issues) {
+                if (iss.pull_request) continue;
+                const m = (iss.body || '').match(metaRe);
+                if (!m) continue;
+                try {
+                  const meta = JSON.parse(m[1]);
+                  if (meta.target === targetRel.tag) {
+                    matched.push({ issue: iss, meta });
+                  }
+                } catch (_) {
+                  // 不正なメタデータは無視
+                }
+              }
+              // Open 優先・番号降順で 1 件選択
+              matched.sort((a, b) => {
+                if (a.issue.state !== b.issue.state) return a.issue.state === 'open' ? -1 : 1;
+                return b.issue.number - a.issue.number;
+              });
+              if (matched.length > 0) {
+                existingIssue = matched[0].issue;
+                existingMeta = matched[0].meta;
+                core.setOutput('existing_issue_number', String(existingIssue.number));
+                core.setOutput('existing_issue_url', existingIssue.html_url);
+              }
+
+              if (
+                existingMeta &&
+                existingMeta.kit_ref === kitRef &&
+                existingMeta.kit_sha === kitSha &&
+                existingMeta.baseline === baselineRel.tag &&
+                existingMeta.target === targetRel.tag
+              ) {
+                const reason = `組み合わせ (kit=${kitRef}@${kitSha.slice(0, 7)}, baseline=${baselineRel.tag}, target=${targetRel.tag}) は Issue #${existingIssue.number} で実施済みのためスキップ`;
+                core.info(reason);
+                core.setOutput('should_run', 'false');
+                core.setOutput('skip_reason', reason);
+                return;
+              }
+            }
+
+            core.setOutput('should_run', 'true');
+            core.setOutput('skip_reason', '');
+
+      - name: Write skip summary
+        if: steps.plan.outputs.should_run != 'true'
+        shell: bash
+        run: |
+          {
+            echo "## d2 バージョン互換検証: スキップ"
+            echo ""
+            echo "- **理由**: ${{ steps.plan.outputs.skip_reason }}"
+            echo "- **トリガー**: \`${{ github.event_name }}\`"
+            echo "- **process-diagram-kit**: \`${{ steps.plan.outputs.kit_ref }}\` (\`${{ steps.plan.outputs.kit_sha }}\`)"
+            echo "- **d2 基準版 / 対象版**: \`${{ steps.plan.outputs.baseline_version }}\` / \`${{ steps.plan.outputs.target_version }}\`"
+            if [ -n "${{ steps.plan.outputs.existing_issue_url }}" ]; then
+              echo "- **既存 Issue**: [#${{ steps.plan.outputs.existing_issue_number }}](${{ steps.plan.outputs.existing_issue_url }})"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Verify (${{ matrix.role }} / ${{ matrix.d2_version }})
+    needs: resolve
+    if: needs.resolve.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: baseline
+            d2_version: ${{ needs.resolve.outputs.baseline_version }}
+            download_url: ${{ needs.resolve.outputs.baseline_download_url }}
+          - role: target
+            d2_version: ${{ needs.resolve.outputs.target_version }}
+            download_url: ${{ needs.resolve.outputs.target_download_url }}
+
+    steps:
+      - name: Checkout CI tools & config (from workflow ref)
+        uses: actions/checkout@v4
+        with:
+          path: ci-tools
+          sparse-checkout: |
+            .github
+
+      - name: Checkout target process-diagram-kit (${{ needs.resolve.outputs.kit_ref }})
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.kit_checkout_ref }}
+          path: target-repo
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache d2 binary (${{ matrix.d2_version }})
+        id: d2-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/d2-bin-${{ matrix.d2_version }}
+          key: d2-linux-amd64-${{ matrix.d2_version }}
+
+      - name: Install d2 (${{ matrix.d2_version }})
+        shell: bash
+        run: |
+          BIN_DIR="${{ runner.temp }}/d2-bin-${{ matrix.d2_version }}"
+          mkdir -p "$BIN_DIR"
+          if [ ! -x "$BIN_DIR/d2" ]; then
+            TMP_DL="$(mktemp -d)"
+            trap 'rm -rf "$TMP_DL"' EXIT
+            curl -fsSL "${{ matrix.download_url }}" -o "$TMP_DL/d2.tar.gz"
+            tar -xzf "$TMP_DL/d2.tar.gz" -C "$TMP_DL"
+            D2_BIN="$(find "$TMP_DL" -type f -path '*/bin/d2' | head -n 1)"
+            if [ -z "$D2_BIN" ]; then
+              echo "error: bin/d2 not found in archive" >&2
+              exit 1
+            fi
+            cp "$D2_BIN" "$BIN_DIR/d2"
+            chmod +x "$BIN_DIR/d2"
+          fi
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          "$BIN_DIR/d2" --version
+
+      - name: Run make check / build / buildpng and svgcheck
+        shell: bash
+        run: |
+          python3 ci-tools/.github/scripts/run_d2_suite.py \
+            --repo-dir target-repo \
+            --out-dir results \
+            --d2-version "${{ matrix.d2_version }}" \
+            --config ci-tools/.github/d2-compat.json
+
+      - name: Run scripts/ verification suite
+        shell: bash
+        run: |
+          python3 ci-tools/.github/scripts/test_repo_scripts.py \
+            --repo-dir target-repo \
+            --out-dir results \
+            --config ci-tools/.github/d2-compat.json \
+            --svg-dir results/artifacts/out
+
+      - name: Upload verification artifact (${{ matrix.role }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: d2-verify-${{ matrix.role }}
+          path: results/
+          retention-days: 14
+
+  compare-and-report:
+    name: Compare, report & notify
+    needs: [resolve, verify]
+    if: always() && needs.resolve.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ensure verify job succeeded
+        if: needs.verify.result != 'success'
+        shell: bash
+        run: |
+          echo "error: verify job did not complete (result=${{ needs.verify.result }})" >&2
+          exit 1
+
+      - name: Checkout CI tools & config
+        uses: actions/checkout@v4
+        with:
+          path: ci-tools
+          sparse-checkout: |
+            .github
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        shell: bash
+        run: python3 -m pip install --quiet pillow
+
+      - name: Download baseline artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: d2-verify-baseline
+          path: baseline-results
+
+      - name: Download target artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: d2-verify-target
+          path: target-results
+
+      - name: Compare baseline vs target and build reports
+        shell: bash
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python3 ci-tools/.github/scripts/compare_d2_results.py \
+            --config ci-tools/.github/d2-compat.json \
+            --baseline-dir baseline-results \
+            --target-dir target-results \
+            --out-dir compare-report \
+            --kit-ref "${{ needs.resolve.outputs.kit_ref }}" \
+            --kit-sha "${{ needs.resolve.outputs.kit_sha }}" \
+            --trigger "${{ github.event_name }}" \
+            --run-url "$RUN_URL"
+
+      - name: Upload comparison report & diff images
+        uses: actions/upload-artifact@v4
+        with:
+          name: d2-compat-report-${{ needs.resolve.outputs.target_version }}
+          path: compare-report/
+          retention-days: 30
+
+      - name: Write GitHub Step Summary
+        shell: bash
+        run: cat compare-report/step_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create or update GitHub Issue (schedule / release tag only)
+        if: needs.resolve.outputs.allow_issue_update == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const summary = JSON.parse(fs.readFileSync('compare-report/summary.json', 'utf8'));
+            const issueBody = fs.readFileSync('compare-report/issue_body.md', 'utf8');
+            const issueComment = fs.readFileSync('compare-report/issue_comment.md', 'utf8');
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const baseLabels = summary.base_labels || ['d2-compat'];
+            const verdictLabel = summary.verdict_label;
+            const allVerdictLabels = new Set(['d2-compat:ok', 'd2-compat:warn', 'd2-compat:ng']);
+
+            const labelSpecs = {
+              'd2-compat': { color: '1D76DB', description: 'd2 version compatibility verification' },
+              'd2-compat:ok': { color: '0E8A16', description: 'd2 compatibility check passed' },
+              'd2-compat:warn': { color: 'FBCA04', description: 'd2 compatibility check passed with warnings' },
+              'd2-compat:ng': { color: 'D93F0B', description: 'd2 compatibility check failed' },
+            };
+
+            async function ensureLabel(name) {
+              const spec = labelSpecs[name] || { color: 'EDEDED', description: 'd2 compatibility label' };
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+                try {
+                  await github.rest.issues.createLabel({
+                    owner,
+                    repo,
+                    name,
+                    color: spec.color,
+                    description: spec.description,
+                  });
+                } catch (createErr) {
+                  if (createErr.status !== 422) throw createErr;
+                }
+              }
+            }
+
+            for (const lbl of [...baseLabels, verdictLabel]) {
+              await ensureLabel(lbl);
+            }
+
+            const existingNumRaw = '${{ needs.resolve.outputs.existing_issue_number }}';
+            const existingNum = existingNumRaw ? parseInt(existingNumRaw, 10) : null;
+
+            if (existingNum) {
+              const existing = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: existingNum,
+              });
+              const preservedLabels = (existing.data.labels || [])
+                .map((l) => (typeof l === 'string' ? l : l.name))
+                .filter((name) => name && !allVerdictLabels.has(name));
+              const nextLabels = Array.from(new Set([...preservedLabels, ...baseLabels, verdictLabel]));
+
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existingNum,
+                title: summary.issue_title,
+                body: issueBody,
+                labels: nextLabels,
+              });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existingNum,
+                body: issueComment,
+              });
+              core.info(`Updated existing issue #${existingNum}: ${existing.data.html_url}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: summary.issue_title,
+                body: issueBody,
+                labels: Array.from(new Set([...baseLabels, verdictLabel])),
+              });
+              core.info(`Created new issue #${created.data.number}: ${created.data.html_url}`);
+            }
+
+      - name: Enforce final workflow status
+        shell: bash
+        run: |
+          python3 -c '
+          import json, sys
+          s = json.load(open("compare-report/summary.json", encoding="utf-8"))
+          print(f"Final verdict: {s[\"verdict\"]} (should_fail_workflow={s[\"should_fail_workflow\"]})")
+          if s["should_fail_workflow"]:
+              print("Workflow marked as failure according to verdict/config.", file=sys.stderr)
+              sys.exit(1)
+          '

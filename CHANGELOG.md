@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.5.0 (2026-12-14)
+
+### 追加
+
+- GitHub Actions による d2 バージョン追随検証・差分チェック基盤を追加 (`.github/workflows/d2-compat-check.yml`)
+  - 検証済み基準版 (`v0.9.0`) と `d2lang/d2` 最新正式 Release (`latest`) を並列検証し、コンパイル (`make check` / `make build` / `make buildpng`)・レイアウト構造差分 (`scripts/svgcheck.py`)・PNG ピクセル差分 (Before / After / Diff 比較画像と HTML レポート) を比較
+  - 日次 cron (`schedule`) とリリースタグ (`v*.*.*`) では本リポジトリのリリース版を対象とし、未実施の組み合わせのみ実行して d2 バージョンごとに 1 Issue を作成・更新 (OK / WARN / NG 問わず発行、NG 時はワークフローを failure 終了)
+  - 手動実行 (`workflow_dispatch`) は実行ブランチの最新 HEAD を対象とし、Issue を操作せず Job Summary と Artifact で検証結果を確認可能
+- 基準版・各種差分しきい値の一元設定ファイル (`.github/d2-compat.json`) と CI 検証スクリプト群 (`.github/scripts/run_d2_suite.py`、`test_repo_scripts.py`、`compare_d2_results.py`) を追加
+  - `scripts/` 配下の全スクリプト (`render.sh` / `svgcheck.py` / `d2setpos.py`) の動作・d2 結合検証および新規スクリプトの検証漏れ検知を実施
+- 上記 CI 設計の判断と仕様を記録した ADR を追加 (`.opencode/adr/0001-v0.5.0-d2-version-compat-ci.md`)
+
 ## v0.4.0 (2026-12-14)
 
 ### 追加
