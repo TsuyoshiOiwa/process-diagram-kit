@@ -1,0 +1,211 @@
+# ============================================================
+# 要素 ID 台帳 (component-list.md) から生成された d2 (手で編集しないこと。make ledger で再生成)
+#
+# 図からは部分 import で要素を参照する (例: 台帳が examples/ にある場合):
+#   TSK-001017: @../examples/component-list.TSK-001017
+#   title: @../examples/component-list.titles.UC-01003
+# ============================================================
+...@../lib/bpmn
+
+# ---- 図の title (Usecase / Business-Usecase) ----
+titles: {
+  BUC-01001: |md
+    # BUC-01001 知識の新規登録
+  |
+  BUC-01002: |md
+    # BUC-01002 知識の更新
+  |
+  UC-01001: |md
+    # UC-01001 知識の新規登録
+  |
+  UC-01004: |md
+    # UC-01004 記憶原本の登録
+  |
+  UC-01005: |md
+    # UC-01005 知識構築タスクの結果確認・レビュー
+  |
+  UC-01006: |md
+    # UC-01006 知識の公開
+  |
+  UC-01007: |md
+    # UC-01007 知識の公開中止
+  |
+  UC-01002: |md
+    # UC-01002 知識の更新
+  |
+  UC-01003: |md
+    # UC-01003 記憶原本基本情報の更新
+  |
+  UC-01008: |md
+    # UC-01008 記憶原本の再アップロード
+  |
+  UC-03001: |md
+    # UC-03001 知識の構築
+  |
+}
+
+# ---- プール ----
+POL-001: @../lib/components/container.pool
+POL-001: "開発部 (POL-001)"
+
+POL-002: @../lib/components/container.pool
+POL-002: "開発環境 (POL-002)"
+
+# ---- レーン ----
+ACT-001: @../lib/components/container.lane
+ACT-001: "知識管理者 (ACT-001)"
+
+ACT-002: @../lib/components/container.lane
+ACT-002: "開発者 (ACT-002)"
+
+ACT-003: @../lib/components/container.lane
+ACT-003: "システム (ACT-003)"
+
+ACT-004: @../lib/components/container.lane
+ACT-004: "外部LLM (ACT-004)"
+
+ACT-005: @../lib/components/container.lane
+ACT-005: "コーディングエージェント (ACT-005)"
+
+# ---- データオブジェクト ----
+DAO-001.class: data-object
+DAO-001: "DAO-001\n記憶原本"
+
+DAO-002.class: data-object
+DAO-002: "DAO-002\n知識"
+
+DAO-003.class: data-object
+DAO-003: "DAO-003\n知識グラフ"
+
+DAO-004.class: data-object
+DAO-004: "DAO-004\n知識種別定義"
+
+DAO-005.class: data-object
+DAO-005: "DAO-005\nソース"
+
+DAO-006.class: data-object
+DAO-006: "DAO-006\n知識構築タスク"
+
+DAO-007.class: data-object
+DAO-007: "DAO-007\n記憶原本基本情報"
+
+# ---- データバリエーション ----
+DAV-001.class: data-variation
+DAV-001: "DAO-001\n記憶原本\nDAV-001\n記憶原本ファイル形式"
+
+DAV-002.class: data-variation
+DAV-002: "DAO-006\n知識構築タスク\nDAV-002\n知識構築タスクステータス"
+
+# ---- データストア ----
+DAS-001.class: data-store
+DAS-001: "Git"
+
+# ---- タスク ----
+TSK-001001: @../lib/components/task.task
+TSK-001001.desc.label: "記憶原本を用意する"
+
+TSK-001002: @../lib/components/task.task
+TSK-001002.desc.label: "記憶原本基本情報を\n登録する"
+
+TSK-001003: @../lib/components/task.task
+TSK-001003.desc.label: "記憶原本を\nアップロードする"
+
+TSK-001005: @../lib/components/task.task
+TSK-001005.desc.label: "知識の公開を\n中止する"
+
+TSK-001006: @../lib/components/task.task
+TSK-001006.desc.label: "知識を公開する"
+
+TSK-001007: @../lib/components/task.task
+TSK-001007.desc.label: "記憶原本登録の\n必要情報を表示する"
+
+TSK-001008: @../lib/components/task.task
+TSK-001008.desc.label: "記憶原本登録に\n必要な情報を確認する"
+
+TSK-001011: @../lib/components/task.task
+TSK-001011.desc.label: "知識構築タスク情報を\n取得する"
+
+TSK-001013: @../lib/components/task.task
+TSK-001013.desc.label: "知識の公開結果を\n確認する"
+
+TSK-001014: @../lib/components/task.task
+TSK-001014.desc.label: "知識の内容を\n取得する"
+
+TSK-001015: @../lib/components/task.task
+TSK-001015.desc.label: "知識の内容を\n確認する"
+
+TSK-001016: @../lib/components/task.task
+TSK-001016.desc.label: "知識構築タスク結果を\n取得する"
+
+TSK-001017: @../lib/components/task.task
+TSK-001017.desc.label: "更新対象の記憶原本を\n選択する"
+
+TSK-001018: @../lib/components/task.task
+TSK-001018.desc.label: "記憶原本基本情報を\n更新する"
+
+TSK-001019: @../lib/components/task.task
+TSK-001019.desc.label: "知識構築タスクを\n確認する"
+
+TSK-003001: @../lib/components/task.task
+TSK-003001.desc.label: "記憶原本基本情報の\n新規登録を行う"
+
+TSK-003002: @../lib/components/task.task
+TSK-003002.desc.label: "記憶原本の\n新規登録・更新を行う"
+
+TSK-003003: @../lib/components/task.task
+TSK-003003.desc.label: "記憶原本と基本情報を\nもとに知識の構築を行う"
+
+TSK-003004: @../lib/components/task.task
+TSK-003004.desc.label: "知識構築タスク情報を\n表示する"
+
+TSK-003006: @../lib/components/task.task
+TSK-003006.desc.label: "記憶原本登録の\n必要情報を返却する"
+
+TSK-003008: @../lib/components/task.task
+TSK-003008.desc.label: "知識を表示する"
+
+TSK-003009: @../lib/components/task.task
+TSK-003009.desc.label: "知識構築タスク結果を\n表示する"
+
+TSK-003010: @../lib/components/task.task
+TSK-003010.desc.label: "記憶原本情報を\n表示する"
+
+TSK-003011: @../lib/components/task.task
+TSK-003011.desc.label: "記憶原本基本情報の\n更新を行う"
+
+TSK-003012: @../lib/components/task.task
+TSK-003012.desc.label: "知識構築タスクを\n登録する"
+
+TSK-003013: @../lib/components/task.task
+TSK-003013.desc.label: "構築した知識を\n登録する"
+
+TSK-003014: @../lib/components/task.task
+TSK-003014.desc.label: "知識構築タスクステータスを\n更新する"
+
+# ---- ユースケース (BUC 図ではサブプロセスのボックス) ----
+UC-01001: @../lib/components/task.task
+UC-01001.desc.label: "知識の新規登録"
+
+UC-01004: @../lib/components/task.task
+UC-01004.desc.label: "記憶原本の登録"
+
+UC-01005: @../lib/components/task.task
+UC-01005.desc.label: "知識構築タスクの\n結果確認・レビュー"
+
+UC-01006: @../lib/components/task.task
+UC-01006.desc.label: "知識の公開"
+
+UC-01007: @../lib/components/task.task
+UC-01007.desc.label: "知識の公開中止"
+
+UC-01002: @../lib/components/task.task
+UC-01002.desc.label: "知識の更新"
+
+UC-01003: @../lib/components/task.task
+UC-01003.desc.label: "記憶原本基本情報の\n更新"
+
+UC-01008: @../lib/components/task.task
+UC-01008.desc.label: "記憶原本の\n再アップロード"
+
+UC-03001: @../lib/components/task.task
+UC-03001.desc.label: "知識の構築"

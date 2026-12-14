@@ -1,0 +1,578 @@
+{
+  "BUC-01001.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "BUC-01001.title",
+    "body": [
+      "title: @../examples/component-list.titles.BUC-01001"
+    ],
+    "description": "Business-Usecase (図の title): 知識の新規登録"
+  },
+  "BUC-01002.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "BUC-01002.title",
+    "body": [
+      "title: @../examples/component-list.titles.BUC-01002"
+    ],
+    "description": "Business-Usecase (図の title): 知識の更新"
+  },
+  "UC-01001.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01001.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01001"
+    ],
+    "description": "Usecase (図の title): 知識の新規登録"
+  },
+  "UC-01001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01001",
+    "body": [
+      "UC-01001: @../examples/component-list.UC-01001"
+    ],
+    "description": "Usecase: 知識の新規登録"
+  },
+  "UC-01004.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01004.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01004"
+    ],
+    "description": "Usecase (図の title): 記憶原本の登録"
+  },
+  "UC-01004": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01004",
+    "body": [
+      "UC-01004: @../examples/component-list.UC-01004"
+    ],
+    "description": "Usecase: 記憶原本の登録 (UC-01001)"
+  },
+  "UC-01005.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01005.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01005"
+    ],
+    "description": "Usecase (図の title): 知識構築タスクの結果確認・レビュー"
+  },
+  "UC-01005": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01005",
+    "body": [
+      "UC-01005: @../examples/component-list.UC-01005"
+    ],
+    "description": "Usecase: 知識構築タスクの結果確認・レビュー (UC-01001)"
+  },
+  "UC-01006.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01006.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01006"
+    ],
+    "description": "Usecase (図の title): 知識の公開"
+  },
+  "UC-01006": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01006",
+    "body": [
+      "UC-01006: @../examples/component-list.UC-01006"
+    ],
+    "description": "Usecase: 知識の公開 (UC-01001)"
+  },
+  "UC-01007.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01007.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01007"
+    ],
+    "description": "Usecase (図の title): 知識の公開中止"
+  },
+  "UC-01007": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01007",
+    "body": [
+      "UC-01007: @../examples/component-list.UC-01007"
+    ],
+    "description": "Usecase: 知識の公開中止 (UC-01001)"
+  },
+  "UC-01002.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01002.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01002"
+    ],
+    "description": "Usecase (図の title): 知識の更新"
+  },
+  "UC-01002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01002",
+    "body": [
+      "UC-01002: @../examples/component-list.UC-01002"
+    ],
+    "description": "Usecase: 知識の更新"
+  },
+  "UC-01003.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01003.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01003"
+    ],
+    "description": "Usecase (図の title): 記憶原本基本情報の更新"
+  },
+  "UC-01003": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01003",
+    "body": [
+      "UC-01003: @../examples/component-list.UC-01003"
+    ],
+    "description": "Usecase: 記憶原本基本情報の更新"
+  },
+  "UC-01008.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01008.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-01008"
+    ],
+    "description": "Usecase (図の title): 記憶原本の再アップロード"
+  },
+  "UC-01008": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-01008",
+    "body": [
+      "UC-01008: @../examples/component-list.UC-01008"
+    ],
+    "description": "Usecase: 記憶原本の再アップロード"
+  },
+  "UC-03001.title": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-03001.title",
+    "body": [
+      "title: @../examples/component-list.titles.UC-03001"
+    ],
+    "description": "Usecase (図の title): 知識の構築"
+  },
+  "UC-03001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "UC-03001",
+    "body": [
+      "UC-03001: @../examples/component-list.UC-03001"
+    ],
+    "description": "Usecase: 知識の構築"
+  },
+  "POL-001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "POL-001",
+    "body": [
+      "POL-001: @../examples/component-list.POL-001"
+    ],
+    "description": "Pool: 開発部"
+  },
+  "POL-002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "POL-002",
+    "body": [
+      "POL-002: @../examples/component-list.POL-002"
+    ],
+    "description": "Pool: 開発環境"
+  },
+  "ACT-001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "ACT-001",
+    "body": [
+      "ACT-001: @../examples/component-list.ACT-001"
+    ],
+    "description": "Lane: 知識管理者 (POL-001)"
+  },
+  "ACT-002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "ACT-002",
+    "body": [
+      "ACT-002: @../examples/component-list.ACT-002"
+    ],
+    "description": "Lane: 開発者 (POL-001)"
+  },
+  "ACT-003": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "ACT-003",
+    "body": [
+      "ACT-003: @../examples/component-list.ACT-003"
+    ],
+    "description": "Lane: システム (POL-001)"
+  },
+  "ACT-004": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "ACT-004",
+    "body": [
+      "ACT-004: @../examples/component-list.ACT-004"
+    ],
+    "description": "Lane: 外部LLM (POL-001)"
+  },
+  "ACT-005": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "ACT-005",
+    "body": [
+      "ACT-005: @../examples/component-list.ACT-005"
+    ],
+    "description": "Lane: コーディングエージェント (POL-002)"
+  },
+  "DAO-001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-001",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-001"
+    ],
+    "description": "Data-Object: 記憶原本"
+  },
+  "DAO-002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-002",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-002"
+    ],
+    "description": "Data-Object: 知識"
+  },
+  "DAO-003": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-003",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-003"
+    ],
+    "description": "Data-Object: 知識グラフ"
+  },
+  "DAO-004": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-004",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-004"
+    ],
+    "description": "Data-Object: 知識種別定義"
+  },
+  "DAO-005": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-005",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-005"
+    ],
+    "description": "Data-Object: ソース"
+  },
+  "DAO-006": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-006",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-006"
+    ],
+    "description": "Data-Object: 知識構築タスク"
+  },
+  "DAO-007": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAO-007",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAO-007"
+    ],
+    "description": "Data-Object: 記憶原本基本情報"
+  },
+  "DAV-001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAV-001",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAV-001"
+    ],
+    "description": "Data-Variation: 記憶原本ファイル形式 (DAO-001)"
+  },
+  "DAV-002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAV-002",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAV-002"
+    ],
+    "description": "Data-Variation: 知識構築タスクステータス (DAO-006)"
+  },
+  "DAS-001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "DAS-001",
+    "body": [
+      "${1:TRANSFER-00}: @../examples/component-list.DAS-001"
+    ],
+    "description": "Data-Store: Git"
+  },
+  "TSK-001001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001001",
+    "body": [
+      "TSK-001001: @../examples/component-list.TSK-001001"
+    ],
+    "description": "Task: 記憶原本を用意する (ACT-001)"
+  },
+  "TSK-001002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001002",
+    "body": [
+      "TSK-001002: @../examples/component-list.TSK-001002"
+    ],
+    "description": "Task: 記憶原本基本情報を登録する (ACT-001)"
+  },
+  "TSK-001003": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001003",
+    "body": [
+      "TSK-001003: @../examples/component-list.TSK-001003"
+    ],
+    "description": "Task: 記憶原本をアップロードする (ACT-001)"
+  },
+  "TSK-001005": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001005",
+    "body": [
+      "TSK-001005: @../examples/component-list.TSK-001005"
+    ],
+    "description": "Task: 知識の公開を中止する (ACT-001)"
+  },
+  "TSK-001006": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001006",
+    "body": [
+      "TSK-001006: @../examples/component-list.TSK-001006"
+    ],
+    "description": "Task: 知識を公開する (ACT-001)"
+  },
+  "TSK-001007": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001007",
+    "body": [
+      "TSK-001007: @../examples/component-list.TSK-001007"
+    ],
+    "description": "Task: 記憶原本登録の必要情報を表示する (ACT-001)"
+  },
+  "TSK-001008": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001008",
+    "body": [
+      "TSK-001008: @../examples/component-list.TSK-001008"
+    ],
+    "description": "Task: 記憶原本登録に必要な情報を確認する (ACT-001)"
+  },
+  "TSK-001011": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001011",
+    "body": [
+      "TSK-001011: @../examples/component-list.TSK-001011"
+    ],
+    "description": "Task: 知識構築タスク情報を取得する (ACT-001)"
+  },
+  "TSK-001013": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001013",
+    "body": [
+      "TSK-001013: @../examples/component-list.TSK-001013"
+    ],
+    "description": "Task: 知識の公開結果を確認する (ACT-001)"
+  },
+  "TSK-001014": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001014",
+    "body": [
+      "TSK-001014: @../examples/component-list.TSK-001014"
+    ],
+    "description": "Task: 知識の内容を取得する (ACT-001)"
+  },
+  "TSK-001015": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001015",
+    "body": [
+      "TSK-001015: @../examples/component-list.TSK-001015"
+    ],
+    "description": "Task: 知識の内容を確認する (ACT-001)"
+  },
+  "TSK-001016": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001016",
+    "body": [
+      "TSK-001016: @../examples/component-list.TSK-001016"
+    ],
+    "description": "Task: 知識構築タスク結果を取得する (ACT-001)"
+  },
+  "TSK-001017": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001017",
+    "body": [
+      "TSK-001017: @../examples/component-list.TSK-001017"
+    ],
+    "description": "Task: 更新対象の記憶原本を選択する (ACT-001)"
+  },
+  "TSK-001018": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001018",
+    "body": [
+      "TSK-001018: @../examples/component-list.TSK-001018"
+    ],
+    "description": "Task: 記憶原本基本情報を更新する (ACT-001)"
+  },
+  "TSK-001019": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-001019",
+    "body": [
+      "TSK-001019: @../examples/component-list.TSK-001019"
+    ],
+    "description": "Task: 知識構築タスクを確認する (ACT-001)"
+  },
+  "TSK-003001": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003001",
+    "body": [
+      "TSK-003001: @../examples/component-list.TSK-003001"
+    ],
+    "description": "Task: 記憶原本基本情報の新規登録を行う (ACT-003)"
+  },
+  "TSK-003002": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003002",
+    "body": [
+      "TSK-003002: @../examples/component-list.TSK-003002"
+    ],
+    "description": "Task: 記憶原本の新規登録・更新を行う (ACT-003)"
+  },
+  "TSK-003003": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003003",
+    "body": [
+      "TSK-003003: @../examples/component-list.TSK-003003"
+    ],
+    "description": "Task: 記憶原本と基本情報をもとに知識の構築を行う (ACT-003)"
+  },
+  "TSK-003004": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003004",
+    "body": [
+      "TSK-003004: @../examples/component-list.TSK-003004"
+    ],
+    "description": "Task: 知識構築タスク情報を表示する (ACT-003)"
+  },
+  "TSK-003006": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003006",
+    "body": [
+      "TSK-003006: @../examples/component-list.TSK-003006"
+    ],
+    "description": "Task: 記憶原本登録の必要情報を返却する (ACT-003)"
+  },
+  "TSK-003008": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003008",
+    "body": [
+      "TSK-003008: @../examples/component-list.TSK-003008"
+    ],
+    "description": "Task: 知識を表示する (ACT-003)"
+  },
+  "TSK-003009": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003009",
+    "body": [
+      "TSK-003009: @../examples/component-list.TSK-003009"
+    ],
+    "description": "Task: 知識構築タスク結果を表示する (ACT-003)"
+  },
+  "TSK-003010": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003010",
+    "body": [
+      "TSK-003010: @../examples/component-list.TSK-003010"
+    ],
+    "description": "Task: 記憶原本情報を表示する (ACT-003)"
+  },
+  "TSK-003011": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003011",
+    "body": [
+      "TSK-003011: @../examples/component-list.TSK-003011"
+    ],
+    "description": "Task: 記憶原本基本情報の更新を行う (ACT-003)"
+  },
+  "TSK-003012": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003012",
+    "body": [
+      "TSK-003012: @../examples/component-list.TSK-003012"
+    ],
+    "description": "Task: 知識構築タスクを登録する (ACT-003)"
+  },
+  "TSK-003013": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003013",
+    "body": [
+      "TSK-003013: @../examples/component-list.TSK-003013"
+    ],
+    "description": "Task: 構築した知識を登録する (ACT-003)"
+  },
+  "TSK-003014": {
+    "scope": "d2",
+    "include": "**/examples/**/*.d2",
+    "prefix": "TSK-003014",
+    "body": [
+      "TSK-003014: @../examples/component-list.TSK-003014"
+    ],
+    "description": "Task: 知識構築タスクステータスを更新する (ACT-003)"
+  }
+}

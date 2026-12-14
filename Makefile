@@ -5,13 +5,15 @@ D2      := d2 --layout=tala \
            --font-semibold=./fonts/opentype/ipafont-gothic/ipag.ttf \
            --font-italic=./fonts/opentype/ipafont-gothic/ipag.ttf
 SRCS    := $(shell find lib templates examples works -name '*.d2' 2>/dev/null)
-DIAGS   := $(shell find templates examples works -name '*.d2' 2>/dev/null)
+# 図 (コンパイル対象)。台帳から生成する component-list.d2 は図ではないので除外する
+DIAGS   := $(shell find templates examples works -name '*.d2' ! -name 'component-list.d2' 2>/dev/null)
+LEDGERS := $(shell find examples works -name 'component-list.md' 2>/dev/null)
 OUT_DIR := out
 TMP_DIR := tmp
 FILE    ?= examples/pizza-delivery.d2
 FMT     ?= svg
 
-.PHONY: fmt check build buildpng watch clean help
+.PHONY: fmt check build buildpng ledger watch clean help
 
 ## fmt:    全 .d2 ファイルを整形する
 fmt:
@@ -62,6 +64,12 @@ build:
 ## buildpng:  build の PNG 出力版 (make buildpng)
 buildpng:
 	@$(MAKE) build FMT=png
+
+## ledger:  台帳 (component-list.md) から要素定義 component-list.d2 と VS Code 用スニペット (.vscode/) を生成する
+##          台帳を編集したら実行する (build 時には自動生成しない。生成物は Git にコミットする)
+ledger:
+	@[ -n "$(LEDGERS)" ] || { echo "ledger: 台帳 (component-list.md) がありません"; exit 1; }
+	@python3 scripts/ledgergen.py $(LEDGERS)
 
 ## watch:   指定ファイルをライブプレビューする (make watch FILE=examples/foo.d2 / VS Code のポート転送で localhost:39981 を開く)
 ##         実ファイルへのシンボリックリンクを tmp/ に張り (衝突回避のため PID 付き) import 解決と編集追跡を両立する
