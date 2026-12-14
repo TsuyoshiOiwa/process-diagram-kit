@@ -9,6 +9,11 @@ on:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
+      kit_commit:
+        description: '検証する process-diagram-kit のコミットハッシュ / ブランチ / タグ (空なら実行ブランチの最新 HEAD)'
+        required: false
+        default: ''
+        type: string
       target_version:
         description: '検証する d2 リリースタグ (空なら d2lang/d2 の最新正式リリース)'
         required: false
@@ -71,9 +76,27 @@ jobs:
             let kitSha = '';
 
             if (eventName === 'workflow_dispatch') {
-              kitRef = context.ref.replace(/^refs\/heads\//, '').replace(/^refs\/tags\//, '');
-              kitCheckoutRef = context.sha;
-              kitSha = context.sha;
+              const manualKitCommit = ((context.payload.inputs && context.payload.inputs.kit_commit) || '').trim();
+              if (manualKitCommit) {
+                let commitResp;
+                try {
+                  commitResp = await github.rest.repos.getCommit({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    ref: manualKitCommit,
+                  });
+                } catch (err) {
+                  throw new Error(`指定された kit_commit (${manualKitCommit}) を解決できませんでした: ${err.message}`);
+                }
+                kitSha = commitResp.data.sha;
+                kitCheckoutRef = kitSha;
+                kitRef = /^[0-9a-f]{40}$/i.test(manualKitCommit) ? manualKitCommit.slice(0, 7) : manualKitCommit;
+                core.info(`Resolved manual kit_commit: ${manualKitCommit} -> ${kitSha}`);
+              } else {
+                kitRef = context.ref.replace(/^refs\/heads\//, '').replace(/^refs\/tags\//, '');
+                kitCheckoutRef = context.sha;
+                kitSha = context.sha;
+              }
             } else if (eventName === 'push') {
               const tagName = context.ref.replace(/^refs\/tags\//, '');
               if (!semverTagRe.test(tagName)) {

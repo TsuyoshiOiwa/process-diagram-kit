@@ -1,5 +1,12 @@
 # Changelog
 
+## UNRELEASED
+
+### 追加
+
+- `d2-compat-check.yml` の手動実行 (`workflow_dispatch`) に入力項目 `kit_commit` を追加
+  - 任意のコミットハッシュ (短縮・フル)・ブランチ・タグを指定して検証可能 (空欄時は実行ブランチの最新 HEAD を対象)
+
 ## v0.5.0 (2026-12-14)
 
 ### 追加
