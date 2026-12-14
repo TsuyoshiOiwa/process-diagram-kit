@@ -113,6 +113,8 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
    確定で import 行が挿入される
 4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
    (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
+5. 要素を削除・廃止するときは `python3 scripts/ledgerusage.py examples/component-list.md --id <ID>` で
+   どの図が使っているかを確認する (使用図は台帳に書かない。必要なときに生成して見る)
 
 ```d2
 ...@../lib/bpmn                                     # クラス・色のために今までどおり必須

@@ -9,6 +9,8 @@
   - 台帳から要素定義 `component-list.d2` と VS Code 用スニペット `.vscode/component-list.code-snippets` を
     生成する `scripts/ledgergen.py` と `make ledger` を追加 (build 時には自動生成しない。`--check` で鮮度を確認)
   - 台帳と図の整合性 (生成物の鮮度・台帳由来の文面の直書き・未 import の要素) をチェックする `scripts/ledgercheck.py` を追加
+  - 台帳の要素がどの図で使われているかを一覧化する `scripts/ledgerusage.py` を追加
+    (`--unused` で未使用要素、`--id` で特定要素、`--all` で台帳を使わない図の参照も表示)
   - `examples/` の UC / BUC 図 9 本を、タスク・プール・レーン・データ要素・title を台帳から import する方式へ移行
     (title は台帳から、更新日時は別の text 要素に分離。ヘッダーコメントは ID と備考のみに)
   - 上記の移行に伴い既存のズレを台帳を正として解消 (UC-01005 の名前、TSK-003002 の文面、

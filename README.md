@@ -109,6 +109,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make buildpng` | 同上を PNG 出力 |
 | `make ledger` | 台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない) |
 | `python3 scripts/ledgercheck.py examples/component-list.md` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
+| `python3 scripts/ledgerusage.py examples/component-list.md [--unused]` | 台帳の要素がどの図で使われているかを一覧化 (要素の削除・廃止の前に影響範囲を確認。PoC) |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
 
@@ -140,6 +141,8 @@ out/                         ビルド成果物の出力先 (管理対象外)
 
 4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
    (生成物の鮮度、台帳由来の文面の直書き、import していない要素)
+5. 要素を削除・廃止する前に `python3 scripts/ledgerusage.py examples/component-list.md` で
+   どの図が使っているかを確認する (使用図は台帳に書かず、必要なときに生成して見る)
 
 台帳を使わない図 (チュートリアル図など) は従来どおりラベルを直書きできる。
 台帳と図の置き場所、更新日時の扱い、データ要素などの規約は `bpmn-diagram` スキルを参照。
