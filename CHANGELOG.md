@@ -4,6 +4,16 @@
 
 ### 追加
 
+- 要素 ID 台帳の単一ソース化 (PoC。採用判定前の実験的機能。企画書は `.opencode/plans/0001-ledger-single-source-poc.md`)
+  - 台帳 `examples/component-list.md` をネストリストからフラットな 1 表 (種別 / ID / 名前 / 親) に変更
+  - 台帳から要素定義 `component-list.d2` と VS Code 用スニペット `.vscode/component-list.code-snippets` を
+    生成する `scripts/ledgergen.py` と `make ledger` を追加 (build 時には自動生成しない。`--check` で鮮度を確認)
+  - 台帳と図の整合性 (生成物の鮮度・台帳由来の文面の直書き・未 import の要素) をチェックする `scripts/ledgercheck.py` を追加
+  - `examples/` の UC / BUC 図 9 本を、タスク・プール・レーン・データ要素・title を台帳から import する方式へ移行
+    (title は台帳から、更新日時は別の text 要素に分離。ヘッダーコメントは ID と備考のみに)
+  - 上記の移行に伴い既存のズレを台帳を正として解消 (UC-01005 の名前、TSK-003002 の文面、
+    記憶原本基本情報の ID を DAO-007 に)。1 ノードに 2 要素をまとめていたデータオブジェクトを分離
+  - `README.md` の運用フロー (要素 ID 管理) と `bpmn-diagram` スキル (台帳から import する図の書き方) を更新
 - `d2-compat-check.yml` の手動実行 (`workflow_dispatch`) に入力項目 `kit_commit` を追加
   - 任意のコミットハッシュ (短縮・フル)・ブランチ・タグを指定して検証可能 (空欄時は実行ブランチの最新 HEAD を対象)
 

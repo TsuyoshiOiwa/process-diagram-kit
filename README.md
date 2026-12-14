@@ -16,6 +16,8 @@ AI エージェント用スキル (opencode) のセットです。
   Notification Flow / Notification Catch Event を提供
 - **opencode スキル同梱**: `bpmn-diagram` (作図) / `bpmn-layout` (レイアウト調整) の
   手順・知見がエージェントに継承され、AI 支援下の作図が可能
+- **要素 ID 台帳との連携 (PoC)**: 台帳 (`component-list.md`) から要素定義の d2 を生成し、図は ID で
+  import する。名前の転記や台帳の改名への追随が不要になる (`make ledger`)
 
 ## 前提ツール
 
@@ -86,8 +88,11 @@ lib/components/              要素別定義 (task / container / event / gateway
 lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
+examples/component-list.md   要素 ID 台帳 (正本。フラットな 1 表)
+examples/component-list.d2   台帳から生成した要素定義 (図はこれを import する。make ledger)
 works/                       作業者が作成する図の作業フォルダ
-scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査)
+.vscode/                     台帳から生成した VS Code 用スニペット (補完候補に名前を表示)
+scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査・台帳からの生成と整合チェック)
 fonts/                       IPA フォント (レンダリングに使用)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
 CHANGELOG.md                 変更履歴
@@ -102,15 +107,42 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
+| `make ledger` | 台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない) |
+| `python3 scripts/ledgercheck.py examples/component-list.md` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
 
 ## 運用フロー (要素 ID 管理)
 
-`examples/` の実例のように、`component-list.md` で
-アクター (POL)・ユースケース (UC)・タスク (TSK) などの要素 ID 台帳を管理し、
-図ファイルではキー = 要素 ID (例: `TSK-000001`) として参照する運用を想定しています。
-実例: `examples/component-list.md` / `examples/UC-01003.d2`
+要素 ID と名前は台帳 `examples/component-list.md` (正本) で一元管理し、図は ID で要素を import する。
+台帳を変更した後に図を手で直す必要がない (PoC として導入中の運用。実例: `examples/UC-01003.d2`)。
+
+1. 台帳に要素を登録する (フラットな 1 表。列は 種別 / ID / 名前 / 親)
+
+   ```markdown
+   | 種別 | ID | 名前 | 親 |
+   |---|---|---|---|
+   | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
+   ```
+
+2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
+   (VS Code の補完候補) を生成する (build 時には自動生成しない。生成物はコミットする)
+3. 図では ID で import する。ラベル・説明文は書かず、title も台帳から取る
+
+   ```d2
+   ACT-001: @../examples/component-list.ACT-001
+   ACT-001: {
+     TSK-001017: @../examples/component-list.TSK-001017
+   }
+   TRANSFER-00: @../examples/component-list.DAO-001
+   title: @../examples/component-list.titles.UC-01003
+   ```
+
+4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
+   (生成物の鮮度、台帳由来の文面の直書き、import していない要素)
+
+台帳を使わない図 (チュートリアル図など) は従来どおりラベルを直書きできる。
+台帳と図の置き場所、更新日時の扱い、データ要素などの規約は `bpmn-diagram` スキルを参照。
 
 ## AI 支援での作図 (opencode)
 

@@ -5,7 +5,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 
 # BPMN 図作成 (d2-bpmn)
 
-- 完成イメージ: `examples/pizza-delivery.d2`
+- 完成イメージ: `examples/pizza-delivery.d2` (台帳を使わない図) / `examples/UC-01003.d2` (要素 ID 管理の図)
 - 要素の実定義: `lib/components/*.d2` (本スキルと矛盾する場合は実定義を優先)
 - レイアウト (direction・top/left 等の座標調整) は `bpmn-layout` スキルで扱う (タイトルの `title.near` は固定値のみ使用)
 
@@ -18,6 +18,9 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
    描画結果の重なり・交差は `python3 scripts/svgcheck.py out/works/xxx.svg` で検査できる
    (見つかった場合の調整は `bpmn-layout` スキル)
 
+キーが要素 ID の図 (台帳で要素 ID を管理している図) では、要素を台帳から import する。
+書き方は下記「要素 ID 管理の図 (台帳)」を参照すること (ラベルを直書きしない)。
+
 ## 基本骨格
 
 図の先頭で共通ライブラリをインポートする (クラス・色トークンが有効化)。
@@ -26,7 +29,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 ...@../lib/bpmn
 ```
 
-タイトルは md ブロック + `title.near: top-center` (固定値) で記述し、更新日時を記載する。
+タイトルは md ブロック + `title.near: top-center` (固定値) で記述し、更新日時を記載する (台帳を使わない図)。
 
 ```d2
 title: |md
@@ -36,11 +39,16 @@ title: |md
 title.near: top-center
 ```
 
-要素の指定方法は 2 種類ある (使い分けはカタログの「指定」列)。
+要素 ID 管理の図では title を台帳から import し、更新日時は別の text 要素にする
+(下記「要素 ID 管理の図 (台帳)」)。
+
+要素の指定方法は 3 種類ある (使い分けはカタログの「指定」列)。
 
 - **テンプレート (部分import)**: タスク・プール・レーン。
   `要素: @../lib/components/<ファイル>.<名前>` のあとに `要素: ラベル` を重ね書きする
-  (要素 ID 管理の図で使うタスクのみ例外。下記「タスク (テンプレート)」を参照)
+  (台帳を使わない図向け。要素 ID 管理の図では下記「タスク (テンプレート)」と「要素 ID 管理の図 (台帳)」を参照)
+- **台帳 (部分import)**: 要素 ID 管理の図のタスク・プール・レーン・データ要素・BUC 図の UC。
+  `ID: @../<台帳のディレクトリ>/component-list.ID` で import し、ラベルは書かない
 - **クラス**: イベント・ゲートウェイ・データ要素・サブプロセス。
   `要素.class: クラス名` + `要素: ラベル`
 
@@ -62,15 +70,21 @@ title.near: top-center
 | `container.pool` | プール (組織・システムの境界, 太枠) |
 | `container.lane` | レーン (プール内の担当区分) |
 
+要素 ID 管理の図では台帳から import する (`POL-001: @../examples/component-list.POL-001`)。ラベルは書かない。
+
 ### タスク (テンプレート)
 
 要素 ID 管理の図 (`works/` に作成する図や `examples/` の UC / BUC 図など、キーが要素 ID) では、
-キーに要素 ID (`TSK-001001` 等) を使い、ラベルは重ね書きせずキー名 (要素 ID) をタスク名として
-そのまま表示し、処理内容は `desc.label` に書く (実例: `examples/UC-01004.d2`)。
+キーに要素 ID (`TSK-001001` 等) を使い、台帳から import する。ラベルも `desc.label` も書かない
+(名前は台帳にあり、生成時に折り返される。実例: `examples/UC-01003.d2`)。
 要素 ID 管理しないチュートリアル図では、キーをタスク名・ラベルを説明文として重ね書きしてもよい
 (実例: `examples/pizza-delivery.d2`、`examples/notification-flow.d2`)。
 
 ```d2
+# 要素 ID 管理の図 (台帳から import)
+TSK-001003: @../examples/component-list.TSK-001003
+
+# 台帳を使わない図 (テンプレートを直接 import して説明文を書く)
 TSK-001003: @../lib/components/task.task
 TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文 (\n で改行)
 ```
@@ -83,6 +97,61 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 | `task.multi-instance-parallel-task` | 並列マルチインスタンスタスク |
 | `task.multi-instance-sequential-task` | 逐次マルチインスタンスタスク |
 | `task.compensation-task` | 補償タスク |
+
+### 要素 ID 管理の図 (台帳)
+
+要素 ID と名前の正本は台帳 `component-list.md` (例: `examples/component-list.md`)。
+図には名前を書き写さず、ID で要素を import する。台帳を変更しても図を直す必要がない。
+
+ワークフロー:
+
+1. 台帳 (フラットな 1 表。列は 種別 / ID / 名前 / 親) に要素を登録する。名前は手で折り返さない
+   (生成時に折り返される)。種別ごとの生成内容は `scripts/ledgergen.py` の説明を参照
+2. `make ledger` を実行し、`component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
+   (補完候補) を再生成する。生成物は手で編集せず、コミットする (build 時には自動生成しない)
+3. 図を下記の書き方で編集する。VS Code では ID を入力すると補完候補に名前が表示され、
+   確定で import 行が挿入される
+4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
+   (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
+
+```d2
+...@../lib/bpmn                                     # クラス・色のために今までどおり必須
+
+title: @../examples/component-list.titles.UC-01003  # title も台帳から (Usecase / Business-Usecase)
+title.near: top-center
+
+更新日時.class: description                         # 更新日時は図ごとの情報なので別の text 要素にする
+更新日時: "更新日時: 2026-09-13"
+更新日時.near: top-center
+
+POL-001: @../examples/component-list.POL-001        # プール・レーン (ラベルは書かない)
+POL-001: {
+  ACT-001: @../examples/component-list.ACT-001
+  ACT-001: {
+    TSK-001017: @../examples/component-list.TSK-001017   # タスク (desc.label も書かない)
+  }
+  TRANSFER-00: @../examples/component-list.DAO-001       # データ要素 (キーは図ごとに付ける)
+  DAS-001: @../examples/component-list.DAS-001           # データストア
+}
+UC-01004: @../examples/component-list.UC-01004           # BUC 図の UC (サブプロセスのボックス)
+```
+
+規約:
+
+- import は `@../<台帳のディレクトリ>/component-list.ID` と書く。図をその場でコンパイルするときも、
+  make 等で `tmp/` にコピーしてコンパイルするときも同じように解決される (`@../lib` と同じ規則)。
+  台帳と図は同じディレクトリに置く (台帳が `examples/` なら図も `examples/`、`works/` なら `works/`)
+- 台帳由来の文面を図に直書きしない (ラベル、`desc.label`、title、データ要素の ID と名前)。
+  名前を変えるときは台帳を変えて `make ledger` を実行する
+- ヘッダーコメントは ID と備考のみとし、名前やレーン構成を書き写さない
+  (`# UC-01003`、`# ---- POL-001 ----`、`# ---- ACT-001 ----`)。備考は自由に書いてよい
+- 1 ノードに複数の台帳要素をまとめない (2 つのデータオブジェクトを 1 つにまとめず、ノードを分ける)。
+  Data-Variation はラベルに親の Data-Object を含む形で生成される
+- 台帳にない要素 (ゲートウェイ、開始・終了イベント、フローのラベル、`TRANSFER-NN` などの図ごとのキー) は
+  従来どおり直書きする
+- 台帳を編集したら `make ledger` を忘れないこと。`make watch` 中は、生成物が変わっても watch は
+  自動で再描画されないので watch をやり直す
+- 生成物 `component-list.d2` は `make build` のコンパイル対象ではない (図ではないため)
 
 ### イベント (クラス・36種 + 独自拡張 4種)
 
@@ -156,6 +225,9 @@ catch (受信) / throw (送信) で表す (ベルアイコン。throw は塗り�
 | `data-object` | データオブジェクト (文書形) |
 | `data-store` | データストア (円筒形) |
 | `data-variation` | データの派生・亜種 (本ライブラリ独自・BPMN 規格外) |
+
+要素 ID 管理の図では台帳から import する (`TRANSFER-00: @../examples/component-list.DAO-001`)。
+キーは図ごとに付け、1 ノードに複数の台帳要素をまとめない (「要素 ID 管理の図 (台帳)」を参照)。
 
 ### その他 (クラス)
 
@@ -269,12 +341,14 @@ BPMN 規則:
   - プール直下にデータ行としてまとめる (実例: `examples/UC-01004.d2`)。複数レーンから参照される場合はこちら。
     プール直下に置く場合は、レーンの行数に応じて `top` を調整し、レーンや終了イベントと重ねないこと
 - 同一図内の同名データは番号で区別する (`注文情報1` / `注文情報2`)。ラベルは md ブロックで詳細も書ける
+  (要素 ID 管理の図ではキーを `TRANSFER-01a` / `TRANSFER-01b` のように区別し、ラベルは台帳から取る)
 
 ## D2 の仕様上の制約
 
 - アイコン (marker) の位置はレイアウトエンジンが決める (座標指定は不可)
 - コンテナのサイズは子要素とパディングから自動決定される (最小値の指定は不可)
-- タスク名・説明文 (`desc.label`) は自動折返ししない (長い場合はダブルクォート内の `\n` で改行する)
+- タスク名・説明文 (`desc.label`) は自動折返ししない (長い場合はダブルクォート内の `\n` で改行する。
+  要素 ID 管理の図では台帳からの生成時に折り返される)
 - 縦書き不可のため、プール・レーンのラベル帯は再現できず、ラベルは横書きでコンテナ外の左上 (label.near: outside-top-left) に表示される
 - 図は `lib/` と同階層 (`templates/`・`examples/`・`works/` の直下) に置くこと。
   import は `...@../lib/bpmn` と書き、`vars.bpmn.icon-dir` は上書きしない
