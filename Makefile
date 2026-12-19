@@ -66,6 +66,8 @@ buildpng:
 	@$(MAKE) build FMT=png
 
 ## ledger:  台帳 (component-list.md) から要素定義 component-list.d2 と VS Code 用スニペット (.vscode/) を生成する
+##          台帳はディレクトリごとに複数置ける (examples/ と works/ など)。すべての台帳を生成し、
+##          スニペットは台帳ごとに .vscode/<dir>.component-list.code-snippets に出力する
 ##          台帳を編集したら実行する (build 時には自動生成しない。生成物は Git にコミットする)
 ledger:
 	@[ -n "$(LEDGERS)" ] || { echo "ledger: 台帳 (component-list.md) がありません"; exit 1; }

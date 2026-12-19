@@ -4,7 +4,8 @@
 usage:
   python3 scripts/ledgergen.py examples/component-list.md            # 生成して書き込む
   python3 scripts/ledgergen.py examples/component-list.md --check    # 生成物が最新か (差分があれば exit 1)
-  make ledger                                                         # 台帳すべてを生成
+  python3 scripts/ledgergen.py examples/component-list.md works/component-list.md   # 複数の台帳をまとめて生成
+  make ledger                                                         # 台帳すべてを生成 (examples/ と works/ など複数可)
 
 台帳 (md) の書式 (フラットな 1 表。列は 種別 / ID / 名前 / 親):
   | 種別 | ID | 名前 | 親 |
@@ -12,9 +13,13 @@ usage:
   | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
   (ヘッダーが上記の表だけを台帳として読む。それ以外の表や文章は無視する)
 
-生成物 (リポジトリルートで実行すること。手で編集しない):
+生成物 (リポジトリルートで実行すること。手で編集しない。台帳 1 件につき 2 ファイル):
   <台帳と同じディレクトリ>/component-list.d2   図から部分 import する要素定義
-  .vscode/component-list.code-snippets         VS Code のプロジェクト用スニペット (補完候補に名前を出す)。
+  .vscode/<台帳のディレクトリ>.component-list.code-snippets
+                                               VS Code のプロジェクト用スニペット (補完候補に名前を出す)。
+                                               台帳ごとに別のファイルにする (台帳が examples/ なら
+                                               examples.component-list.code-snippets、works/ なら
+                                               works.component-list.code-snippets)。
                                                Task / Usecase は top / left 付きのブロックを、
                                                それ以外の種別は 1 行の import を挿入する
 
@@ -45,6 +50,8 @@ usage:
 
 制約:
   - 台帳はリポジトリルート直下のディレクトリ (examples/ や works/) に置き、図と同じディレクトリにすること
+  - 台帳はディレクトリごとに複数置ける。生成物は台帳ごとに別のファイルになり、台帳を 1 件だけ再生成しても
+    他の台帳の生成物は変わらない (同じ ID を別の台帳で使っても干渉しない)
   - 名前の折返しは生成時に行う (幅 WRAP_WIDTH 以上の名前を、中央に近い助詞の直後で 2 行に折り返す)
   - 生成物は d2 fmt で書き換わらない形式で出力する (make fmt を通しても差分が出ない)
 """
@@ -220,6 +227,15 @@ def render_d2(rows, lib_rel):
     return '\n'.join(out).rstrip('\n') + '\n'
 
 
+def snippets_name(ledger_rel):
+    """VS Code 用スニペットのファイル名.
+
+    プロジェクト用スニペットは .vscode/ 直下に置く必要があるため、台帳 (ディレクトリ) ごとに
+    別のファイルにする (区切りは '.' でつなぐ: examples/ -> examples.component-list.code-snippets)。
+    """
+    return f'{ledger_rel.replace("/", ".")}.{STEM}.code-snippets'
+
+
 def render_snippets(rows, ledger_rel):
     """VS Code のプロジェクト用スニペット (.code-snippets, JSON) を作る."""
     ref = f'@../{ledger_rel}/{STEM}.'
@@ -268,7 +284,7 @@ def build(md_path):
     lib_rel = os.path.relpath(os.path.join(root, 'lib'), md_dir).replace(os.sep, '/')
     outputs = {
         os.path.join(md_dir, STEM + '.d2'): render_d2(rows, lib_rel),
-        os.path.join(root, '.vscode', STEM + '.code-snippets'): render_snippets(rows, ledger_rel),
+        os.path.join(root, '.vscode', snippets_name(ledger_rel)): render_snippets(rows, ledger_rel),
     }
     warnings = [f'名前未設定のため生成しません: {r["id"]} ({os.path.relpath(md_path)}:{r["line"]})'
                 for r in rows if not r['name']]
@@ -302,7 +318,7 @@ def main(argv):
     for w in warnings:
         print(f'warn: {w}', file=sys.stderr)
     if skipped:
-        print(f'info: 生成対象外の種別: {", ".join(skipped)}', file=sys.stderr)
+        print(f'info: 生成対象外の種別: {", ".join(sorted(set(skipped)))}', file=sys.stderr)
 
     status = 0
     for path, content in outputs.items():

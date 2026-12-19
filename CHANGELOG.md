@@ -6,8 +6,10 @@
 
 - 要素 ID 台帳の単一ソース化 (PoC。採用判定前の実験的機能。企画書は `.opencode/plans/0001-ledger-single-source-poc.md`)
   - 台帳 `examples/component-list.md` をネストリストからフラットな 1 表 (種別 / ID / 名前 / 親) に変更
-  - 台帳から要素定義 `component-list.d2` と VS Code 用スニペット `.vscode/component-list.code-snippets` を
+  - 台帳から要素定義 `component-list.d2` と VS Code 用スニペット `.vscode/<dir>.component-list.code-snippets` を
     生成する `scripts/ledgergen.py` と `make ledger` を追加 (build 時には自動生成しない。`--check` で鮮度を確認)
+  - 台帳はディレクトリごとに複数置ける (`examples/` と `works/` など)。`make ledger` はすべての台帳を生成し、
+    生成物は台帳ごとに別のファイルになる (スニペットは台帳のディレクトリ名を付けて区別する)
   - 台帳と図の整合性 (生成物の鮮度・台帳由来の文面の直書き・未 import の要素) をチェックする `scripts/ledgercheck.py` を追加
   - `examples/` の UC / BUC 図 9 本を、タスク・プール・レーン・データ要素・title を台帳から import する方式へ移行
     (title は台帳から、更新日時は別の text 要素に分離。ヘッダーコメントは ID と備考のみに)

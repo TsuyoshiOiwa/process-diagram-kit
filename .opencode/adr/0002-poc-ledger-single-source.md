@@ -2,7 +2,7 @@
 
 - **ステータス**: Proposed (PoC 実施済み。採用判定は作図者による使用感の確認待ち)
 - **決定日**: 2026-12-14 (PoC 実施日)
-- **対象**: `examples/component-list.md`、`examples/component-list.d2`、`.vscode/component-list.code-snippets`、
+- **対象**: `examples/component-list.md`、`examples/component-list.d2`、`.vscode/<dir>.component-list.code-snippets`、
   `scripts/ledgergen.py`、`scripts/ledgercheck.py`、`Makefile`、`examples/UC-*.d2`、`examples/BUC-*.d2`
 - **企画書**: `.opencode/plans/0001-ledger-single-source-poc.md` (背景・効果・リスクの詳細はこちら)
 
@@ -33,7 +33,7 @@
 ### D1. 正本は md のまま、生成物を Git にコミットし、build 時には自動生成しない
 
 - 台帳は人の読み書きしやすい md を正本とし、`make ledger` (別コマンド) で
-  `component-list.d2` と `.vscode/component-list.code-snippets` を生成する。
+  `component-list.d2` と `.vscode/<台帳のディレクトリ>.component-list.code-snippets` を生成する。
 - 生成物をコミットするのは、VS Code 拡張のプレビューが生成を実行しないため (生成物が常に存在する必要がある)。
 - build 時の自動生成は CI 改修を伴うため PoC では行わない。生成を忘れた場合は
   `scripts/ledgercheck.py` の鮮度検証 (再生成して差分比較) で検出する。
@@ -80,7 +80,7 @@
 
 ### D7. エディタ支援は生成スニペット (G-1) から始める
 
-- 台帳から VS Code のプロジェクト用スニペット `.vscode/component-list.code-snippets` を生成し、
+- 台帳から VS Code のプロジェクト用スニペット `.vscode/<台帳のディレクトリ>.component-list.code-snippets` を生成し、
   ID を入力したときに補完候補へ名前と親を表示して import 行を挿入する。
 - 挿入する import パスは図のディレクトリで決まるため `include` で台帳のディレクトリに限定する。
 - ホバー (javadoc 風のポップアップ) はスニペットでは実現できない。必要なら G-2 (VS Code 拡張) で
@@ -112,6 +112,18 @@
 - スニペットは Task / Usecase だけ `top` / `left` 付きのブロックを挿入する (9 本の図で Task / Usecase は
   すべて座標付きだった)。データ要素・コンテナ・title は従来の 1 行。
 
+### D10. 台帳はディレクトリごとに複数置け、生成物は台帳ごとに分ける
+
+- `make ledger` は `examples/` と `works/` など、台帳 (`component-list.md`) をすべて生成する。
+  要素定義は台帳と同じディレクトリの `component-list.d2` に出るため重複しないが、プロジェクト用スニペットは
+  `.vscode/` 直下に置く必要があるため、台帳ごとに `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
+  に出力する (`examples.component-list.code-snippets`、`works.component-list.code-snippets`)。
+- 当初はどの台帳も同じ `.vscode/component-list.code-snippets` を出力先にしており、台帳が 2 つあると
+  「生成物の出力先が重複しています」で異常終了していた。
+- 1 つのファイルにまとめないのは、台帳を 1 件だけ再生成したときに他の台帳の分が失われるのを避けるため
+  (`ledgergen.py` と `ledgercheck.py` は台帳単位で実行する)。同じ ID を別の台帳で使っても干渉しない。
+- スニペットの `include` は台帳のディレクトリに限定したままなので、図ごとの補完候補は変わらない。
+
 ## 4. 最終設計 (Final Design)
 
 ### 4.1 ファイル構成
@@ -119,7 +131,7 @@
 ```text
 examples/component-list.md                  台帳 (正本。フラットな 1 表)
 examples/component-list.d2                  生成物: 図が import する要素定義 (216 行)
-.vscode/component-list.code-snippets        生成物: VS Code 用スニペット (64 項目)
+.vscode/<dir>.component-list.code-snippets  生成物: VS Code 用スニペット (台帳ごと。examples/ は 64 項目)
 scripts/ledgergen.py                        台帳の解析と生成 (--check で鮮度確認)
 scripts/ledgercheck.py                      台帳と図の整合性チェック (ledgergen を利用)
 Makefile                                    ledger ターゲット / 生成物をコンパイル対象から除外
@@ -141,7 +153,7 @@ Makefile                                    ledger ターゲット / 生成物�
 
 | コマンド | 内容 |
 |---|---|
-| `make ledger` | 台帳から `component-list.d2` とスニペットを生成 (台帳を編集したら実行) |
+| `make ledger` | 台帳から `component-list.d2` とスニペットを生成 (台帳を編集したら実行。台帳が複数あればすべて生成) |
 | `python3 scripts/ledgergen.py <台帳> --check` | 生成物が最新か (差分があれば exit 1) |
 | `python3 scripts/ledgercheck.py <台帳>` | 鮮度・直書き・未 import を検査 (指摘があれば exit 1、警告のみなら 0) |
 
@@ -153,7 +165,7 @@ Makefile                                    ledger ターゲット / 生成物�
 
 | 条件 | 結果 |
 |---|---|
-| 台帳の改名後に変わるファイルが台帳 (md) と生成物のみ | 達成。タスク (5 本で使用)・レーン (9 本)・UC (3 本) を改名したところ、変更ファイルは `component-list.md`、`component-list.d2`、`.vscode/component-list.code-snippets` の 3 つのみ (図ファイルの変更なし) |
+| 台帳の改名後に変わるファイルが台帳 (md) と生成物のみ | 達成。タスク (5 本で使用)・レーン (9 本)・UC (3 本) を改名したところ、変更ファイルは `component-list.md`、`component-list.d2`、`.vscode/examples.component-list.code-snippets` の 3 つのみ (図ファイルの変更なし) |
 | 出力 SVG に新しい名前が反映される | 達成。TSK-003004 → 5 本、ACT-001 → 9 本、UC-01005 → 3 本の SVG に新名前を確認 |
 | 台帳由来の文面の直書きがゼロ | 達成。`ledgercheck.py` で issues 0 (警告 2 は下記 6.3 の UC-03001) |
 | `make check` が通る | 達成 (22 ファイル) |

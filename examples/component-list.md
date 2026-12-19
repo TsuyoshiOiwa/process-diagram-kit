@@ -1,8 +1,8 @@
 # コンポーネントリスト
 
 要素 ID と名前の正本。このファイルを編集したら `make ledger` を実行して、
-`component-list.d2` (図から import する要素定義) と `.vscode/component-list.code-snippets`
-(VS Code の補完候補) を再生成すること。生成物は手で編集しないこと。
+`component-list.d2` (図から import する要素定義) と `.vscode/examples.component-list.code-snippets`
+(VS Code の補完候補。台帳のディレクトリごとに 1 ファイル) を再生成すること。生成物は手で編集しないこと。
 
 列の内容:
 

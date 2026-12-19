@@ -3,10 +3,12 @@
 
 usage:
   python3 scripts/ledgercheck.py examples/component-list.md
+  python3 scripts/ledgercheck.py works/component-list.md   (台帳ごとに実行する)
   make ledger のあとに実行する (図を編集したあと、コミット前に確認する)
 
 対象:
-  - 生成物: 台帳から生成した component-list.d2 と .vscode/component-list.code-snippets
+  - 生成物: 台帳から生成した component-list.d2 と .vscode/<台帳のディレクトリ>.component-list.code-snippets
+            (台帳ごとに別のファイル。examples/ なら examples.component-list.code-snippets)
   - 図:     台帳と同じディレクトリにある *.d2 のうち、component-list を import している図
             (台帳を使わない図は対象外。台帳と同じ ID を別の意味で使っている図も対象外になる)
 

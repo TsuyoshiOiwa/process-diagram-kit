@@ -114,12 +114,13 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 
 1. 台帳 (フラットな 1 表。列は 種別 / ID / 名前 / 親) に要素を登録する。名前は手で折り返さない
    (生成時に折り返される)。種別ごとの生成内容は `scripts/ledgergen.py` の説明を参照
-2. `make ledger` を実行し、`component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
-   (補完候補) を再生成する。生成物は手で編集せず、コミットする (build 時には自動生成しない)
+2. `make ledger` を実行し、`component-list.d2` (要素定義) と `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
+   (補完候補。台帳ごとに 1 ファイル。`examples/` なら `examples.component-list.code-snippets`) を再生成する。
+   生成物は手で編集せず、コミットする (build 時には自動生成しない)
 3. 図を下記の書き方で編集する。VS Code では ID を入力すると補完候補に名前が表示され、
    確定で import が挿入される (Task / Usecase は `top` / `left` 付きのブロック、それ以外は 1 行)
-4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
-   (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
+4. `python3 scripts/ledgercheck.py <台帳のパス>` (`examples/component-list.md` など。台帳ごとに実行) で
+   整合性を確認する (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
 
 ```d2
 ...@../lib/bpmn                                     # クラス・色のために今までどおり必須
@@ -164,7 +165,8 @@ POL-001: {                                          # プール・レーン (ラ
 
 - import は `@../<台帳のディレクトリ>/component-list.ID` と書く。図をその場でコンパイルするときも、
   make 等で `tmp/` にコピーしてコンパイルするときも同じように解決される (`@../lib` と同じ規則)。
-  台帳と図は同じディレクトリに置く (台帳が `examples/` なら図も `examples/`、`works/` なら `works/`)
+  台帳と図は同じディレクトリに置く (台帳が `examples/` なら図も `examples/`、`works/` なら `works/`)。
+  台帳はディレクトリごとに置ける (`examples/` と `works/` の両方に置いてよい。`make ledger` はすべてを生成する)
 - 座標 (`top` / `left`) や `direction` を指定する要素はブロック形式で 1 つにまとめる (ID の書き回しが減る。
   実例: `examples/BUC-01001.d2`)。**spread は必ずブロックの先頭**: spread より前に書いた `style.*` /
   `desc.label` は spread で上書きされて消える (d2 v0.9.0 で確認)。座標などを指定しない要素と title は

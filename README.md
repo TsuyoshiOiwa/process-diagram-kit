@@ -91,7 +91,7 @@ examples/                    利用例・動作確認用の図
 examples/component-list.md   要素 ID 台帳 (正本。フラットな 1 表)
 examples/component-list.d2   台帳から生成した要素定義 (図はこれを import する。make ledger)
 works/                       作業者が作成する図の作業フォルダ
-.vscode/                     台帳から生成した VS Code 用スニペット (補完候補に名前を表示)
+.vscode/                     台帳から生成した VS Code 用スニペット <dir>.component-list.code-snippets (補完候補に名前を表示)
 scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査・台帳からの生成と整合チェック)
 fonts/                       IPA フォント (レンダリングに使用)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
@@ -107,7 +107,7 @@ out/                         ビルド成果物の出力先 (管理対象外)
 | `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
 | `make build` | templates / examples / works を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
-| `make ledger` | 台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない) |
+| `make ledger` | 台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない)。台帳はディレクトリごとに複数置ける (`examples/` と `works/` など) |
 | `python3 scripts/ledgercheck.py examples/component-list.md` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
 | `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
@@ -125,8 +125,9 @@ out/                         ビルド成果物の出力先 (管理対象外)
    | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
    ```
 
-2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
-   (VS Code の補完候補) を生成する (build 時には自動生成しない。生成物はコミットする)
+2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/examples.component-list.code-snippets`
+   (VS Code の補完候補。台帳のディレクトリごとに `.vscode/<dir>.component-list.code-snippets` になる) を生成する
+   (build 時には自動生成しない。生成物はコミットする)
 3. 図では ID で import する。ラベル・説明文は書かず、title も台帳から取る。
    座標などとまとめて書く要素はブロック形式にする (spread `...@` はブロックの先頭、`top` / `left` はその後ろ)。
    座標を指定しない要素と title は 1 行の import のまま
