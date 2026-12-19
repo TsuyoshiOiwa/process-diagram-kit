@@ -54,6 +54,7 @@
   同じように解決される。台帳と図は同じディレクトリに置く。
 - 生成物 `component-list.d2` は `make build` / `make check` のコンパイル対象から除外する (図ではないため)。
 - 台帳にないキーの import はコンパイルエラーになるため、`make check` が未知 ID の検出を兼ねる。
+- ブロック形式 (`ID: { ...@… }`) も同じ部分 import であり、座標を指定する要素の標準の書き方は D9 とする。
 
 ### D4. title も台帳から import し、更新日時は別の text 要素に分離する
 
@@ -94,13 +95,30 @@
 - `ID.class` で台帳要素と同じ ID に別のクラスを指定している場合は警告にとどめる (意図的な使い方があり得るため)。
 - make への組込みは未決 (PoC では `python3 scripts/ledgercheck.py <台帳のパス>` で使う)。
 
+### D9. 座標を指定する台帳要素はブロック形式で書く (現行形式も可)
+
+- 要素ごとに `ID: @…` / `ID.top` / `ID.left` と ID を 3 回書く形をやめ、`ID: { …@component-list.ID … top … left }` の
+  ブロック 1 つにまとめる (プール・レーンはブロックの先頭に spread を置き、子要素はその後ろ)。
+  ID の書き回しが減り、要素の定義が 1 か所に揃う。
+- ブロック内の spread は必ず先頭に置く。spread より前に書いた `style.*` / `desc.label` は spread で上書きされて
+  消えるため (d2 v0.9.0 で確認。`top` / `left` / `label` は前でも有効だが、規約として統一する)。
+- title は md 文字列のため spread できず (`cannot spread import non map into map`)、1 行 import のまま。
+  座標などを指定しない要素 (データ要素など) も 1 行のままにする。ブロックは複数行で書き、1 行ブロック
+  (`X: {...}`) は使わない (`d2setpos.py` が中を編集できないため)。
+- 現行形式も引き続き有効で、`ledgercheck.py` / `d2setpos.py` は両方に対応する。記法の強制はしない
+  (チェックの役割は台帳との整合性で、記法はスキルで揃える)。
+- 9 本の図の移行結果: SVG は 8 本が移行前とバイト一致、UC-01006 は内部 ID と要素の出現順のみ差 (描画は同じ)。
+  `svgcheck.py` の指摘は 5.3 の表と同一。図 9 本の合計行数は 1290 → 1418 行 (葉の要素は 1 件 3 行 → 5 行)。
+- スニペットは Task / Usecase だけ `top` / `left` 付きのブロックを挿入する (9 本の図で Task / Usecase は
+  すべて座標付きだった)。データ要素・コンテナ・title は従来の 1 行。
+
 ## 4. 最終設計 (Final Design)
 
 ### 4.1 ファイル構成
 
 ```text
 examples/component-list.md                  台帳 (正本。フラットな 1 表)
-examples/component-list.d2                  生成物: 図が import する要素定義 (211 行)
+examples/component-list.d2                  生成物: 図が import する要素定義 (216 行)
 .vscode/component-list.code-snippets        生成物: VS Code 用スニペット (64 項目)
 scripts/ledgergen.py                        台帳の解析と生成 (--check で鮮度確認)
 scripts/ledgercheck.py                      台帳と図の整合性チェック (ledgergen を利用)

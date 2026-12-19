@@ -14,16 +14,27 @@ usage:
   鮮度      生成物が台帳から再生成した内容と一致していること (一致しなければ make ledger を実行)
   直書き    台帳由来の文面が図に直書きされていないこと
             - 台帳の ID をキーにしたラベル (ID: ラベル / ID.desc.label: ...)
+            - 台帳の ID のブロック内に書いたラベル (ID: { label: ... } / desc.label: ...)
             - 台帳の ID を含むラベルや md ブロック (title など)
             - 台帳の ID をキーにして台帳以外から import している行 (旧方式)
   未import  台帳の ID をノードとして使っているのに import していないこと
-            (ID.class で別のクラスを指定している場合は警告 [別要素] として扱う)
+            (ID.class、ブロック内の class で別のクラスを指定している場合は警告 [別要素] として扱う)
+
+import の書き方 (どちらも同じ扱い。座標などを指定しない要素と title はフラット、指定する要素はブロック):
+  フラット   ID: @../<dir>/component-list.ID
+             ID.top: 0
+  ブロック   ID: {
+               ...@../<dir>/component-list.ID
+               top: 0
+             }
+  ブロック内の spread (...@...) は、ブロックのキーで import した行として扱う
 
 exit: 0 = 指摘なし / 1 = 指摘あり / 2 = エラー (警告だけなら 0)
 
 制約:
-  - 図は行単位で読む (D2 の構文を完全には解析しない)。ブロック形式で書いたラベル
-    (X: { label: ... }) のうち「label」以外のキーは検査できない
+  - 図は行単位で読む (D2 の構文を完全には解析しない)。ブロック内の label / class / desc.label は
+    台帳の ID のブロックの直下にあるものだけを検査する (入れ子のブロックの中は対象外)
+  - 1 行で書いたブロック (X: {...}) は先頭の spread だけを import として扱い、中のプロパティは検査しない
   - コメントは対象外 (備考に ID や名前を書いても指摘しない)
 """
 import os
@@ -36,6 +47,8 @@ import ledgergen  # noqa: E402
 
 EDGE_RE = re.compile(r'^[^:#]*(?:<->|->|<-|--)')
 KEY_RE = re.compile(r'^\s*([^\s.:{}"\'\[\]]+)((?:\.[^\s.:{}"\'\[\]]+)*)\s*$')
+SPREAD_RE = re.compile(r'^\s*\.\.\.(@\S+?)\s*(?:#.*)?$')     # ブロック内の spread import (...@path)
+INLINE_SPREAD_RE = re.compile(r'^\{\s*\.\.\.(@\S+?)[;\s}]')  # 1 行ブロックの先頭の spread (X: {...@path; ...})
 
 
 def split_kv(line):
@@ -58,11 +71,45 @@ def is_comment(line):
     return line.strip().startswith('#')
 
 
+def brace_delta(line):
+    """コメント・引用符の外にある '{' と '}' の差分を返す (ブロックの深さの追跡に使う)."""
+    delta, quote, escaped = 0, None, False
+    for ch in line:
+        if escaped:
+            escaped = False
+        elif quote:
+            if ch == '\\':
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch == '#':
+            break
+        elif ch in '"\'':
+            quote = ch
+        elif ch == '{':
+            delta += 1
+        elif ch == '}':
+            delta -= 1
+    return delta
+
+
+def block_key(line):
+    """ブロックを開く行について、ノードのキーを返す (フローやパス付きキーなら None)."""
+    if EDGE_RE.match(line):
+        return None
+    key, value = split_kv(line)
+    if value != '{':
+        return None
+    m = KEY_RE.match(key)
+    return m.group(1) if m and not m.group(2) else None
+
+
 def check_diagram(path, ledger_ids, ref_re):
     """図 1 本を検査し、(指摘 [(種別, 行番号, メッセージ)], 警告 [...]) を返す."""
     issues, warns = [], []
     imported, used, local_class = set(), set(), set()
     ml_close = None
+    blocks = []  # 開いているブロックのキー (ノードのブロックならそのキー。ルート直下やフローのブロックは None)
     with open(path, encoding='utf-8') as f:
         lines = f.read().splitlines()
     if not any(not is_comment(l) and f'/{ledgergen.STEM}.' in l for l in lines):
@@ -87,6 +134,14 @@ def check_diagram(path, ledger_ids, ref_re):
             ml_close = m_ml.group(1)
             continue
 
+        parent = blocks[-1] if blocks else None  # この行が直接属するブロックのキー
+        delta = brace_delta(line)
+        if delta > 0:
+            blocks.append(block_key(line))
+            blocks.extend([None] * (delta - 1))
+        elif delta < 0:
+            del blocks[delta:]
+
         if EDGE_RE.match(line):  # フロー: 両端の ID とラベルを確認する
             key, value = split_kv(line)
             ends = key if key is not None else line
@@ -97,9 +152,21 @@ def check_diagram(path, ledger_ids, ref_re):
                     add('直書き', n, f'フローのラベルに台帳の ID を直書きしています: {", ".join(hit)}')
             continue
 
-        key, value = split_kv(line)
-        if key is None:
-            continue
+        m_sp = SPREAD_RE.match(line)
+        if m_sp:
+            # ブロック内の spread (...@path) は、ブロックのキーで import した行として扱う
+            # (X: { ...@path } と X: @path は同じ)
+            key, value = parent or '', '@' + m_sp.group(1)
+        else:
+            key, value = split_kv(line)
+            if key is None:
+                continue
+            if value.startswith('{') and value != '{':
+                # 1 行で書いたブロック (X: {...}): 先頭の spread だけを import として扱い、中は検査しない
+                m_in = INLINE_SPREAD_RE.match(value)
+                if m_in is None:
+                    continue
+                key, value = key, '@' + m_in.group(1)
         m = KEY_RE.match(key)
         base, prop = (m.group(1), m.group(2)) if m else (None, None)
         is_import = value.startswith('@')
@@ -117,6 +184,10 @@ def check_diagram(path, ledger_ids, ref_re):
                 add('直書き', n, f'{base}.desc.label: 説明文を直書きしています (台帳から import すると名前が設定されます)')
             elif prop == '.class':
                 local_class.add(base)
+        elif parent in ledger_ids and key in ('label', 'desc.label'):
+            add('直書き', n, f'{parent}: ブロック内で {key} を直書きしています (台帳から import すると名前が設定されます)')
+        elif parent in ledger_ids and key == 'class':
+            local_class.add(parent)
         elif not is_import and value != '{':
             hit = sorted(set(ref_re.findall(value)))
             if hit:

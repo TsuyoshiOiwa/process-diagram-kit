@@ -48,7 +48,8 @@ title.near: top-center
   `要素: @../lib/components/<ファイル>.<名前>` のあとに `要素: ラベル` を重ね書きする
   (台帳を使わない図向け。要素 ID 管理の図では下記「タスク (テンプレート)」と「要素 ID 管理の図 (台帳)」を参照)
 - **台帳 (部分import)**: 要素 ID 管理の図のタスク・プール・レーン・データ要素・BUC 図の UC。
-  `ID: @../<台帳のディレクトリ>/component-list.ID` で import し、ラベルは書かない
+  `ID: @../<台帳のディレクトリ>/component-list.ID` で import し、ラベルは書かない。
+  座標などとまとめて書くときはブロック形式 `ID: { ...@… }` にする (「要素 ID 管理の図 (台帳)」)
 - **クラス**: イベント・ゲートウェイ・データ要素・サブプロセス。
   `要素.class: クラス名` + `要素: ラベル`
 
@@ -70,19 +71,25 @@ title.near: top-center
 | `container.pool` | プール (組織・システムの境界, 太枠) |
 | `container.lane` | レーン (プール内の担当区分) |
 
-要素 ID 管理の図では台帳から import する (`POL-001: @../examples/component-list.POL-001`)。ラベルは書かない。
+要素 ID 管理の図では台帳から import する。ラベルは書かない。ブロックの先頭に spread (`...@…`) を置き、
+`top` / `left` / `direction` と子要素はその後ろに書く (実例: `examples/UC-01003.d2`)。
 
 ### タスク (テンプレート)
 
 要素 ID 管理の図 (`works/` に作成する図や `examples/` の UC / BUC 図など、キーが要素 ID) では、
 キーに要素 ID (`TSK-001001` 等) を使い、台帳から import する。ラベルも `desc.label` も書かない
 (名前は台帳にあり、生成時に折り返される。実例: `examples/UC-01003.d2`)。
+座標を指定するときは import と座標を 1 つのブロックにまとめる。
 要素 ID 管理しないチュートリアル図では、キーをタスク名・ラベルを説明文として重ね書きしてもよい
 (実例: `examples/pizza-delivery.d2`、`examples/notification-flow.d2`)。
 
 ```d2
-# 要素 ID 管理の図 (台帳から import)
-TSK-001003: @../examples/component-list.TSK-001003
+# 要素 ID 管理の図 (台帳から import。spread はブロックの先頭、座標はその後ろ)
+TSK-001003: {
+  ...@../examples/component-list.TSK-001003
+  top: 0
+  left: 300
+}
 
 # 台帳を使わない図 (テンプレートを直接 import して説明文を書く)
 TSK-001003: @../lib/components/task.task
@@ -110,7 +117,7 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 2. `make ledger` を実行し、`component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
    (補完候補) を再生成する。生成物は手で編集せず、コミットする (build 時には自動生成しない)
 3. 図を下記の書き方で編集する。VS Code では ID を入力すると補完候補に名前が表示され、
-   確定で import 行が挿入される
+   確定で import が挿入される (Task / Usecase は `top` / `left` 付きのブロック、それ以外は 1 行)
 4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
    (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
 
@@ -118,22 +125,39 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 ...@../lib/bpmn                                     # クラス・色のために今までどおり必須
 
 title: @../examples/component-list.titles.UC-01003  # title も台帳から (Usecase / Business-Usecase)
-title.near: top-center
+title.near: top-center                              # title は 1 行の import のまま (ブロック化できない)
 
 更新日時.class: description                         # 更新日時は図ごとの情報なので別の text 要素にする
 更新日時: "更新日時: 2026-09-13"
 更新日時.near: top-center
 
-POL-001: @../examples/component-list.POL-001        # プール・レーン (ラベルは書かない)
-POL-001: {
-  ACT-001: @../examples/component-list.ACT-001
+POL-001: {                                          # プール・レーン (ラベルは書かない)。spread はブロックの先頭
+  ...@../examples/component-list.POL-001
+  top: 0
+  left: 0
+  direction: down
+
   ACT-001: {
-    TSK-001017: @../examples/component-list.TSK-001017   # タスク (desc.label も書かない)
+    ...@../examples/component-list.ACT-001
+    top: 0
+    left: 0
+    direction: right
+
+    TSK-001017: {                                   # タスク (desc.label も書かない)。座標は spread の後ろ
+      ...@../examples/component-list.TSK-001017
+      top: 0
+      left: 300
+    }
   }
-  TRANSFER-00: @../examples/component-list.DAO-001       # データ要素 (キーは図ごとに付ける)
-  DAS-001: @../examples/component-list.DAS-001           # データストア
+  TRANSFER-00: @../examples/component-list.DAO-001  # データ要素 (キーは図ごとに付ける)。座標なしなら 1 行
+  TRANSFER-01: {                                    # 座標を指定するときはブロックにまとめる
+    ...@../examples/component-list.DAO-001
+    top: 320
+    left: 600
+  }
+  DAS-001: @../examples/component-list.DAS-001      # データストア
 }
-UC-01004: @../examples/component-list.UC-01004           # BUC 図の UC (サブプロセスのボックス)
+# BUC 図の UC (サブプロセスのボックス) も同じ書き方 (実例: examples/BUC-01001.d2)
 ```
 
 規約:
@@ -141,6 +165,12 @@ UC-01004: @../examples/component-list.UC-01004           # BUC 図の UC (サブ
 - import は `@../<台帳のディレクトリ>/component-list.ID` と書く。図をその場でコンパイルするときも、
   make 等で `tmp/` にコピーしてコンパイルするときも同じように解決される (`@../lib` と同じ規則)。
   台帳と図は同じディレクトリに置く (台帳が `examples/` なら図も `examples/`、`works/` なら `works/`)
+- 座標 (`top` / `left`) や `direction` を指定する要素はブロック形式で 1 つにまとめる (ID の書き回しが減る。
+  実例: `examples/BUC-01001.d2`)。**spread は必ずブロックの先頭**: spread より前に書いた `style.*` /
+  `desc.label` は spread で上書きされて消える (d2 v0.9.0 で確認)。座標などを指定しない要素と title は
+  1 行の import のままにする (title は md 文字列のため spread できない)。複数行で書くこと
+  (1 行ブロック `X: {...}` は `d2setpos.py` が中を編集できない)。現行の `ID: @…` + `ID.top:` の
+  書き方も `ledgercheck.py` / `d2setpos.py` はそのまま通す
 - 台帳由来の文面を図に直書きしない (ラベル、`desc.label`、title、データ要素の ID と名前)。
   名前を変えるときは台帳を変えて `make ledger` を実行する
 - ヘッダーコメントは ID と備考のみとし、名前やレーン構成を書き写さない
@@ -226,7 +256,8 @@ catch (受信) / throw (送信) で表す (ベルアイコン。throw は塗り�
 | `data-store` | データストア (円筒形) |
 | `data-variation` | データの派生・亜種 (本ライブラリ独自・BPMN 規格外) |
 
-要素 ID 管理の図では台帳から import する (`TRANSFER-00: @../examples/component-list.DAO-001`)。
+要素 ID 管理の図では台帳から import する (`TRANSFER-00: @../examples/component-list.DAO-001`。
+座標を指定するときはブロック形式)。
 キーは図ごとに付け、1 ノードに複数の台帳要素をまとめない (「要素 ID 管理の図 (台帳)」を参照)。
 
 ### その他 (クラス)

@@ -27,7 +27,12 @@
 # 要素 ID を台帳 (component-list.md) で管理する図では:
 #   タスク・プール・レーン・データ要素を上記のテンプレート・クラスで直書きせず、
 #   台帳から生成した要素定義 (component-list.d2、make ledger) を部分import する
-#     TSK-001017: @../examples/component-list.TSK-001017
+#     TSK-001017: @../examples/component-list.TSK-001017        (座標などを指定しないときは 1 行で書く)
+#     TSK-001017: {
+#       ...@../examples/component-list.TSK-001017                 (指定するときはブロックにまとめる。
+#       top: 0                                                    spread はブロックの先頭に置く)
+#       left: 300
+#     }
 #   (名前は台帳にあり図には書かない。詳細は README の運用フローと bpmn-diagram スキル)
 #
 # フロー (接続) のクラスは lib/components/stroke.d2 で、

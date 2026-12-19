@@ -17,6 +17,17 @@
 - `d2-compat-check.yml` の手動実行 (`workflow_dispatch`) に入力項目 `kit_commit` を追加
   - 任意のコミットハッシュ (短縮・フル)・ブランチ・タグを指定して検証可能 (空欄時は実行ブランチの最新 HEAD を対象)
 
+### 変更
+
+- 台帳から import する要素をブロック形式 (`ID: {` + `...@../<dir>/component-list.ID` + `top` / `left`) で書くように変更
+  - import 行・`ID.top`・`ID.left` と ID を 3 回書いていたものを 1 つのブロックにまとめる。`examples/` の UC / BUC 図 9 本を移行
+    (描画は移行前と一致。title と座標を指定しない要素は 1 行の import のまま)
+  - `scripts/ledgercheck.py` は現行形式とブロック形式の両方を検査する (ブロック内の spread を import とみなす。
+    ブロック内の `label` / `desc.label` の直書き、台帳以外の spread も指摘)
+  - `scripts/d2setpos.py` はブロックの先頭に spread があるとき、座標を spread の後ろにブロック内のプロパティとして挿入する
+  - 生成する VS Code スニペットのうち Task / Usecase を `top` / `left` 付きのブロックに変更 (`make ledger` で再生成)
+  - README の運用フローと `bpmn-diagram` / `bpmn-layout` スキル、ADR-0002 (D9) を更新
+
 ## v0.5.0 (2026-12-14)
 
 ### 追加

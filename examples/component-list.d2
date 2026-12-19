@@ -2,7 +2,12 @@
 # 要素 ID 台帳 (component-list.md) から生成された d2 (手で編集しないこと。make ledger で再生成)
 #
 # 図からは部分 import で要素を参照する (例: 台帳が examples/ にある場合):
-#   TSK-001017: @../examples/component-list.TSK-001017
+#   TSK-001017: @../examples/component-list.TSK-001017   (座標などを指定しないときは 1 行で書く)
+#   TSK-001017: {                                        (指定するときはブロックにまとめる。
+#     ...@../examples/component-list.TSK-001017              spread はブロックの先頭に置く)
+#     top: 0
+#     left: 300
+#   }
 #   title: @../examples/component-list.titles.UC-01003
 # ============================================================
 ...@../lib/bpmn

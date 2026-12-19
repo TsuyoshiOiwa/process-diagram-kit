@@ -26,15 +26,15 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001
 # ------------------------------------------------------------
-POL-001: @../examples/component-list.POL-001
 POL-001: {
+  ...@../examples/component-list.POL-001
   top: 0
   left: 0
   direction: down
 
   # ---- ACT-001 ----
-  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
+    ...@../examples/component-list.ACT-001
     top: 0
     left: 0
     direction: right
@@ -46,25 +46,35 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-001007: @../examples/component-list.TSK-001007
-    TSK-001007.top: 0
-    TSK-001007.left: 300
+    TSK-001007: {
+      ...@../examples/component-list.TSK-001007
+      top: 0
+      left: 300
+    }
 
-    TSK-001008: @../examples/component-list.TSK-001008
-    TSK-001008.top: 0
-    TSK-001008.left: 600
+    TSK-001008: {
+      ...@../examples/component-list.TSK-001008
+      top: 0
+      left: 600
+    }
 
-    TSK-001001: @../examples/component-list.TSK-001001
-    TSK-001001.top: 0
-    TSK-001001.left: 900
+    TSK-001001: {
+      ...@../examples/component-list.TSK-001001
+      top: 0
+      left: 900
+    }
 
-    TSK-001002: @../examples/component-list.TSK-001002
-    TSK-001002.top: 0
-    TSK-001002.left: 1200
+    TSK-001002: {
+      ...@../examples/component-list.TSK-001002
+      top: 0
+      left: 1200
+    }
 
-    TSK-001003: @../examples/component-list.TSK-001003
-    TSK-001003.top: 0
-    TSK-001003.left: 1700
+    TSK-001003: {
+      ...@../examples/component-list.TSK-001003
+      top: 0
+      left: 1700
+    }
 
     # ---- ゲートウェイ ----
     GTW-001004.class: exclusive-gateway
@@ -72,9 +82,11 @@ POL-001: {
     GTW-001004.top: 0
     GTW-001004.left: 1500
 
-    TSK-001019: @../examples/component-list.TSK-001019
-    TSK-001019.top: 0
-    TSK-001019.left: 2900
+    TSK-001019: {
+      ...@../examples/component-list.TSK-001019
+      top: 0
+      left: 2900
+    }
 
     # ---- 終了イベント ----
     処理終了.class: end-none-event
@@ -83,44 +95,54 @@ POL-001: {
   }
 
   # ---- ACT-003 ----
-  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
+    ...@../examples/component-list.ACT-003
     top: 800
     left: 0
     direction: right
 
     # ---- 必要情報返却 (照会に応答) ----
-    TSK-003006: @../examples/component-list.TSK-003006
-    TSK-003006.top: 0
-    TSK-003006.left: 600
+    TSK-003006: {
+      ...@../examples/component-list.TSK-003006
+      top: 0
+      left: 600
+    }
 
     # ---- 基本情報登録処理 ----
-    TSK-003001: @../examples/component-list.TSK-003001
-    TSK-003001.top: 0
-    TSK-003001.left: 1200
+    TSK-003001: {
+      ...@../examples/component-list.TSK-003001
+      top: 0
+      left: 1200
+    }
 
     # ---- 原本登録・知識構築処理 ----
-    TSK-003002: @../examples/component-list.TSK-003002
-    TSK-003002.top: 0
-    TSK-003002.left: 1700
+    TSK-003002: {
+      ...@../examples/component-list.TSK-003002
+      top: 0
+      left: 1700
+    }
 
     GTW-003001.class: exclusive-gateway
     GTW-003001: 登録結果
     GTW-003001.top: 0
     GTW-003001.left: 2000
 
-    TSK-003012: @../examples/component-list.TSK-003012
-    TSK-003012.top: 0
-    TSK-003012.left: 2300
+    TSK-003012: {
+      ...@../examples/component-list.TSK-003012
+      top: 0
+      left: 2300
+    }
 
     GTW-003003.class: parallel-gateway
     GTW-003003: 知識構築タスク登録後続処理
     GTW-003003.top: 0
     GTW-003003.left: 2600
 
-    TSK-003004: @../examples/component-list.TSK-003004
-    TSK-003004.top: 0
-    TSK-003004.left: 2900
+    TSK-003004: {
+      ...@../examples/component-list.TSK-003004
+      top: 0
+      left: 2900
+    }
 
     UC-03001.class: end-none-event
     UC-03001.top: 320

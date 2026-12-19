@@ -26,23 +26,23 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001
 # ------------------------------------------------------------
-POL-001: @../examples/component-list.POL-001
 POL-001: {
+  ...@../examples/component-list.POL-001
   top: 0
   left: 0
   direction: down
 
   # ---- ACT-001 (通知の宛先) ----
-  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
+    ...@../examples/component-list.ACT-001
     top: 0
     left: 1420
     direction: right
   }
 
   # ---- ACT-003 ----
-  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
+    ...@../examples/component-list.ACT-003
     top: 100
     left: 0
     direction: right
@@ -54,17 +54,23 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-003003: @../examples/component-list.TSK-003003
-    TSK-003003.top: 320
-    TSK-003003.left: 260
+    TSK-003003: {
+      ...@../examples/component-list.TSK-003003
+      top: 320
+      left: 260
+    }
 
-    TSK-003013: @../examples/component-list.TSK-003013
-    TSK-003013.top: 320
-    TSK-003013.left: 860
+    TSK-003013: {
+      ...@../examples/component-list.TSK-003013
+      top: 320
+      left: 860
+    }
 
-    TSK-003014: @../examples/component-list.TSK-003014
-    TSK-003014.top: 320
-    TSK-003014.left: 1120
+    TSK-003014: {
+      ...@../examples/component-list.TSK-003014
+      top: 320
+      left: 1120
+    }
 
     # ---- ゲートウェイ ----
     GTW-003002.class: exclusive-gateway
@@ -95,33 +101,47 @@ POL-001: {
     終了失敗.left: 1640
 
     # ---- データ ----
-    TRANSFER-00: @../examples/component-list.DAO-001
-    TRANSFER-00.top: 640
-    TRANSFER-00.left: 0
+    TRANSFER-00: {
+      ...@../examples/component-list.DAO-001
+      top: 640
+      left: 0
+    }
 
-    TRANSFER-01: @../examples/component-list.DAO-007
-    TRANSFER-01.top: 640
-    TRANSFER-01.left: 180
+    TRANSFER-01: {
+      ...@../examples/component-list.DAO-007
+      top: 640
+      left: 180
+    }
 
-    TRANSFER-02: @../examples/component-list.DAO-004
-    TRANSFER-02.top: 640
-    TRANSFER-02.left: 360
+    TRANSFER-02: {
+      ...@../examples/component-list.DAO-004
+      top: 640
+      left: 360
+    }
 
-    TRANSFER-03: @../examples/component-list.DAV-002
-    TRANSFER-03.top: 640
-    TRANSFER-03.left: 560
+    TRANSFER-03: {
+      ...@../examples/component-list.DAV-002
+      top: 640
+      left: 560
+    }
 
-    TRANSFER-04: @../examples/component-list.DAO-002
-    TRANSFER-04.top: 0
-    TRANSFER-04.left: 1080
+    TRANSFER-04: {
+      ...@../examples/component-list.DAO-002
+      top: 0
+      left: 1080
+    }
 
-    TRANSFER-05: @../examples/component-list.DAO-003
-    TRANSFER-05.top: 140
-    TRANSFER-05.left: 1080
+    TRANSFER-05: {
+      ...@../examples/component-list.DAO-003
+      top: 140
+      left: 1080
+    }
 
-    DAS-001: @../examples/component-list.DAS-001
-    DAS-001.top: 0
-    DAS-001.left: 860
+    DAS-001: {
+      ...@../examples/component-list.DAS-001
+      top: 0
+      left: 860
+    }
   }
 
   # ---- シーケンスフロー ----

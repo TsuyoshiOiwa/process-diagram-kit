@@ -14,7 +14,9 @@ usage:
 
 生成物 (リポジトリルートで実行すること。手で編集しない):
   <台帳と同じディレクトリ>/component-list.d2   図から部分 import する要素定義
-  .vscode/component-list.code-snippets         VS Code のプロジェクト用スニペット (補完候補に名前を出す)
+  .vscode/component-list.code-snippets         VS Code のプロジェクト用スニペット (補完候補に名前を出す)。
+                                               Task / Usecase は top / left 付きのブロックを、
+                                               それ以外の種別は 1 行の import を挿入する
 
 種別ごとの生成内容:
   Task                  タスクのテンプレート + desc.label に名前
@@ -32,6 +34,12 @@ usage:
   ACT-001: @../examples/component-list.ACT-001
   TRANSFER-00: @../examples/component-list.DAO-001     (データ要素のキーは図ごとに付ける)
   title: @../examples/component-list.titles.UC-01003
+  座標などとまとめて書く要素はブロック形式にする (spread はブロックの先頭。top / left はその後ろ):
+  TSK-001017: {
+    ...@../examples/component-list.TSK-001017
+    top: 0
+    left: 300
+  }
   「@../<台帳のディレクトリ>/component-list」は、図をその場でコンパイルするときも
   make 等で tmp/ にコピーしてコンパイルするときも同じように解決される (@../lib と同じ規則)。
 
@@ -52,6 +60,7 @@ KINDS = ('Domain', 'Business-Usecase', 'Usecase', 'Pool', 'Lane',
          'Data-Object', 'Data-Variation', 'Data-Store', 'Task', 'Event')
 TITLE_KINDS = ('Business-Usecase', 'Usecase')      # titles 配下に title 用の text を生成する種別
 SKIP_KINDS = ('Domain', 'Event')                   # 生成しない種別
+BLOCK_KINDS = ('Task', 'Usecase')                  # スニペットで top / left 付きのブロックを挿入する種別
 TASK_TEMPLATE = 'task.task'
 POOL_TEMPLATE = 'container.pool'
 LANE_TEMPLATE = 'container.lane'
@@ -163,7 +172,12 @@ def render_d2(rows, lib_rel):
         f'# 要素 ID 台帳 ({STEM}.md) から生成された d2 (手で編集しないこと。make ledger で再生成)',
         '#',
         '# 図からは部分 import で要素を参照する (例: 台帳が examples/ にある場合):',
-        '#   TSK-001017: @../examples/component-list.TSK-001017',
+        '#   TSK-001017: @../examples/component-list.TSK-001017   (座標などを指定しないときは 1 行で書く)',
+        '#   TSK-001017: {                                        (指定するときはブロックにまとめる。',
+        '#     ...@../examples/component-list.TSK-001017              spread はブロックの先頭に置く)',
+        '#     top: 0',
+        '#     left: 300',
+        '#   }',
         '#   title: @../examples/component-list.titles.UC-01003',
         '# ============================================================',
         f'...@{lib_rel}/bpmn',
@@ -224,11 +238,16 @@ def render_snippets(rows, ledger_rel):
             }
             if k == 'Business-Usecase':
                 continue
-        body = f'{eid}: {ref}{eid}'
-        if k.startswith('Data-'):
-            body = '${1:TRANSFER-00}: ' + ref + eid
+        if k in BLOCK_KINDS:
+            # 座標とまとめて書くブロック形式。spread はブロックの先頭、top / left はその後ろに置く
+            # (インデントはタブで書く。VS Code が挿入位置のインデントに合わせて調整する)
+            body = [f'{eid}: {{', f'\t...{ref}{eid}', '\ttop: ${1:0}', '\tleft: ${2:0}', '}']
+        elif k.startswith('Data-'):
+            body = ['${1:TRANSFER-00}: ' + ref + eid]
+        else:
+            body = [f'{eid}: {ref}{eid}']
         items[eid] = {
-            'scope': 'd2', 'include': inc, 'prefix': eid, 'body': [body],
+            'scope': 'd2', 'include': inc, 'prefix': eid, 'body': body,
             'description': f'{k}: {r["name"]}{parent}',
         }
     return json.dumps(items, ensure_ascii=False, indent=2) + '\n'

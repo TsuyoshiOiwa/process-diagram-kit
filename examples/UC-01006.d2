@@ -24,15 +24,15 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001
 # ------------------------------------------------------------
-POL-001: @../examples/component-list.POL-001
 POL-001: {
+  ...@../examples/component-list.POL-001
   top: 0
   left: 0
   direction: down
 
   # ---- ACT-001 ----
-  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
+    ...@../examples/component-list.ACT-001
     top: 0
     left: 0
     direction: right
@@ -44,17 +44,23 @@ POL-001: {
     開始.left: 0
 
     # ---- タスク ----
-    TSK-001011: @../examples/component-list.TSK-001011
-    TSK-001011.top: 0
-    TSK-001011.left: 300
+    TSK-001011: {
+      ...@../examples/component-list.TSK-001011
+      top: 0
+      left: 300
+    }
 
-    TSK-001006: @../examples/component-list.TSK-001006
-    TSK-001006.top: 0
-    TSK-001006.left: 900
+    TSK-001006: {
+      ...@../examples/component-list.TSK-001006
+      top: 0
+      left: 900
+    }
 
-    TSK-001013: @../examples/component-list.TSK-001013
-    TSK-001013.top: 0
-    TSK-001013.left: 1500
+    TSK-001013: {
+      ...@../examples/component-list.TSK-001013
+      top: 0
+      left: 1500
+    }
 
     # ---- 終了イベント ----
     終了公開.class: end-none-event
@@ -64,29 +70,35 @@ POL-001: {
   }
 
   # ---- ACT-003 ----
-  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
+    ...@../examples/component-list.ACT-003
     top: 600
     left: 0
     direction: right
 
     # ---- 知識構築タスク情報表示 ----
-    TSK-003004: @../examples/component-list.TSK-003004
-    TSK-003004.top: 0
-    TSK-003004.left: 600
+    TSK-003004: {
+      ...@../examples/component-list.TSK-003004
+      top: 0
+      left: 600
+    }
 
     # ---- 知識公開 ----
-    TSK-003014: @../examples/component-list.TSK-003014
-    TSK-003014.top: 0
-    TSK-003014.left: 1200
+    TSK-003014: {
+      ...@../examples/component-list.TSK-003014
+      top: 0
+      left: 1200
+    }
   }
 
   # ---- データ ----
   # TRANSFER-01a / 01b は 1 つのデータオブジェクトにまとめていた 知識構築タスク (DAO-006) と
   # 知識 (DAO-002) を台帳の要素ごとに分けたもの (1 ノード = 1 台帳要素)
-  TRANSFER-01a: @../examples/component-list.DAO-006
-  TRANSFER-01a.top: 420
-  TRANSFER-01a.left: 850
+  TRANSFER-01a: {
+    ...@../examples/component-list.DAO-006
+    top: 420
+    left: 850
+  }
 
   ACT-003.TSK-003004 -> TRANSFER-01a: {
     class: data-association
@@ -95,9 +107,11 @@ POL-001: {
     class: data-association
   }
 
-  TRANSFER-01b: @../examples/component-list.DAO-002
-  TRANSFER-01b.top: 420
-  TRANSFER-01b.left: 1010
+  TRANSFER-01b: {
+    ...@../examples/component-list.DAO-002
+    top: 420
+    left: 1010
+  }
 
   ACT-003.TSK-003004 -> TRANSFER-01b: {
     class: data-association

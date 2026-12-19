@@ -127,12 +127,22 @@ out/                         ビルド成果物の出力先 (管理対象外)
 
 2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/component-list.code-snippets`
    (VS Code の補完候補) を生成する (build 時には自動生成しない。生成物はコミットする)
-3. 図では ID で import する。ラベル・説明文は書かず、title も台帳から取る
+3. 図では ID で import する。ラベル・説明文は書かず、title も台帳から取る。
+   座標などとまとめて書く要素はブロック形式にする (spread `...@` はブロックの先頭、`top` / `left` はその後ろ)。
+   座標を指定しない要素と title は 1 行の import のまま
 
    ```d2
-   ACT-001: @../examples/component-list.ACT-001
    ACT-001: {
-     TSK-001017: @../examples/component-list.TSK-001017
+     ...@../examples/component-list.ACT-001
+     top: 0
+     left: 0
+     direction: right
+
+     TSK-001017: {
+       ...@../examples/component-list.TSK-001017
+       top: 0
+       left: 300
+     }
    }
    TRANSFER-00: @../examples/component-list.DAO-001
    title: @../examples/component-list.titles.UC-01003

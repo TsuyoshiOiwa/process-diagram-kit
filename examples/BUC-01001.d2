@@ -25,15 +25,15 @@ title.near: top-center
 # ------------------------------------------------------------
 # POL-001
 # ------------------------------------------------------------
-POL-001: @../examples/component-list.POL-001
 POL-001: {
+  ...@../examples/component-list.POL-001
   top: 0
   left: 0
   direction: down
 
   # ---- ACT-001 ----
-  ACT-001: @../examples/component-list.ACT-001
   ACT-001: {
+    ...@../examples/component-list.ACT-001
     top: 0
     left: 0
     direction: right
@@ -45,13 +45,17 @@ POL-001: {
     開始.left: 0
 
     # ---- UC (サブプロセス) ----
-    UC-01004: @../examples/component-list.UC-01004
-    UC-01004.top: 0
-    UC-01004.left: 200
+    UC-01004: {
+      ...@../examples/component-list.UC-01004
+      top: 0
+      left: 200
+    }
 
-    UC-01008: @../examples/component-list.UC-01008
-    UC-01008.top: 300
-    UC-01008.left: 200
+    UC-01008: {
+      ...@../examples/component-list.UC-01008
+      top: 300
+      left: 200
+    }
 
     # ---- 通知イベント (入口: UC-01004 より, 日をまたぐ待ち) ----
     知識構築完了.class: intermediate-notification-catch-event
@@ -59,17 +63,23 @@ POL-001: {
     知識構築完了.top: 0
     知識構築完了.left: 600
 
-    UC-01005: @../examples/component-list.UC-01005
-    UC-01005.top: 0
-    UC-01005.left: 900
+    UC-01005: {
+      ...@../examples/component-list.UC-01005
+      top: 0
+      left: 900
+    }
 
-    UC-01006: @../examples/component-list.UC-01006
-    UC-01006.top: 0
-    UC-01006.left: 1400
+    UC-01006: {
+      ...@../examples/component-list.UC-01006
+      top: 0
+      left: 1400
+    }
 
-    UC-01007: @../examples/component-list.UC-01007
-    UC-01007.top: 300
-    UC-01007.left: 1400
+    UC-01007: {
+      ...@../examples/component-list.UC-01007
+      top: 300
+      left: 1400
+    }
 
     # ---- ゲートウェイ ----
     GTW-001001.class: exclusive-gateway
@@ -104,15 +114,17 @@ POL-001: {
     終了中止.left: 1600
   }
 
-  ACT-003: @../examples/component-list.ACT-003
   ACT-003: {
+    ...@../examples/component-list.ACT-003
     top: 600
     left: 0
     direction: right
 
-    UC-03001: @../examples/component-list.UC-03001
-    UC-03001.top: 0
-    UC-03001.left: 600
+    UC-03001: {
+      ...@../examples/component-list.UC-03001
+      top: 0
+      left: 600
+    }
 
     処理終了.class: end-none-event
   }

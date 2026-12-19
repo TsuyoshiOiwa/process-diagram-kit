@@ -7,7 +7,10 @@ usage:
 
 - 既存の '<node>.top: N' (またはブロック内の 'top: N') 行は値だけ置換しインデントを維持する
 - 該当行が無い場合は宣言行と同じ深さのノード定義行・プロパティ行 (エッジ行を除く) の末尾直後に挿入する
-  - 末尾がブロック開始 ('X: {') なら閉じ '}' の直後に宣言行のインデントで挿入する
+  - 末尾がブロック開始 ('X: {') で、ブロックの先頭に spread ('...@import') があれば、
+    spread とその直後に続くプロパティ行の後ろに、spread 行と同じインデントでブロック内に挿入する
+    (spread より前に書いたプロパティは spread で上書きされるため、必ず後ろに置く)
+  - 末尾がブロック開始 ('X: {') で spread が無ければ、閉じ '}' の直後に宣言行のインデントで挿入する
   - 末尾が複数行文字列ブロック開始 ('X: |md' 等) なら閉じ '|' の直後に宣言行のインデントで挿入する
 - top / left はペア必須 (片方のみ指定し他方がファイル上にも無い場合は書き込まず exit 1)
 - --unset で片方だけ残りもう片方が消えた場合は標準エラーに警告を出す
@@ -19,6 +22,9 @@ import sys
 
 EDGE_RE = re.compile(r'^[^:#]*(?:<->|->|<-|--)')
 ML_START_RE = re.compile(r':\s*(\|+)[A-Za-z0-9_-]*\s*$')
+SPREAD_RE = re.compile(r'^\s*\.\.\.@\S+')                    # ブロック内の spread import (...@path)
+PROP_LINE_RE = re.compile(r'^(\s*)([\w.\-]+):\s*[^{}\[\]#]*$')  # ブロックを開かない 1 行のプロパティ
+NODE_PROPS = ('top', 'left', 'direction', 'width', 'height')  # spread の直後に並べるノード自身のプロパティ
 
 
 def parse_assign(arg, unset):
@@ -166,8 +172,34 @@ def find_prop_line(lines, depth_before, depth_after, in_ml, node, prop, scope_de
     return None
 
 
+def find_spread_end(lines, depth_before, in_ml, start_idx):
+    """ブロック開始行 start_idx の直下にある spread を探し、挿入の基準にする行番号を返す. 無ければ None.
+
+    基準は spread 行、または spread に続くノード自身のプロパティ行 (top / left / direction 等) の末尾にする
+    (挿入を繰り返すと top / left が並ぶ)。子要素の定義はプロパティと形が同じため、基準には含めない。
+    """
+    inner_depth = depth_before[start_idx] + 1
+    last = None
+    for j in range(start_idx + 1, len(lines)):
+        if lines[j] is None or in_ml[j]:
+            continue
+        if depth_before[j] < inner_depth:
+            break  # ブロックが閉じた
+        if depth_before[j] > inner_depth or is_edge(lines[j]):
+            continue  # 入れ子のブロックの中
+        if last is None:
+            if SPREAD_RE.match(lines[j]):
+                last = j
+            continue
+        m = PROP_LINE_RE.match(lines[j])
+        if not m or m.group(2) not in NODE_PROPS:
+            break
+        last = j
+    return last
+
+
 def find_insert_pos(lines, depth_before, depth_after, in_ml, ml_close, node, scope_depth, decl_indent):
-    """挿入位置 (insert_idx, indent) を返す."""
+    """挿入位置 (insert_idx, indent, is_inner) を返す. is_inner はブロック内のプロパティ ('top: N') として挿入するか."""
     esc = re.escape(node)
     cand_pat = re.compile(rf'^(\s*){esc}(:|\.)')
     anchor = None
@@ -182,17 +214,23 @@ def find_insert_pos(lines, depth_before, depth_after, in_ml, ml_close, node, sco
 
     # 候補末尾がブロック開始 ('X: {') なら閉じ '}' の直後に宣言行と同じインデントで挿入
     if depth_after[anchor] > depth_before[anchor]:
+        # ブロックの先頭に spread (...@import) があれば、その後ろ (に続くプロパティ行の末尾) に
+        # ブロック内のプロパティとして挿入する。spread より前に書いたプロパティは上書きされるため
+        spread_end = find_spread_end(lines, depth_before, in_ml, anchor)
+        if spread_end is not None:
+            indent = re.match(r'^(\s*)', lines[spread_end]).group(1)
+            return spread_end + 1, indent, True
         close_idx = find_block_close(lines, depth_before, depth_after, in_ml, anchor)
         if close_idx is not None:
-            return close_idx + 1, decl_indent
-        return len(lines), decl_indent
+            return close_idx + 1, decl_indent, False
+        return len(lines), decl_indent, False
 
     # 候補末尾が複数行文字列ブロック開始 ('X: |md' 等) なら閉じ '|' の直後に宣言行と同じインデントで挿入
     if ml_close[anchor] is not None:
-        return ml_close[anchor] + 1, decl_indent
+        return ml_close[anchor] + 1, decl_indent, False
 
     indent = re.match(r'^(\s*)', lines[anchor]).group(1)
-    return anchor + 1, indent
+    return anchor + 1, indent, False
 
 
 def main(argv):
@@ -273,8 +311,11 @@ def main(argv):
         if pos is None:
             print(f'node not found: {node}', file=sys.stderr)
             return 1
-        insert_idx, indent = pos
-        lines.insert(insert_idx, f'{indent}{node}.{prop}: {val}')
+        insert_idx, indent, is_inner = pos
+        if is_inner:
+            lines.insert(insert_idx, f'{indent}{prop}: {val}')
+        else:
+            lines.insert(insert_idx, f'{indent}{node}.{prop}: {val}')
         print(f'insert {node}.{prop}: {val}')
 
     lines = [l for l in lines if l is not None]
