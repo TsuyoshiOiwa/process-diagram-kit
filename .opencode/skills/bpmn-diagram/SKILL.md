@@ -12,11 +12,17 @@ description: D2 による BPMN 業務プロセス図 (.d2) の作成・編集に
 ## 作成ワークフロー
 
 1. `templates/process.d2` を `works/` にコピーして編集する (作成する図は `works/` に置く)
-2. 編集したら `make fmt` で整形する
-3. `make check` で構文検証する。SVG 出力は `make build` (templates / examples / works を対象に `out/` へ出力) か、
+2. 編集したら `make fmt` で整形する (既定の対象は `works/` のみ。1 ファイルだけなら `d2 fmt works/xxx.d2`。
+   kit 開発で全体を整形するときは `make fmt DIRS=all`)
+3. `make check` で構文検証する (既定の対象は `works/` のみ。kit 開発は `make check DIRS=all`)。
+   SVG 出力は `make build` (works/ を `out/works/` へ出力) か、
    単一ファイルは `./scripts/render.sh works/xxx.d2 svg` で確認する。
    描画結果の重なり・交差は `python3 scripts/svgcheck.py out/works/xxx.svg` で検査できる
    (見つかった場合の調整は `bpmn-layout` スキル)
+
+編集範囲: 作図エージェント (`diagram`) で編集できるのは `works/` のみ。`examples/`・`templates/` は実例・
+テンプレートとして参照するだけである。クラス・色・アイコンの追加など kit 側 (`lib/` 等) の変更が必要な場合は
+編集せず、変更内容をユーザーに報告して kit 開発者に依頼する (AGENTS.md「エージェントと編集範囲」参照)。
 
 キーが要素 ID の図 (台帳で要素 ID を管理している図) では、要素を台帳から import する。
 書き方は下記「要素 ID 管理の図 (台帳)」を参照すること (ラベルを直書きしない)。
@@ -114,8 +120,10 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 
 1. 台帳 (フラットな 1 表。列は 種別 / ID / 名前 / 親) に要素を登録する。名前は手で折り返さない
    (生成時に折り返される)。種別ごとの生成内容は `scripts/ledgergen.py` の説明を参照
-2. `make ledger` を実行し、`component-list.d2` (要素定義) と `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
+2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
    (補完候補。台帳ごとに 1 ファイル。`examples/` なら `examples.component-list.code-snippets`) を再生成する。
+   既定の対象は `works/` の台帳のみ (kit 開発で `examples/` などを含めるときは `make ledger DIRS=all`)。
+   スニペットは VS Code の仕様上 `.vscode/` 直下に出る
    生成物は手で編集せず、コミットする (build 時には自動生成しない)
 3. 図を下記の書き方で編集する。VS Code では ID を入力すると補完候補に名前が表示され、
    確定で import が挿入される (Task / Usecase は `top` / `left` 付きのブロック、それ以外は 1 行)
@@ -166,7 +174,8 @@ POL-001: {                                          # プール・レーン (ラ
 - import は `@../<台帳のディレクトリ>/component-list.ID` と書く。図をその場でコンパイルするときも、
   make 等で `tmp/` にコピーしてコンパイルするときも同じように解決される (`@../lib` と同じ規則)。
   台帳と図は同じディレクトリに置く (台帳が `examples/` なら図も `examples/`、`works/` なら `works/`)。
-  台帳はディレクトリごとに置ける (`examples/` と `works/` の両方に置いてよい。`make ledger` はすべてを生成する)
+  台帳はディレクトリごとに置ける (`examples/` と `works/` の両方に置いてよい。`make ledger DIRS=all` ですべてを生成。
+  既定の `make ledger` は `works/` の台帳のみ)
 - 座標 (`top` / `left`) や `direction` を指定する要素はブロック形式で 1 つにまとめる (ID の書き回しが減る。
   実例: `examples/BUC-01001.d2`)。**spread は必ずブロックの先頭**: spread より前に書いた `style.*` /
   `desc.label` は spread で上書きされて消える (d2 v0.9.0 で確認)。座標などを指定しない要素と title は
@@ -181,8 +190,8 @@ POL-001: {                                          # プール・レーン (ラ
   Data-Variation はラベルに親の Data-Object を含む形で生成される
 - 台帳にない要素 (ゲートウェイ、開始・終了イベント、フローのラベル、`TRANSFER-NN` などの図ごとのキー) は
   従来どおり直書きする
-- 台帳を編集したら `make ledger` を忘れないこと。`make watch` 中は、生成物が変わっても watch は
-  自動で再描画されないので watch をやり直す
+- 台帳を編集したら `make ledger` を忘れないこと (`examples/` の台帳は `make ledger DIRS=all`)。
+  `make watch` 中は、生成物が変わっても watch は自動で再描画されないので watch をやり直す
 - 生成物 `component-list.d2` は `make build` のコンパイル対象ではない (図ではないため)
 
 ### イベント (クラス・36種 + 独自拡張 4種)

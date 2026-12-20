@@ -16,9 +16,9 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 |---|---|
 | `./scripts/render.sh <file.d2> [png\|svg]` | 単一ファイルを tala + IPA フォントで `out/` に高速ビルド (反復確認用) |
 | `python3 scripts/svgcheck.py out/xxx.svg [--boxes] [--edges] [--align A,B]` | 出力 SVG の重なり・交差を検査 (ノード同士 / フロー×ノード / フロー×ラベル / ラベル同士 / フロー同士の交差・重複)。`--boxes` で座標一覧、`--align` で縦横の整列確認 |
-| `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`top`/`left` はペア必須。台帳 import のブロックは spread の後ろに、それ以外のブロックは閉じ `}` の後ろに挿入、`--unset NODE.top` で行削除) |
-| `make fmt` / `make check` | 整形・構文検証 |
-| `make buildpng` | 全図を `out/` に PNG 出力 (最終確認) |
+| `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`top`/`left` はペア必須。台帳 import のブロックは spread の後ろに、それ以外のブロックは閉じ `}` の後ろに挿入、`--unset NODE.top` で行削除)。作図エージェント (`diagram`) では FILE は `works/` 配下のみ |
+| `make fmt` / `make check` | 整形・構文検証 (既定の対象は `works/` のみ。1 ファイルだけなら `d2 fmt works/xxx.d2`。kit 開発で全体を対象にするときは `DIRS=all` を付ける) |
+| `make buildpng` | `works/` の全図を `out/` に PNG 出力 (最終確認。kit 開発で全体は `DIRS=all`) |
 | `make watch FILE=works/xxx.d2` | ライブプレビュー (ポート 39981) |
 
 ## 調整ワークフロー (描画→確認→修正の反復)
@@ -31,7 +31,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
    (既存行はインデントを維持して値だけ置換、無ければノード定義の末尾直後に挿入。台帳 import のブロック
    (`X: {` の直後が `...@`) は spread とそのプロパティの後ろにブロック内へ、それ以外のブロックは閉じ `}` の後ろに、
    複数行文字列は閉じ `|` の後ろに挿入。`top` / `left` はペア必須)
-5. `make fmt` → 再描画 → `svgcheck.py` を再実行して確認する
+5. 整形 (`make fmt`。1 ファイルだけなら `d2 fmt works/xxx.d2`) → 再描画 → `svgcheck.py` を再実行して確認する
    (縦・横の整列は `--align A.B,C.D[:y]` で中心座標を比べる。差が 1px 以内なら OK)
 6. 収束したら `make check` と `make buildpng` で仕上げる
 

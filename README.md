@@ -37,7 +37,7 @@ cp templates/process.d2 works/my-process.d2
 
 # 2. 編集 (クラス・テンプレートの詳細は .opencode/skills/bpmn-diagram/SKILL.md)
 
-# 3. 整形 → 検証 → ビルド
+# 3. 整形 → 検証 → ビルド (いずれも既定の対象は works/ のみ)
 make fmt
 make check
 make build
@@ -89,28 +89,34 @@ lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
 examples/component-list.md   要素 ID 台帳 (正本。フラットな 1 表)
-examples/component-list.d2   台帳から生成した要素定義 (図はこれを import する。make ledger)
+examples/component-list.d2   台帳から生成した要素定義 (図はこれを import する。make ledger DIRS=all)
 works/                       作業者が作成する図の作業フォルダ
 .vscode/                     台帳から生成した VS Code 用スニペット <dir>.component-list.code-snippets (補完候補に名前を表示)
 scripts/                     補助スクリプト (座標一括設定・単一ファイルレンダリング・重なり/交差の検査・台帳からの生成と整合チェック)
 fonts/                       IPA フォント (レンダリングに使用)
 .opencode/skills/            opencode 用スキル (bpmn-diagram / bpmn-layout)
+.opencode/agents/diagram.md  作図用エージェント diagram (works/ のみ編集可。kit 側は読み取り専用)
+.opencode/opencode.jsonc     プロジェクト設定 (既定エージェントを diagram にする)
 CHANGELOG.md                 変更履歴
 out/                         ビルド成果物の出力先 (管理対象外)
 ```
 
 ## コマンド
 
+各ターゲットの対象ディレクトリは `DIRS=` で指定します。**既定は `works/` のみ** (作業者向け) です。
+kit の開発・CI は `DIRS=all` (lib templates examples works) を付けてください。`DIRS="examples works"` のように
+個別指定もできます。
+
 | コマンド | 内容 |
 |---|---|
-| `make fmt` | 全 `.d2` を整形 |
-| `make check` | 全 `.d2` の検証 (構文検証 + コンパイル) |
-| `make build` | templates / examples / works を `out/` に SVG 出力 |
+| `make fmt` | 対象ディレクトリの `.d2` を整形 |
+| `make check` | 対象ディレクトリの `.d2` の検証 (構文検証 + コンパイル) |
+| `make build` | 対象ディレクトリの図を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
-| `make ledger` | 台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない)。台帳はディレクトリごとに複数置ける (`examples/` と `works/` など) |
+| `make ledger` | 対象ディレクトリの台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない)。台帳はディレクトリごとに複数置ける (`examples/` と `works/` など) |
 | `python3 scripts/ledgercheck.py examples/component-list.md` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
-| `make watch FILE=works/foo.d2` | ライブプレビュー (ポート 39981 固定) |
-| `make clean` | `out/` と `tmp/` の作業ファイルを削除 |
+| `make watch FILE=works/foo.d2` | ライブプレビュー (`FILE=` 必須、ポート 39981 固定) |
+| `make clean` | `out/` の対象ディレクトリ配下と `tmp/` の作業ファイルを削除 |
 
 ## 運用フロー (要素 ID 管理)
 
@@ -125,9 +131,10 @@ out/                         ビルド成果物の出力先 (管理対象外)
    | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
    ```
 
-2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/examples.component-list.code-snippets`
+2. `make ledger DIRS=all` で `component-list.d2` (要素定義) と `.vscode/examples.component-list.code-snippets`
    (VS Code の補完候補。台帳のディレクトリごとに `.vscode/<dir>.component-list.code-snippets` になる) を生成する
-   (build 時には自動生成しない。生成物はコミットする)
+   (build 時には自動生成しない。生成物はコミットする。`examples/` の台帳は既定の対象 `works/` に含まれないため
+   `DIRS=all` が必要)
 3. 図では ID で import する。ラベル・説明文は書かず、title も台帳から取る。
    座標などとまとめて書く要素はブロック形式にする (spread `...@` はブロックの先頭、`top` / `left` はその後ろ)。
    座標を指定しない要素と title は 1 行の import のまま
@@ -163,6 +170,18 @@ out/                         ビルド成果物の出力先 (管理対象外)
 |---|---|
 | `bpmn-diagram` | 要素カタログ、作図ワークフロー、接続・記述規約 |
 | `bpmn-layout` | レイアウト調整手順、tala の経路挙動の知見、座標編集スクリプト |
+
+エージェントは 2 つで、編集できる範囲が異なります (`Tab` で切り替え)。
+
+| エージェント | 用途 | 編集範囲 |
+|---|---|---|
+| `diagram` (既定) | 図の作成・修正 | `works/` のみ |
+| `build` | kit の開発 | 全ファイル |
+
+`diagram` では kit 側 (`lib/` `examples/` `templates/` `scripts/` スキル・ドキュメント類) の編集と、`works/` の外に
+書き込むコマンド (`DIRS=` 付きの `make` など) が権限で拒否されます。`make` の既定の対象が `works/` のみなので、
+作図者は `make fmt` / `make check` / `make build` / `make ledger` をそのまま使えます。図を作るうえで kit 側の
+変更が必要になった場合は、AI は編集せずに変更内容を報告しますので、kit 開発者に依頼してください。
 
 ## ライセンス
 

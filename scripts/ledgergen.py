@@ -5,7 +5,8 @@ usage:
   python3 scripts/ledgergen.py examples/component-list.md            # 生成して書き込む
   python3 scripts/ledgergen.py examples/component-list.md --check    # 生成物が最新か (差分があれば exit 1)
   python3 scripts/ledgergen.py examples/component-list.md works/component-list.md   # 複数の台帳をまとめて生成
-  make ledger                                                         # 台帳すべてを生成 (examples/ と works/ など複数可)
+  make ledger                                                         # DIRS 配下の台帳を生成 (既定 DIRS=works は works/ のみ)
+  make ledger DIRS=all                                                # 台帳すべてを生成 (examples/ と works/ など複数可)
 
 台帳 (md) の書式 (フラットな 1 表。列は 種別 / ID / 名前 / 親):
   | 種別 | ID | 名前 | 親 |
@@ -176,7 +177,7 @@ def render_d2(rows, lib_rel):
     tpl = f'{lib_rel}/components'
     out = [
         '# ============================================================',
-        f'# 要素 ID 台帳 ({STEM}.md) から生成された d2 (手で編集しないこと。make ledger で再生成)',
+        f'# 要素 ID 台帳 ({STEM}.md) から生成された d2 (手で編集しないこと。make ledger DIRS=all で再生成)',
         '#',
         '# 図からは部分 import で要素を参照する (例: 台帳が examples/ にある場合):',
         '#   TSK-001017: @../examples/component-list.TSK-001017   (座標などを指定しないときは 1 行で書く)',

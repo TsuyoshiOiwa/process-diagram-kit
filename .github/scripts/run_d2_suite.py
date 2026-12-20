@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""単一の d2 バージョン環境で make check / make build / make buildpng と
+"""単一の d2 バージョン環境で make check / make build / make buildpng (DIRS=all) と
 scripts/svgcheck.py を実行し、結果を構造化 JSON と Artifact 用ディレクトリへ保存する。
+
+make の既定の対象は works/ のみのため、kit 全体 (lib / templates / examples / works) を検証するには
+DIRS=all を付ける (DIRS 未対応の旧バージョンの Makefile では単に無視されて全体が対象になる)。
 
 コンパイル失敗や svgcheck の異常があっても途中で停止せず全ファイルを完走させ、
 総合判定は compare_d2_results.py 側で一元的に行う。
@@ -97,7 +100,7 @@ def run_cmd(
 
 
 def find_diagrams(repo_dir: Path) -> list[str]:
-    """Makefile の DIAGS と同じルールで対象 .d2 ファイルを列挙する。"""
+    """Makefile の DIAGS (DIRS=all 指定時) と同じルールで対象 .d2 ファイルを列挙する。"""
     files: list[str] = []
     for root_name in ("templates", "examples", "works"):
         root = repo_dir / root_name
@@ -279,21 +282,21 @@ def main() -> int:
     diagrams = find_diagrams(repo_dir)
     print(f"[run_d2_suite] d2={args.d2_version} (detected: {detected_d2_version_str}), diagrams={len(diagrams)}")
 
-    # 事前クリーン
-    run_cmd(["make", "clean"], cwd=repo_dir, env=env, timeout=60)
+    # 事前クリーン (make の既定の対象は works/ のみのため、kit 全体を対象にする DIRS=all を付ける)
+    run_cmd(["make", "clean", "DIRS=all"], cwd=repo_dir, env=env, timeout=60)
 
     # 1. make check
-    print("[run_d2_suite] running: make check")
-    check_res = run_cmd(["make", "check"], cwd=repo_dir, env=env, timeout=600)
+    print("[run_d2_suite] running: make check DIRS=all")
+    check_res = run_cmd(["make", "check", "DIRS=all"], cwd=repo_dir, env=env, timeout=600)
     check_ng_map = extract_make_check_failures(check_res["stdout"], check_res["stderr"])
 
     # 2. make build (SVG)
-    print("[run_d2_suite] running: make build")
-    build_svg_res = run_cmd(["make", "build"], cwd=repo_dir, env=env, timeout=600)
+    print("[run_d2_suite] running: make build DIRS=all")
+    build_svg_res = run_cmd(["make", "build", "DIRS=all"], cwd=repo_dir, env=env, timeout=600)
 
     # 3. make buildpng (PNG)
-    print("[run_d2_suite] running: make buildpng")
-    build_png_res = run_cmd(["make", "buildpng"], cwd=repo_dir, env=env, timeout=600)
+    print("[run_d2_suite] running: make buildpng DIRS=all")
+    build_png_res = run_cmd(["make", "buildpng", "DIRS=all"], cwd=repo_dir, env=env, timeout=600)
 
     # 4. ファイル別結果収集 & 失敗ファイル個別エラー採取 & svgcheck 実行
     svgcheck_script = repo_dir / "scripts" / "svgcheck.py"

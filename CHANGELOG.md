@@ -18,9 +18,27 @@
   - `README.md` の運用フロー (要素 ID 管理) と `bpmn-diagram` スキル (台帳から import する図の書き方) を更新
 - `d2-compat-check.yml` の手動実行 (`workflow_dispatch`) に入力項目 `kit_commit` を追加
   - 任意のコミットハッシュ (短縮・フル)・ブランチ・タグを指定して検証可能 (空欄時は実行ブランチの最新 HEAD を対象)
+- 作図用エージェント `diagram` を追加し、既定エージェントに設定 (`.opencode/agents/diagram.md`、`.opencode/opencode.jsonc`)
+  - `diagram` は `works/` 配下のみ編集可。kit 側 (`lib/` `examples/` `templates/` `scripts/` スキル・ドキュメント類) の編集と
+    サブエージェントの起動を権限で拒否する
+  - シェルは許可リスト方式。`make` は引数なしのみ許可し (既定の対象は `works/` のみ)、`DIRS=` で対象を `works/` の外に
+    広げる指定や、`works/` の外に書き込むコマンド (`d2setpos.py` の `works/` 外への適用など) は拒否する
+  - kit の開発は `build` エージェント (全ファイル編集可) で行う。`build` の説明を「kit 開発用」に変更
+  - README・AGENTS.md にエージェントと編集範囲を記載
 
 ### 変更
 
+- `make` の各ターゲット (fmt / check / build / buildpng / ledger / clean) の既定の対象を `works/` のみに変更
+  - 対象ディレクトリを `DIRS=` で指定できるようにした。`DIRS=all` で旧既定と同じ lib templates examples works、
+    `DIRS="examples works"` のように個別指定も可。`lib` は fmt / check (validate) のみ対象 (build / ledger / clean の対象外)
+  - kit の開発・CI は `DIRS=all` を付ける。`.github/scripts/run_d2_suite.py` の make clean / check / build / buildpng に
+    `DIRS=all` を追加 (DIRS 未対応の旧バージョンの Makefile では無視されて従来どおり全体を検証)
+  - `make watch` は `FILE=` が必須になり、既定値 (`examples/pizza-delivery.d2`) を廃止。`FILE=` なしではメッセージを出して終了
+  - 対象ディレクトリに `.d2` がないときは `fmt` / `build` は「対象なし」を出力、`check` は `OK (0 files)` に対象ディレクトリを
+    併記、`ledger` はエラーメッセージに対象ディレクトリを併記。`DIRS` が空のときはエラー
+  - 台帳まわりの説明で、`examples/` の台帳の再生成は `make ledger DIRS=all` と明記
+    (`examples/component-list.md`、`scripts/ledgergen.py` の usage と生成物のヘッダー、`scripts/ledgercheck.py` の指摘文)。
+    ヘッダー変更に伴い生成物 `examples/component-list.d2` を再生成
 - 台帳から import する要素をブロック形式 (`ID: {` + `...@../<dir>/component-list.ID` + `top` / `left`) で書くように変更
   - import 行・`ID.top`・`ID.left` と ID を 3 回書いていたものを 1 つのブロックにまとめる。`examples/` の UC / BUC 図 9 本を移行
     (描画は移行前と一致。title と座標を指定しない要素は 1 行の import のまま)

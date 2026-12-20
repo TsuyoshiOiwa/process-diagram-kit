@@ -4,7 +4,7 @@
 usage:
   python3 scripts/ledgercheck.py examples/component-list.md
   python3 scripts/ledgercheck.py works/component-list.md   (台帳ごとに実行する)
-  make ledger のあとに実行する (図を編集したあと、コミット前に確認する)
+  make ledger DIRS=all のあとに実行する (図を編集したあと、コミット前に確認する)
 
 対象:
   - 生成物: 台帳から生成した component-list.d2 と .vscode/<台帳のディレクトリ>.component-list.code-snippets
@@ -13,7 +13,7 @@ usage:
             (台帳を使わない図は対象外。台帳と同じ ID を別の意味で使っている図も対象外になる)
 
 検査項目:
-  鮮度      生成物が台帳から再生成した内容と一致していること (一致しなければ make ledger を実行)
+  鮮度      生成物が台帳から再生成した内容と一致していること (一致しなければ make ledger DIRS=all を実行)
   直書き    台帳由来の文面が図に直書きされていないこと
             - 台帳の ID をキーにしたラベル (ID: ラベル / ID.desc.label: ...)
             - 台帳の ID のブロック内に書いたラベル (ID: { label: ... } / desc.label: ...)
@@ -229,7 +229,7 @@ def main(argv):
             with open(path, encoding='utf-8') as f:
                 cur = f.read()
         if cur != content:
-            issues.append(('鮮度', 0, f'{os.path.relpath(path)} が台帳と一致しません (make ledger で再生成すること)'))
+            issues.append(('鮮度', 0, f'{os.path.relpath(path)} が台帳と一致しません (make ledger DIRS=all で再生成すること)'))
 
     n_scope = 0
     for name in diagrams:

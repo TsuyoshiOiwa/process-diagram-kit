@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // 既定は作図用エージェント (works/ のみ編集可)。kit を開発するときは Tab で build に切り替える
+  "default_agent": "diagram",
+  "agents": {
+    // 権限は既定のまま (全ファイル編集可)。説明だけ kit 開発向けに変える
+    "build": {
+      "description": "kit 開発用: 全ファイル編集可 (lib / examples / templates / scripts / スキル / ドキュメント)",
+    },
+  },
+}
