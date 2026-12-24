@@ -14,7 +14,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 
 | コマンド | 用途 |
 |---|---|
-| `./scripts/render.sh <file.d2> [png\|svg]` | 単一ファイルを tala + IPA フォントで `out/` に高速ビルド (反復確認用) |
+| `./scripts/render.sh <file.d2>` | 単一ファイルを tala + IPA フォントで `out/` に高速ビルド (反復確認用) |
 | `python3 scripts/svgcheck.py out/xxx.svg [--boxes] [--edges] [--align A,B]` | 出力 SVG の重なり・交差を検査 (ノード同士 / フロー×ノード / フロー×ラベル / ラベル同士 / フロー同士の交差・重複)。`--boxes` で座標一覧、`--align` で縦横の整列確認 |
 | `python3 scripts/d2setpos.py FILE NODE.top=N NODE.left=M ...` | ノード座標の一括設定 (`top`/`left` はペア必須。ブロック形式は閉じ `}` の後ろに挿入、`--unset NODE.top` で行削除) |
 | `make fmt` / `make check` | 整形・構文検証 |
@@ -23,7 +23,7 @@ description: D2 による BPMN 業務プロセス図 (.d2) のレイアウト調
 
 ## 調整ワークフロー (描画→確認→修正の反復)
 
-1. 現状を描画する: `./scripts/render.sh works/xxx.d2` (PNG) と `./scripts/render.sh works/xxx.d2 svg`
+1. 現状を描画する: `./scripts/render.sh works/xxx.d2` (SVG と PNG の両方を出力)
 2. `python3 scripts/svgcheck.py out/works/xxx.svg` で重なり・交差を洗い出し、PNG を Read して該当箇所を目視する
    (座標は `--boxes`、フローの ID は `--edges` で確認。文字幅は概算のため、フロー×ラベル・ラベル同士は目視で確定させる)
 3. 問題 (交差・大回り・未整列・余白過多) を 1 箇所ずつ特定する
