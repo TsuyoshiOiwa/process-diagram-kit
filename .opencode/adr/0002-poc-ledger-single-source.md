@@ -2,7 +2,8 @@
 
 - **ステータス**: Proposed (PoC 実施済み。採用判定は作図者による使用感の確認待ち)
 - **決定日**: 2026-12-14 (PoC 実施日)
-- **対象**: `examples/component-list.md`、`examples/component-list.d2`、`.vscode/<dir>.component-list.code-snippets`、
+- **改訂**: 2026-12-26 台帳を md の表から JSON (`component-list.json`) に変更 (選択肢 E、D1、D2、4.1 を更新)
+- **対象**: `examples/component-list.json`、`examples/component-list.d2`、`.vscode/<dir>.component-list.code-snippets`、
   `scripts/ledgergen.py`、`scripts/ledgercheck.py`、`Makefile`、`examples/UC-*.d2`、`examples/BUC-*.d2`
 - **企画書**: `.opencode/plans/0001-ledger-single-source-poc.md` (背景・効果・リスクの詳細はこちら)
 
@@ -21,30 +22,41 @@
 | 案 | 概要 | 評価 |
 |---|---|---|
 | A. 整合チェックのみ | 台帳と図を照合してズレを検出する | 手間そのものは減らない。評価用・安全網として一部採用 |
-| **B. 台帳 d2 の生成と import** | **md から d2 を生成し、図は ID で import する** | **採用 (PoC)。転記と改名追随の作業をなくす唯一の案** |
+| **B. 台帳 d2 の生成と import** | **台帳から d2 を生成し、図は ID で import する** | **採用 (PoC)。転記と改名追随の作業をなくす唯一の案** |
 | C. スケルトン生成 / D. AI 手順の組込み | 図の雛形や手順を道具・スキルで支援する | 作成時のみ有効。見送り |
-| E. 台帳レイアウト変更 | ネストリストを表形式にする | 採用。解析が単純になり列の追加にも強い |
+| E. 台帳レイアウト変更 | ネストリストを JSON 形式にする (PoC 中は一旦フラットな 1 表にした) | 採用。解析を `json` モジュールに任せられ、項目の追加にも強い |
 | F. 利用状況レポート / G-2. VS Code 拡張 | 使用図の一覧 / ホバー・ジャンプ | 別ブランチで試験予定 (未実施) |
 | G-1. 生成スニペット | 台帳から VS Code 用スニペットを生成する | 採用。生成スクリプトだけで完結する |
 | 正本を d2 にする / build 時の自動生成 | d2 を手で書く / `make build` 内で生成する | 不採用 (台帳を読み書く人が d2 を書く人とは限らない / CI 改修を伴う) |
 
 ## 3. 主要な設計判断と根拠 (Decisions & Rationale)
 
-### D1. 正本は md のまま、生成物を Git にコミットし、build 時には自動生成しない
+### D1. 正本は台帳ファイル (JSON)、生成物を Git にコミットし、build 時には自動生成しない
 
-- 台帳は人の読み書きしやすい md を正本とし、`make ledger` (別コマンド) で
+- 台帳 (`component-list.json`) を正本とし、`make ledger` (別コマンド) で
   `component-list.d2` と `.vscode/<台帳のディレクトリ>.component-list.code-snippets` を生成する。
 - 生成物をコミットするのは、VS Code 拡張のプレビューが生成を実行しないため (生成物が常に存在する必要がある)。
 - build 時の自動生成は CI 改修を伴うため PoC では行わない。生成を忘れた場合は
   `scripts/ledgercheck.py` の鮮度検証 (再生成して差分比較) で検出する。
 
-### D2. 台帳はフラットな 1 表 (種別 / ID / 名前 / 親)
+### D2. 台帳は JSON (フラットな配列。キーは kind / id / name / parent)
 
-- ヘッダーが `| 種別 | ID | 名前 | 親 |` の表だけを台帳として読む。それ以外の表や文章は無視する。
-- 列は必要最小限にして開始する (台帳レイアウトが kit の仕様になるため、後からの変更コストを抑える)。
+- `{"components": [ ... ]}` に要素を並べる (1 要素 1 行)。`kind` と `id` は必須。`name` と `parent` は省略可
+  (空欄と同じ)。親のない要素は `parent` を書かない。
+- キーは必要最小限にして開始する (台帳の書式が kit の仕様になるため、後からの変更コストを抑える)。
 - 種別は `Domain` / `Business-Usecase` / `Usecase` / `Pool` / `Lane` / `Data-Object` / `Data-Variation` /
-  `Data-Store` / `Task` / `Event`。未知の種別、ID の重複、存在しない親はエラーにする。
+  `Data-Store` / `Task` / `Event`。未知の種別、ID の書式の不一致、ID の重複、存在しない親、未定義のキーは
+  エラーにする。
 - `Domain` と `Event` は図に対応する要素が決まっていないため生成しない (未決事項)。
+- JSON にした理由: PoC 当初の md の表は、ヘッダー判定・表の状態追跡・列数チェックを手書きの parser で
+  読んでいた。JSON にして読み込みを `json` モジュールに任せることで `scripts/ledgergen.py` が単純になり、
+  他ツールやエージェントも台帳を直接読める。検証規則 (種別・ID・親) は変更していない。
+- トレードオフ: JSON にはコメントを書けないため、書式の説明は `scripts/ledgergen.py` の docstring と README に
+  置く (台帳ファイルの冒頭に書いていた説明は廃止)。末尾のカンマは不可 (構文エラーとして行番号を示す)。
+  エディタの整形 (Format Document) に掛けると 1 要素が複数行に展開されるため掛けない。
+- 採用しなかった並び方: 種別ごとのグループ分け (種別を 1 回だけ書けるが、種別の追加でトップレベルのキーが
+  増える)、入れ子構造 (親の意味が種別ごとに違い、Task→Lane、Usecase→Usecase、Data-Variation→Data-Object の
+  関係を 1 本の木にできない)。JSON Schema ファイルは作らない (検証は `scripts/ledgergen.py` の 1 か所に置く)。
 
 ### D3. 図は `@../<台帳のディレクトリ>/component-list.ID` で部分 import する
 
@@ -114,7 +126,7 @@
 
 ### D10. 台帳はディレクトリごとに複数置け、生成物は台帳ごとに分ける
 
-- `make ledger` は `examples/` と `works/` など、台帳 (`component-list.md`) をすべて生成する。
+- `make ledger` は `examples/` と `works/` など、台帳 (`component-list.json`) をすべて生成する。
   要素定義は台帳と同じディレクトリの `component-list.d2` に出るため重複しないが、プロジェクト用スニペットは
   `.vscode/` 直下に置く必要があるため、台帳ごとに `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
   に出力する (`examples.component-list.code-snippets`、`works.component-list.code-snippets`)。
@@ -129,7 +141,7 @@
 ### 4.1 ファイル構成
 
 ```text
-examples/component-list.md                  台帳 (正本。フラットな 1 表)
+examples/component-list.json                 台帳 (正本。JSON。1 要素 1 行)
 examples/component-list.d2                  生成物: 図が import する要素定義 (216 行)
 .vscode/<dir>.component-list.code-snippets  生成物: VS Code 用スニペット (台帳ごと。examples/ は 64 項目)
 scripts/ledgergen.py                        台帳の解析と生成 (--check で鮮度確認)
@@ -165,7 +177,7 @@ Makefile                                    ledger ターゲット / 生成物�
 
 | 条件 | 結果 |
 |---|---|
-| 台帳の改名後に変わるファイルが台帳 (md) と生成物のみ | 達成。タスク (5 本で使用)・レーン (9 本)・UC (3 本) を改名したところ、変更ファイルは `component-list.md`、`component-list.d2`、`.vscode/examples.component-list.code-snippets` の 3 つのみ (図ファイルの変更なし) |
+| 台帳の改名後に変わるファイルが台帳 (JSON) と生成物のみ | 達成。タスク (5 本で使用)・レーン (9 本)・UC (3 本) を改名したところ、変更ファイルは `component-list.json`、`component-list.d2`、`.vscode/examples.component-list.code-snippets` の 3 つのみ (図ファイルの変更なし) |
 | 出力 SVG に新しい名前が反映される | 達成。TSK-003004 → 5 本、ACT-001 → 9 本、UC-01005 → 3 本の SVG に新名前を確認 |
 | 台帳由来の文面の直書きがゼロ | 達成。`ledgercheck.py` で issues 0 (警告 2 は下記 6.3 の UC-03001) |
 | `make check` が通る | 達成 (22 ファイル) |

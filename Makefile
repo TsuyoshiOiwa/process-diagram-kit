@@ -23,7 +23,7 @@ SRCS      := $(shell find $(DIRS) -name '*.d2' 2>/dev/null)
 # 図 (コンパイル対象)。台帳から生成する component-list.d2 は図ではないので除外する
 # (find はパス指定がないとカレントディレクトリ全体を探すため、対象ディレクトリが空のときは shell を実行しない)
 DIAGS     := $(if $(DIAG_DIRS),$(shell find $(DIAG_DIRS) -name '*.d2' ! -name 'component-list.d2' 2>/dev/null),)
-LEDGERS   := $(if $(DIAG_DIRS),$(shell find $(DIAG_DIRS) -name 'component-list.md' 2>/dev/null),)
+LEDGERS   := $(if $(DIAG_DIRS),$(shell find $(DIAG_DIRS) -name 'component-list.json' 2>/dev/null),)
 OUT_DIR   := out
 OUT_DIRS  := $(addprefix $(OUT_DIR)/,$(DIAG_DIRS))
 TMP_DIR   := tmp
@@ -92,12 +92,12 @@ build:
 buildpng:
 	@$(MAKE) build FMT=png
 
-## ledger:  台帳 (component-list.md) から要素定義 component-list.d2 と VS Code 用スニペット (.vscode/) を生成する
+## ledger:  台帳 (component-list.json) から要素定義 component-list.d2 と VS Code 用スニペット (.vscode/) を生成する
 ##          対象ディレクトリ (DIRS。既定: works) 配下の台帳を生成する (全体は make ledger DIRS=all)。
 ##          スニペットは台帳ごとに .vscode/<dir>.component-list.code-snippets に出力する
 ##          台帳を編集したら実行する (build 時には自動生成しない。生成物は Git にコミットする)
 ledger:
-	@[ -n "$(LEDGERS)" ] || { echo "ledger: 台帳 (component-list.md) がありません (DIRS=$(DIRS))"; exit 1; }
+	@[ -n "$(LEDGERS)" ] || { echo "ledger: 台帳 (component-list.json) がありません (DIRS=$(DIRS))"; exit 1; }
 	@python3 scripts/ledgergen.py $(LEDGERS)
 
 ## watch:   指定ファイルをライブプレビューする (FILE= 必須。例: make watch FILE=works/foo.d2。

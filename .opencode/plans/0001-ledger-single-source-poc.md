@@ -3,6 +3,7 @@
 - **ステータス**: PoC 実施済み (2026-12-14)。採用判定は作図者による使用感の確認待ち
 - **作成日**: 2026-12-14
 - **PoC の実施結果**: `.opencode/adr/0002-poc-ledger-single-source.md` (自動判定の結果と設計判断の記録)
+- **改訂**: 2026-12-26 台帳の正本を md の表から JSON (`component-list.json`) に変更 (現行の書式は ADR-0002 の D1・D2 を参照)
 - **対象**: `examples/component-list.md`、`examples/UC-*.d2` と `examples/BUC-*.d2`、`scripts/`、`Makefile`、`README.md`、`.opencode/skills/bpmn-diagram/SKILL.md`
 
 **用語**:

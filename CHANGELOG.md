@@ -5,7 +5,9 @@
 ### 追加
 
 - 要素 ID 台帳の単一ソース化 (PoC。採用判定前の実験的機能。企画書は `.opencode/plans/0001-ledger-single-source-poc.md`)
-  - 台帳 `examples/component-list.md` をネストリストからフラットな 1 表 (種別 / ID / 名前 / 親) に変更
+  - 台帳を md (ネストリスト) から JSON の `examples/component-list.json` に変更
+    (1 要素 1 行。キーは kind / id / name / parent。kind と id は必須。未定義のキーはエラー。
+    `scripts/ledgergen.py` は台帳を `json` モジュールで読み込む)
   - 台帳から要素定義 `component-list.d2` と VS Code 用スニペット `.vscode/<dir>.component-list.code-snippets` を
     生成する `scripts/ledgergen.py` と `make ledger` を追加 (build 時には自動生成しない。`--check` で鮮度を確認)
   - 台帳はディレクトリごとに複数置ける (`examples/` と `works/` など)。`make ledger` はすべての台帳を生成し、
@@ -37,7 +39,7 @@
   - 対象ディレクトリに `.d2` がないときは `fmt` / `build` は「対象なし」を出力、`check` は `OK (0 files)` に対象ディレクトリを
     併記、`ledger` はエラーメッセージに対象ディレクトリを併記。`DIRS` が空のときはエラー
   - 台帳まわりの説明で、`examples/` の台帳の再生成は `make ledger DIRS=all` と明記
-    (`examples/component-list.md`、`scripts/ledgergen.py` の usage と生成物のヘッダー、`scripts/ledgercheck.py` の指摘文)。
+    (`examples/component-list.json`、`scripts/ledgergen.py` の usage と生成物のヘッダー、`scripts/ledgercheck.py` の指摘文)。
     ヘッダー変更に伴い生成物 `examples/component-list.d2` を再生成
 - 台帳から import する要素をブロック形式 (`ID: {` + `...@../<dir>/component-list.ID` + `top` / `left`) で書くように変更
   - import 行・`ID.top`・`ID.left` と ID を 3 回書いていたものを 1 つのブロックにまとめる。`examples/` の UC / BUC 図 9 本を移行

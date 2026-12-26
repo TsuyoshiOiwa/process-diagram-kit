@@ -41,7 +41,7 @@ kit の開発・CI は `DIRS=all` (lib templates examples works) を付ける。
 | `make build` | 対象ディレクトリの図を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (`FILE=` 必須、ポート 39981 固定) |
-| `make ledger` | 対象ディレクトリの台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (PoC) |
+| `make ledger` | 対象ディレクトリの台帳 (`component-list.json`) から `component-list.d2` と VS Code 用スニペットを生成 (PoC) |
 | `make clean` | `out/` の対象ディレクトリ配下と `tmp/` の作業ファイルを削除 |
 
 ## エージェントと編集範囲
@@ -62,7 +62,7 @@ kit の開発・CI は `DIRS=all` (lib templates examples works) を付ける。
 ## 作業時のルール
 
 - BPMN 図 (`.d2`) を作成・編集するときは `bpmn-diagram` スキルを読み込む (新規図の作成手順・要素カタログ・接続・レイアウトの規約・D2 の制約はスキル側に集約している)
-- 要素 ID を台帳 (`component-list.md`) で管理している図では、要素を台帳から import し、名前を図に書き写さない
+- 要素 ID を台帳 (`component-list.json`) で管理している図では、要素を台帳から import し、名前を図に書き写さない
   (台帳を編集したら `make ledger` で生成物を更新し (`examples/` の台帳は `make ledger DIRS=all`)、
    `python3 scripts/ledgercheck.py <台帳のパス>` で整合性を確認する。PoC)
 - レイアウト調整 (direction・top/left 等の座標調整・交差の解消・整列) をするときは `bpmn-layout` スキルを読み込む (調整手順・tala の経路挙動の知見・座標編集スクリプトはスキル側に集約している)

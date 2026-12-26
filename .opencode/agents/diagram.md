@@ -79,7 +79,7 @@ permissions:
 
 ## 編集範囲
 
-- 編集してよいのは `works/` 配下だけである (図、台帳 `works/component-list.md`、その生成物 `works/component-list.d2` を含む)。
+- 編集してよいのは `works/` 配下だけである (図、台帳 `works/component-list.json`、その生成物 `works/component-list.d2` を含む)。
 - kit 側 (`lib/` `examples/` `templates/` `scripts/` `fonts/` `.opencode/` `.github/` `.vscode/` `Makefile` `README.md`
   `AGENTS.md` `CHANGELOG.md` など) は読み取り専用である。権限で拒否されるため、編集を試みないこと。
 - kit 側の変更が必要な場合は編集せず、報告だけを行う。どのファイルに何を・なぜ変えるべきかをユーザーに伝え、
@@ -99,13 +99,16 @@ permissions:
 | 単一ファイルの描画 | `./scripts/render.sh works/<name>.d2 svg` (省略時は png) |
 | 重なり・交差の検査 | `python3 scripts/svgcheck.py out/works/<name>.svg` |
 | 座標の一括設定 | `python3 scripts/d2setpos.py works/<name>.d2 NODE.top=N NODE.left=M ...` |
-| 台帳の生成 | `make ledger` (`works/component-list.md` があるときのみ対象。`python3 scripts/ledgergen.py works/component-list.md` も同じ) |
-| 台帳の整合性チェック | `python3 scripts/ledgercheck.py works/component-list.md` |
+| 台帳の生成 | `make ledger` (`works/component-list.json` があるときのみ対象。`python3 scripts/ledgergen.py works/component-list.json` も同じ) |
+| 台帳の整合性チェック | `python3 scripts/ledgercheck.py works/component-list.json` |
 | 変更の確認 | `git status` / `git diff` |
 
 - `make` 系コマンドに `DIRS=` を付けることは許可されていない (既定で `works/` のみが対象)。
   `examples/` など kit 側を整形・検証する必要がある場合は kit 開発者に依頼する。
 
+- 台帳 `works/component-list.json` は JSON である (1 要素 1 行。書式は `bpmn-diagram` スキルの「要素 ID 管理の図」を参照)。
+  JSON にはコメントも末尾のカンマも書けない。要素を追加したら `make ledger` で生成し、
+  `python3 scripts/ledgercheck.py works/component-list.json` で確認する
 - 台帳を生成すると `.vscode/works.component-list.code-snippets` も更新される。VS Code のプロジェクト用スニペットは
   `.vscode/` 直下に置く必要があるため `works/` の外に出るが、台帳の生成物なのでそのままコミット対象にする。
 - ファイルの読み取り・検索は read / glob / grep ツールを使う (`cat` `grep` `ls` などのシェルコマンドは許可していない)。

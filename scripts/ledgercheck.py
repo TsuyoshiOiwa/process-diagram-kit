@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""台帳 (component-list.md) と図の整合性をチェックする (台帳を正本にした図の運用で使う).
+"""台帳 (component-list.json) と図の整合性をチェックする (台帳を正本にした図の運用で使う).
 
 usage:
-  python3 scripts/ledgercheck.py examples/component-list.md
-  python3 scripts/ledgercheck.py works/component-list.md   (台帳ごとに実行する)
+  python3 scripts/ledgercheck.py examples/component-list.json
+  python3 scripts/ledgercheck.py works/component-list.json   (台帳ごとに実行する)
   make ledger DIRS=all のあとに実行する (図を編集したあと、コミット前に確認する)
 
 対象:
@@ -208,19 +208,20 @@ def main(argv):
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2
-    md_path = os.path.abspath(argv[0])
+    ledger_path = os.path.abspath(argv[0])
+    shown = os.path.relpath(ledger_path)
     try:
-        with open(md_path, encoding='utf-8') as f:
-            rows = ledgergen.parse_ledger(f.read(), os.path.relpath(md_path))
-        outputs, warns, _ = ledgergen.build(md_path)
+        rows = ledgergen.load_ledger(shown)
+        outputs, warns, _ = ledgergen.build(shown)
     except (ledgergen.LedgerError, OSError) as e:
         print(f'error: {e}', file=sys.stderr)
         return 2
 
     ledger_ids = {r['id'] for r in rows}
     ref_re = re.compile(r'(?<![A-Za-z0-9-])(' + '|'.join(sorted(map(re.escape, ledger_ids), key=len, reverse=True)) + r')(?![A-Za-z0-9])')
-    issues, warnings, shown = [], [], os.path.relpath(md_path)
-    diagrams = sorted(p for p in os.listdir(os.path.dirname(md_path))
+    issues, warnings = [], []
+    ledger_dir = os.path.dirname(ledger_path)
+    diagrams = sorted(p for p in os.listdir(ledger_dir)
                       if p.endswith('.d2') and p != f'{ledgergen.STEM}.d2')
 
     for path, content in outputs.items():
@@ -233,7 +234,7 @@ def main(argv):
 
     n_scope = 0
     for name in diagrams:
-        res, w = check_diagram(os.path.join(os.path.dirname(md_path), name), ledger_ids, ref_re)
+        res, w = check_diagram(os.path.join(ledger_dir, name), ledger_ids, ref_re)
         if res is None:
             continue
         n_scope += 1

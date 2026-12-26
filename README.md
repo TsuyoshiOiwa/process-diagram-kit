@@ -16,7 +16,7 @@ AI エージェント用スキル (opencode) のセットです。
   Notification Flow / Notification Catch Event を提供
 - **opencode スキル同梱**: `bpmn-diagram` (作図) / `bpmn-layout` (レイアウト調整) の
   手順・知見がエージェントに継承され、AI 支援下の作図が可能
-- **要素 ID 台帳との連携 (PoC)**: 台帳 (`component-list.md`) から要素定義の d2 を生成し、図は ID で
+- **要素 ID 台帳との連携 (PoC)**: 台帳 (`component-list.json`) から要素定義の d2 を生成し、図は ID で
   import する。名前の転記や台帳の改名への追随が不要になる (`make ledger`)
 
 ## 前提ツール
@@ -88,7 +88,7 @@ lib/components/              要素別定義 (task / container / event / gateway
 lib/icons/                   BPMN マーカー SVG アイコン
 templates/process.d2         新規図作成用テンプレート
 examples/                    利用例・動作確認用の図
-examples/component-list.md   要素 ID 台帳 (正本。フラットな 1 表)
+examples/component-list.json  要素 ID 台帳 (正本。JSON。1 要素 1 行)
 examples/component-list.d2   台帳から生成した要素定義 (図はこれを import する。make ledger DIRS=all)
 works/                       作業者が作成する図の作業フォルダ
 .vscode/                     台帳から生成した VS Code 用スニペット <dir>.component-list.code-snippets (補完候補に名前を表示)
@@ -113,22 +113,25 @@ kit の開発・CI は `DIRS=all` (lib templates examples works) を付けてく
 | `make check` | 対象ディレクトリの `.d2` の検証 (構文検証 + コンパイル) |
 | `make build` | 対象ディレクトリの図を `out/` に SVG 出力 |
 | `make buildpng` | 同上を PNG 出力 |
-| `make ledger` | 対象ディレクトリの台帳 (`component-list.md`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない)。台帳はディレクトリごとに複数置ける (`examples/` と `works/` など) |
-| `python3 scripts/ledgercheck.py examples/component-list.md` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
+| `make ledger` | 対象ディレクトリの台帳 (`component-list.json`) から `component-list.d2` と VS Code 用スニペットを生成 (build 時には自動生成しない)。台帳はディレクトリごとに複数置ける (`examples/` と `works/` など) |
+| `python3 scripts/ledgercheck.py examples/component-list.json` | 台帳と図の整合性をチェック (生成物の鮮度・直書き・未 import) |
 | `make watch FILE=works/foo.d2` | ライブプレビュー (`FILE=` 必須、ポート 39981 固定) |
 | `make clean` | `out/` の対象ディレクトリ配下と `tmp/` の作業ファイルを削除 |
 
 ## 運用フロー (要素 ID 管理)
 
-要素 ID と名前は台帳 `examples/component-list.md` (正本) で一元管理し、図は ID で要素を import する。
+要素 ID と名前は台帳 `examples/component-list.json` (正本) で一元管理し、図は ID で要素を import する。
 台帳を変更した後に図を手で直す必要がない (PoC として導入中の運用。実例: `examples/UC-01003.d2`)。
 
-1. 台帳に要素を登録する (フラットな 1 表。列は 種別 / ID / 名前 / 親)
+1. 台帳に要素を登録する (JSON。1 要素 1 行。キーは `kind` / `id` / `name` / `parent` で、`kind` と `id` は必須)
 
-   ```markdown
-   | 種別 | ID | 名前 | 親 |
-   |---|---|---|---|
-   | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
+   ```json
+   {
+     "components": [
+       { "kind": "Lane", "id": "ACT-001", "name": "知識管理者", "parent": "POL-001" },
+       { "kind": "Task", "id": "TSK-001017", "name": "更新対象の記憶原本を選択する", "parent": "ACT-001" }
+     ]
+   }
    ```
 
 2. `make ledger DIRS=all` で `component-list.d2` (要素定義) と `.vscode/examples.component-list.code-snippets`
@@ -156,7 +159,7 @@ kit の開発・CI は `DIRS=all` (lib templates examples works) を付けてく
    title: @../examples/component-list.titles.UC-01003
    ```
 
-4. `python3 scripts/ledgercheck.py examples/component-list.md` で整合性を確認する
+4. `python3 scripts/ledgercheck.py examples/component-list.json` で整合性を確認する
    (生成物の鮮度、台帳由来の文面の直書き、import していない要素)
 
 台帳を使わない図 (チュートリアル図など) は従来どおりラベルを直書きできる。

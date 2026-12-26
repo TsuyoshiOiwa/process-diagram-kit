@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""要素 ID 台帳 (component-list.md) から d2 と VS Code 用スニペットを生成する.
+"""要素 ID 台帳 (component-list.json) から d2 と VS Code 用スニペットを生成する.
 
 usage:
-  python3 scripts/ledgergen.py examples/component-list.md            # 生成して書き込む
-  python3 scripts/ledgergen.py examples/component-list.md --check    # 生成物が最新か (差分があれば exit 1)
-  python3 scripts/ledgergen.py examples/component-list.md works/component-list.md   # 複数の台帳をまとめて生成
-  make ledger                                                         # DIRS 配下の台帳を生成 (既定 DIRS=works は works/ のみ)
-  make ledger DIRS=all                                                # 台帳すべてを生成 (examples/ と works/ など複数可)
+  python3 scripts/ledgergen.py examples/component-list.json           # 生成して書き込む
+  python3 scripts/ledgergen.py examples/component-list.json --check   # 生成物が最新か (差分があれば exit 1)
+  python3 scripts/ledgergen.py examples/component-list.json works/component-list.json   # 複数の台帳をまとめて生成
+  make ledger                                                          # DIRS 配下の台帳を生成 (既定 DIRS=works は works/ のみ)
+  make ledger DIRS=all                                                 # 台帳すべてを生成 (examples/ と works/ など複数可)
 
-台帳 (md) の書式 (フラットな 1 表。列は 種別 / ID / 名前 / 親):
-  | 種別 | ID | 名前 | 親 |
-  |---|---|---|---|
-  | Task | TSK-001017 | 更新対象の記憶原本を選択する | ACT-001 |
-  (ヘッダーが上記の表だけを台帳として読む。それ以外の表や文章は無視する)
+台帳 (JSON) の書式 (フラットな配列。1 要素 1 行。キーは kind / id / name / parent):
+  {
+    "components": [
+      { "kind": "Pool", "id": "POL-001", "name": "開発部" },
+      { "kind": "Lane", "id": "ACT-001", "name": "知識管理者", "parent": "POL-001" },
+      { "kind": "Task", "id": "TSK-001017", "name": "更新対象の記憶原本を選択する", "parent": "ACT-001" },
+      { "kind": "Business-Usecase", "id": "BUC-01003", "name": "" }
+    ]
+  }
+  kind    要素の種別 (生成方法は下記の「種別ごとの生成内容」を参照)
+  id      要素 ID。図ではキーとして使う (英大字 2〜4 文字 + '-' + 数字)
+  name    図に表示する名前。手で折り返さない (生成時に折り返す)
+  parent  所属する要素の ID (ない場合は省略)
+  kind と id は必須。name と parent は省略可 (空欄と同じ)。未定義のキー、値が文字列でない項目はエラー。
+  (JSON にはコメントを書けないため、書式の説明はこの docstring と README に置く)
 
 生成物 (リポジトリルートで実行すること。手で編集しない。台帳 1 件につき 2 ファイル):
   <台帳と同じディレクトリ>/component-list.d2   図から部分 import する要素定義
@@ -63,7 +73,7 @@ import re
 import sys
 
 STEM = 'component-list'
-HEADER_CELLS = ('種別', 'ID', '名前', '親')
+LEDGER_KEYS = frozenset(('kind', 'id', 'name', 'parent'))   # 台帳の要素に書けるキー (kind / id は必須)
 KINDS = ('Domain', 'Business-Usecase', 'Usecase', 'Pool', 'Lane',
          'Data-Object', 'Data-Variation', 'Data-Store', 'Task', 'Event')
 TITLE_KINDS = ('Business-Usecase', 'Usecase')      # titles 配下に title 用の text を生成する種別
@@ -122,40 +132,43 @@ def q(*parts):
     return '"' + LINE_BREAK.join(esc(p) for p in parts) + '"'
 
 
-def parse_ledger(text, src=''):
-    """台帳 (md) を要素のリスト [{kind,id,name,parent,line}] にする."""
-    rows, in_table = [], False
-    for n, ln in enumerate(text.splitlines(), 1):
-        if not ln.startswith('|'):
-            in_table = False
-            continue
-        cells = [c.strip() for c in ln.strip().strip('|').split('|')]
-        if not in_table:
-            in_table = tuple(cells) == HEADER_CELLS
-            continue
-        if cells[0] == HEADER_CELLS[0] or set(cells[0]) <= set('-:'):
-            continue
-        if len(cells) != 4:
-            raise LedgerError(f'{src}:{n}: 列数が 4 ではありません: {ln}')
-        kind, eid, name, parent = cells
-        if kind not in KINDS:
-            raise LedgerError(f'{src}:{n}: 未知の種別です: {kind} (指定可: {", ".join(KINDS)})')
-        if not ID_RE.match(eid):
-            raise LedgerError(f'{src}:{n}: ID の書式が不正です: {eid}')
-        rows.append({'kind': kind, 'id': eid, 'name': name, 'parent': parent, 'line': n})
+def load_ledger(path):
+    """台帳 (JSON) を要素のリスト [{kind,id,name,parent}] にする (書式と内容を検証する)."""
+    with open(path, encoding='utf-8') as f:
+        try:
+            data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise LedgerError(
+                f'{path}:{e.lineno}: JSON として読めません (末尾のカンマや引用符を確認すること): {e.msg}')
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        raise LedgerError(f'{path}: 台帳は {{"components": [ ... ]}} の形で書いてください')
+    rows = []
+    for item in data['components']:
+        if not (isinstance(item, dict) and {'kind', 'id'} <= set(item) <= LEDGER_KEYS
+                and all(isinstance(v, str) for v in item.values())):
+            raise LedgerError(f'{path}: 不正な要素です: {item!r} '
+                              '(キーは kind / id / name / parent、kind と id は必須、値はすべて文字列)')
+        rows.append({'kind': item['kind'], 'id': item['id'],
+                     'name': item.get('name', ''), 'parent': item.get('parent', '')})
     if not rows:
-        raise LedgerError(f'{src}: 台帳の表 (| 種別 | ID | 名前 | 親 |) が見つかりません')
-    ids = {}
+        raise LedgerError(f'{path}: 台帳に要素がありません (components が空です)')
+    ids = set()
     for r in rows:
-        if r['id'] in ids:
-            raise LedgerError(f'{src}:{r["line"]}: ID が重複しています: {r["id"]} ({ids[r["id"]]} 行目)')
-        ids[r['id']] = r['line']
+        eid = r['id']
+        if not ID_RE.match(eid):
+            raise LedgerError(f'{path}: ID の書式が不正です (英大字 2〜4 文字 + \'-\' + 数字): {eid!r}')
+        where = f'{path}: {eid}: '
+        if r['kind'] not in KINDS:
+            raise LedgerError(where + f'未知の種別です: {r["kind"]} (指定可: {", ".join(KINDS)})')
+        if eid in ids:
+            raise LedgerError(where + 'ID が重複しています')
+        ids.add(eid)
     for r in rows:
         if r['parent']:
             if r['parent'] not in ids:
-                raise LedgerError(f'{src}:{r["line"]}: 親が台帳にありません: {r["parent"]}')
+                raise LedgerError(f'{path}: {r["id"]}: 親が台帳にありません: {r["parent"]}')
             if r['parent'] == r['id']:
-                raise LedgerError(f'{src}:{r["line"]}: 親に自分自身は指定できません: {r["id"]}')
+                raise LedgerError(f'{path}: {r["id"]}: 親に自分自身は指定できません')
     return rows
 
 
@@ -177,7 +190,7 @@ def render_d2(rows, lib_rel):
     tpl = f'{lib_rel}/components'
     out = [
         '# ============================================================',
-        f'# 要素 ID 台帳 ({STEM}.md) から生成された d2 (手で編集しないこと。make ledger DIRS=all で再生成)',
+        f'# 要素 ID 台帳 ({STEM}.json) から生成された d2 (手で編集しないこと。make ledger DIRS=all で再生成)',
         '#',
         '# 図からは部分 import で要素を参照する (例: 台帳が examples/ にある場合):',
         '#   TSK-001017: @../examples/component-list.TSK-001017   (座標などを指定しないときは 1 行で書く)',
@@ -270,25 +283,24 @@ def render_snippets(rows, ledger_rel):
     return json.dumps(items, ensure_ascii=False, indent=2) + '\n'
 
 
-def build(md_path):
+def build(ledger_path):
     """台帳 1 件分の生成物を {出力パス: 内容} として作る. (outputs, warnings, skipped) を返す."""
-    md_path = os.path.abspath(md_path)
-    root = find_root(os.path.dirname(md_path))
+    rows = load_ledger(ledger_path)   # 書式エラーのメッセージには引数で渡されたパスを出す
+    ledger_path = os.path.abspath(ledger_path)
+    root = find_root(os.path.dirname(ledger_path))
     if root is None:
-        raise LedgerError(f'リポジトリルート (lib/components/task.d2) が見つかりません: {md_path}')
-    with open(md_path, encoding='utf-8') as f:
-        rows = parse_ledger(f.read(), md_path)
-    md_dir = os.path.dirname(md_path)
-    ledger_rel = os.path.relpath(md_dir, root).replace(os.sep, '/')
+        raise LedgerError(f'リポジトリルート (lib/components/task.d2) が見つかりません: {ledger_path}')
+    ledger_dir = os.path.dirname(ledger_path)
+    ledger_rel = os.path.relpath(ledger_dir, root).replace(os.sep, '/')
     if ledger_rel == '.':
         raise LedgerError('台帳はリポジトリルート直下のディレクトリ (図と同じディレクトリ) に置いてください')
-    lib_rel = os.path.relpath(os.path.join(root, 'lib'), md_dir).replace(os.sep, '/')
+    lib_rel = os.path.relpath(os.path.join(root, 'lib'), ledger_dir).replace(os.sep, '/')
     outputs = {
-        os.path.join(md_dir, STEM + '.d2'): render_d2(rows, lib_rel),
+        os.path.join(ledger_dir, STEM + '.d2'): render_d2(rows, lib_rel),
         os.path.join(root, '.vscode', snippets_name(ledger_rel)): render_snippets(rows, ledger_rel),
     }
-    warnings = [f'名前未設定のため生成しません: {r["id"]} ({os.path.relpath(md_path)}:{r["line"]})'
-                for r in rows if not r['name']]
+    shown = os.path.relpath(ledger_path)
+    warnings = [f'名前未設定のため生成しません: {r["id"]} ({shown})' for r in rows if not r['name']]
     skipped = sorted({r['kind'] for r in rows if r['kind'] in SKIP_KINDS})
     return outputs, warnings, skipped
 
@@ -296,16 +308,16 @@ def build(md_path):
 def main(argv):
     ap = argparse.ArgumentParser(
         prog='ledgergen.py',
-        description='要素 ID 台帳 (component-list.md) から d2 と VS Code 用スニペットを生成する')
-    ap.add_argument('ledger', nargs='+', help='台帳 (component-list.md) のパス')
+        description='要素 ID 台帳 (component-list.json) から d2 と VS Code 用スニペットを生成する')
+    ap.add_argument('ledger', nargs='+', help='台帳 (component-list.json) のパス')
     ap.add_argument('--check', action='store_true',
                     help='生成物が最新か確認するだけ (差分や未生成があれば exit 1)')
     a = ap.parse_args(argv)
 
     outputs, warnings, skipped = {}, [], []
     try:
-        for md in a.ledger:
-            o, w, s = build(md)
+        for path in a.ledger:
+            o, w, s = build(path)
             for p in o:
                 if p in outputs:
                     raise LedgerError(f'生成物の出力先が重複しています: {p}')

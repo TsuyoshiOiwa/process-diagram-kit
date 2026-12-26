@@ -113,13 +113,24 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
 
 ### 要素 ID 管理の図 (台帳)
 
-要素 ID と名前の正本は台帳 `component-list.md` (例: `examples/component-list.md`)。
+要素 ID と名前の正本は台帳 `component-list.json` (例: `examples/component-list.json`)。
 図には名前を書き写さず、ID で要素を import する。台帳を変更しても図を直す必要がない。
 
 ワークフロー:
 
-1. 台帳 (フラットな 1 表。列は 種別 / ID / 名前 / 親) に要素を登録する。名前は手で折り返さない
-   (生成時に折り返される)。種別ごとの生成内容は `scripts/ledgergen.py` の説明を参照
+1. 台帳 (JSON。1 要素 1 行。キーは `kind` / `id` / `name` / `parent`。`kind` と `id` は必須) に要素を登録する。
+   既存の行と同じ形で 1 行追加する (末尾のカンマは不可。JSON にはコメントを書けない)。
+   名前は手で折り返さない (生成時に折り返される)。種別ごとの生成内容は `scripts/ledgergen.py` の説明を参照
+
+   ```json
+   {
+     "components": [
+       { "kind": "Lane", "id": "ACT-001", "name": "知識管理者", "parent": "POL-001" },
+       { "kind": "Task", "id": "TSK-001017", "name": "更新対象の記憶原本を選択する", "parent": "ACT-001" }
+     ]
+   }
+   ```
+
 2. `make ledger` で `component-list.d2` (要素定義) と `.vscode/<台帳のディレクトリ>.component-list.code-snippets`
    (補完候補。台帳ごとに 1 ファイル。`examples/` なら `examples.component-list.code-snippets`) を再生成する。
    既定の対象は `works/` の台帳のみ (kit 開発で `examples/` などを含めるときは `make ledger DIRS=all`)。
@@ -127,7 +138,7 @@ TSK-001003.desc.label: "記憶原本を\nアップロードする"   # 説明文
    生成物は手で編集せず、コミットする (build 時には自動生成しない)
 3. 図を下記の書き方で編集する。VS Code では ID を入力すると補完候補に名前が表示され、
    確定で import が挿入される (Task / Usecase は `top` / `left` 付きのブロック、それ以外は 1 行)
-4. `python3 scripts/ledgercheck.py <台帳のパス>` (`examples/component-list.md` など。台帳ごとに実行) で
+4. `python3 scripts/ledgercheck.py <台帳のパス>` (`examples/component-list.json` など。台帳ごとに実行) で
    整合性を確認する (生成物の鮮度、台帳由来の文面の直書き、import していない要素)。指摘があれば直す
 
 ```d2
