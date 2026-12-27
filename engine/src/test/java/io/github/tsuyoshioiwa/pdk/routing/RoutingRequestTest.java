@@ -10,7 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RoutingRequestTest {
 
@@ -75,17 +78,42 @@ class RoutingRequestTest {
     void 重複するエッジIDを拒否する() {
         RouteRequest sameId = new RouteRequest(RoutingFixtures.F1, RoutingFixtures.PORT_B, RoutingFixtures.PORT_A);
 
-        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
-                List.of(), List.of(RoutingFixtures.EDGE_F1, sameId), List.of()));
+        String message = rejectionMessage(List.of(RoutingFixtures.EDGE_F1, sameId), List.of());
+
+        assertTrue(message.contains("F1"), message);
+        assertTrue(message.contains("edges"), message);
+    }
+
+    @Test
+    void 固定経路内の重複するエッジIDを拒否する() {
+        // edges は空なので、F2 は fixedRoutes 内だけで重複している。「両方にある」とは報告しない
+        String message = rejectionMessage(List.of(), List.of(fixedRoute("F2", 140), fixedRoute("F2", 160)));
+
+        assertTrue(message.contains("F2"), message);
+        assertTrue(message.contains("fixedRoutes"), message);
+        assertFalse(message.contains("edges"), message);
     }
 
     @Test
     void 自動配線と固定経路の両方にあるエッジを拒否する() {
-        FixedRoute alsoFixed = new FixedRoute(
-                RoutingFixtures.F1, Polyline.of(new Point(100, 110), new Point(400, 110)));
+        String message = rejectionMessage(List.of(RoutingFixtures.EDGE_F1), List.of(fixedRoute("F1", 110)));
 
-        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
-                List.of(), List.of(RoutingFixtures.EDGE_F1), List.of(alsoFixed)));
+        assertTrue(message.contains("F1"), message);
+        assertTrue(message.contains("edges"), message);
+        assertTrue(message.contains("fixedRoutes"), message);
+    }
+
+    @Test
+    void 同じIDでも発生箇所が異なれば報告も異なる() {
+        RouteRequest sameId = new RouteRequest(RoutingFixtures.F1, RoutingFixtures.PORT_B, RoutingFixtures.PORT_A);
+
+        String inEdges = rejectionMessage(List.of(RoutingFixtures.EDGE_F1, sameId), List.of());
+        String inFixedRoutes = rejectionMessage(List.of(), List.of(fixedRoute("F1", 140), fixedRoute("F1", 160)));
+        String inBoth = rejectionMessage(List.of(RoutingFixtures.EDGE_F1), List.of(fixedRoute("F1", 110)));
+
+        assertNotEquals(inEdges, inFixedRoutes);
+        assertNotEquals(inEdges, inBoth);
+        assertNotEquals(inFixedRoutes, inBoth);
     }
 
     @Test
@@ -98,5 +126,15 @@ class RoutingRequestTest {
                 () -> new RoutingRequest(List.of(RoutingFixtures.OBSTACLE_A, null), List.of(), List.of()));
         assertThrows(NullPointerException.class, () -> new Endpoint(null, new Point(1, 1), Side.NORTH));
         assertThrows(NullPointerException.class, () -> new Endpoint(new NodeId("A"), new Point(1, 1), null));
+    }
+
+    private static FixedRoute fixedRoute(String edgeId, int y) {
+        return new FixedRoute(new EdgeId(edgeId), Polyline.of(new Point(100, y), new Point(400, y)));
+    }
+
+    /** 障害物なしで要求を組み、拒否された場合の例外メッセージを返す。拒否されなければ assertThrows が失敗する。 */
+    private static String rejectionMessage(List<RouteRequest> edges, List<FixedRoute> fixedRoutes) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> new RoutingRequest(List.of(), edges, fixedRoutes)).getMessage();
     }
 }

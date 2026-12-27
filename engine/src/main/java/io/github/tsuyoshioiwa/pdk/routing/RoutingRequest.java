@@ -45,10 +45,15 @@ public record RoutingRequest(
                 throw new IllegalArgumentException("duplicate edge id in edges: " + edge.edgeId().value());
             }
         }
+        Set<EdgeId> fixedEdgeIds = new HashSet<>();
         for (FixedRoute fixed : fixedRoutes) {
-            if (!edgeIds.add(fixed.edgeId())) {
+            EdgeId edgeId = fixed.edgeId();
+            if (edgeIds.contains(edgeId)) {
                 throw new IllegalArgumentException(
-                        "edge id used both in edges and fixedRoutes: " + fixed.edgeId().value());
+                        "edge id used both in edges and fixedRoutes: " + edgeId.value());
+            }
+            if (!fixedEdgeIds.add(edgeId)) {
+                throw new IllegalArgumentException("duplicate edge id in fixedRoutes: " + edgeId.value());
             }
         }
     }
