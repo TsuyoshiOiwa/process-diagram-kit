@@ -78,27 +78,103 @@ class ElkGraphMapperTest {
     }
 
     @Test
-    void 接続可ノードは本体を渡しポートは本体の辺に置く_禁止領域は余白込みで渡す() {
-        // 余白 4 の A・B と、余白 20 の禁止領域 [600, 0, 40, 40]
+    void 接続可ノードは本体を渡しポートは本体の辺に置く() {
+        // 余白 4 の A・B。余白込み矩形 [-4, 76, 108, 68] を渡すと端点がその辺へ動く (06 A-08) ので、本体を渡す
         Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
         Node b = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
-        Obstacle far = new Obstacle("far", new Rect(600, 0, 40, 40), 20);
-        RoutingRequest request = new RoutingRequest(List.of(a, b, far), List.of(RoutingFixtures.EDGE_F1), List.of());
+        RoutingRequest request = new RoutingRequest(List.of(a, b), List.of(RoutingFixtures.EDGE_F1), List.of());
 
         ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, request.edges(), OFFSET);
 
         ElkNode elkA = mapped.root().getChildren().get(0);
-        assertEquals(0 + OFFSET, elkA.getX(), "ノードは本体を渡す。余白込み矩形 [-4, 76, 108, 68] ではない");
+        assertEquals(0 + OFFSET, elkA.getX(), "ノードは本体を渡す");
         assertEquals(80 + OFFSET, elkA.getY());
         assertEquals(100, elkA.getWidth());
         assertEquals(60, elkA.getHeight());
         assertEquals(100, elkA.getPorts().get(0).getX(), "ポートは本体の右端");
         assertEquals(30, elkA.getPorts().get(0).getY());
+        ElkNode elkB = mapped.root().getChildren().get(1);
+        assertEquals(400 + OFFSET, elkB.getX());
+        assertEquals(100, elkB.getWidth());
+        assertEquals(0, elkB.getPorts().get(0).getX(), "ポートは本体の左端");
+    }
+
+    @Test
+    void 探索用バッファは接続可ノードの最大余白に0_5を加えた値になる() {
+        Node margin2 = new Node(new NodeId("A"), new Rect(0, 0, 10, 10), 2);
+        Node margin4 = new Node(new NodeId("B"), new Rect(0, 0, 10, 10), 4);
+        Obstacle label20 = new Obstacle("L", new Rect(0, 0, 10, 10), 20);
+
+        // 余白がすべて 0 なら 0.5 (既定値 4 には依存しない)
+        assertEquals(0.5, ElkGraphMapper.shapeBufferDistance(RoutingFixtures.labelCase().shapes()));
+        // 最大の余白 + 0.5。小さいノードは最大値に合わせて離される
+        assertEquals(4.5, ElkGraphMapper.shapeBufferDistance(List.of(margin2, margin4)));
+        // 接続できない禁止領域の余白はバッファに含めない (06 B-06)
+        assertEquals(4.5, ElkGraphMapper.shapeBufferDistance(List.of(margin4, label20)));
+        // 接続可ノードがなければ 0.5
+        assertEquals(0.5, ElkGraphMapper.shapeBufferDistance(List.of(label20)));
+        assertEquals(0.5, ElkGraphMapper.shapeBufferDistance(List.of()));
+    }
+
+    @Test
+    void 探索用バッファは0以下にならない() {
+        // 0 を指定すると server が異常終了した (06 A-12)。アダプターが 0 以下を渡さないことをここで保証し、異常終了は起こさない
+        for (double margin : new double[] {0, 1e-9, 0.25, 4, 20, 1e6}) {
+            double buffer = ElkGraphMapper.shapeBufferDistance(
+                    List.of(new Node(new NodeId("A"), new Rect(0, 0, 1, 1), margin)));
+            assertTrue(buffer > 0, "余白 " + margin + " のバッファ " + buffer);
+            assertEquals(margin + 0.5, buffer, 1e-9);
+        }
+        assertTrue(ElkGraphMapper.shapeBufferDistance(List.of()) > 0);
+    }
+
+    @Test
+    void 禁止領域は余白とGがバッファを超える分だけ事前拡張する() {
+        assertEquals(4, ElkGraphMapper.preExpansion(4, 0.5), "余白 4、バッファ 0.5");
+        assertEquals(16, ElkGraphMapper.preExpansion(20, 4.5), "余白 20、バッファ 4.5 (06 B-06)");
+        assertEquals(0, ElkGraphMapper.preExpansion(2, 4.5), "余白が接続可ノードの最大余白より小さければ拡張しない");
+        assertEquals(0, ElkGraphMapper.preExpansion(0, 0.5));
+        assertEquals(0, ElkGraphMapper.preExpansion(4, 4.5), "余白 + G = バッファ");
+        assertEquals(1, ElkGraphMapper.preExpansion(5, 4.5));
+    }
+
+    @Test
+    void 余白20のラベルを追加してもバッファは4_5のままでラベルだけ事前拡張する() {
+        // A・B の余白 4、離れた場所に余白 20 の禁止領域 [600, 0, 40, 40] (06 B-06)
+        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
+        Node b = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
+        RoutingRequest without = new RoutingRequest(List.of(a, b), List.of(RoutingFixtures.EDGE_F1), List.of());
+        Obstacle far = new Obstacle("far", new Rect(600, 0, 40, 40), 20);
+        RoutingRequest with = new RoutingRequest(List.of(a, b, far), List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(with, with.edges(), OFFSET);
+
+        assertEquals(4.5, mapped.root().getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE));
+        assertEquals(4.5, ElkGraphMapper.toElk(without, without.edges(), OFFSET).root()
+                .getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE), "禁止領域の追加でバッファは変わらない");
         ElkNode elkFar = mapped.root().getChildren().get(2);
-        assertEquals(580 + OFFSET, elkFar.getX(), "禁止領域は余白込み");
-        assertEquals(-20 + OFFSET, elkFar.getY());
-        assertEquals(80, elkFar.getWidth());
-        assertEquals(80, elkFar.getHeight());
+        // 16 だけ事前拡張: x は 600 − 16 = 584、y は 0 − 16 = −16、寸法は 40 + 32 = 72
+        assertEquals(584 + OFFSET, elkFar.getX(), "余白 20 + G 0.5 − バッファ 4.5 = 16 だけ事前拡張");
+        assertEquals(-16 + OFFSET, elkFar.getY());
+        assertEquals(72, elkFar.getWidth());
+        assertEquals(72, elkFar.getHeight());
+        // 接続可ノードは事前拡張しない
+        assertEquals(100, mapped.root().getChildren().get(0).getWidth());
+        assertEquals(60, mapped.root().getChildren().get(0).getHeight());
+    }
+
+    @Test
+    void ラベルはバッファが確保する分を差し引いた残りを事前拡張する() {
+        // 05 の fixtures: ノードの余白 0 なのでバッファ 0.5。ラベルの余白 4 は 4 だけ事前拡張して渡す
+        // (libavoid に渡る矩形は従来の余白込み矩形 [186, 90, 128, 40] と同じ)
+        assertEquals(0.5, ElkGraphMapper.shapeBufferDistance(RoutingFixtures.labelCase().shapes()));
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(RoutingFixtures.labelCase(),
+                RoutingFixtures.labelCase().edges(), OFFSET);
+        ElkNode label = mapped.root().getChildren().get(2);
+        assertEquals(186 + OFFSET, label.getX());
+        assertEquals(90 + OFFSET, label.getY());
+        assertEquals(128, label.getWidth());
+        assertEquals(40, label.getHeight());
     }
 
     @Test

@@ -17,6 +17,7 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingFixtures;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
+import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.graph.ElkNode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -198,7 +199,10 @@ class LibavoidEdgeRouterIntegrationTest {
         assertEquals(3, children.size());
         assertNodeIs(children.get(0), "A", 0, 80, 100, 60);
         assertNodeIs(children.get(1), "B", 400, 80, 100, 60);
+        // ラベルは本体 [190, 94, 120, 32] を「余白 4 + G 0.5 − バッファ 0.5」= 4 だけ事前拡張して渡す
         assertNodeIs(children.get(2), "GTW-001002.label", 186, 90, 128, 40);
+        // 探索用バッファは「接続可ノードの最大余白 (0) + 0.5」。既定値 4 ではない
+        assertEquals(0.5, root.getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE), "shapeBufferDistance");
         // ポートは親ノードの相対座標で、接続点の位置そのもの
         assertEquals(100, children.get(0).getPorts().get(0).getX(), EPS);
         assertEquals(30, children.get(0).getPorts().get(0).getY(), EPS);

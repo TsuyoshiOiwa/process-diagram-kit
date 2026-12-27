@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -472,6 +473,76 @@ class LibavoidEdgeRouterTest {
                 .route(detourRequest(TOUCH)));
 
         assertEquals(DETOUR_ROUTE, f1.route(), "点列は変わらない");
+    }
+
+    // ---- ELK への変換と探索用バッファ (ADR-0006 決定6)。libavoid には本体を渡し、余白は shapeBufferDistance で表す ----
+
+    /** 離れた場所にある余白 20 の禁止領域 [600, 0, 40, 40]。 */
+    private static final Obstacle FAR_MARGIN_20 = new Obstacle("far", new Rect(600, 0, 40, 40), 20);
+
+    @Test
+    void 探索用バッファには接続可ノードの最大余白に0_5を加えた値を明示する() {
+        // 余白 0 なら 0.5 (ELK の既定値 4 には依存しない。0 は server が異常終了するので渡さない)
+        assertEquals(0.5, bufferOf(RoutingFixtures.labelCase()));
+        // 余白 4 なら 4.5
+        assertEquals(4.5, bufferOf(new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of())));
+        // 余白 20 のラベルを追加しても、バッファは接続可ノードの最大余白で決まるので 4.5 のまま
+        assertEquals(4.5, bufferOf(new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4, FAR_MARGIN_20),
+                List.of(RoutingFixtures.EDGE_F1), List.of())));
+        // 余白 2 と 4 のノードが混ざれば最大値
+        Node margin2 = new Node(new NodeId("C"), new Rect(400, 300, 100, 60), 2);
+        assertEquals(4.5, bufferOf(new RoutingRequest(List.of(margin2, NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of())));
+        assertEquals(2.5, bufferOf(new RoutingRequest(List.of(margin2, RoutingFixtures.NODE_B),
+                List.of(new RouteRequest(RoutingFixtures.F1, RoutingFixtures.PORT_C_NORTH, RoutingFixtures.PORT_B)),
+                List.of())), "最大が 2 なら 2.5 (経路の内容は問わない。バッファの設定値だけを見る)");
+    }
+
+    @Test
+    void 接続可ノードは余白を加えず本体をlibavoidに渡す() {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100, 110, 400, 110));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4, FAR_MARGIN_20),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request);
+
+        List<ElkNode> children = server.roots.get(0).getChildren();
+        // A は余白込みの [-4, 76, 108, 68] ではなく本体 [0, 80, 100, 60]
+        assertEquals(0 + OFFSET, children.get(0).getX());
+        assertEquals(80 + OFFSET, children.get(0).getY());
+        assertEquals(100, children.get(0).getWidth());
+        assertEquals(60, children.get(0).getHeight());
+        // 離れた禁止領域は「余白 20 + G 0.5 − バッファ 4.5」= 16 だけ事前拡張 (600 − 16 = 584、40 + 32 = 72)
+        assertEquals(584 + OFFSET, children.get(2).getX());
+        assertEquals(72, children.get(2).getWidth());
+    }
+
+    @Test
+    void 余白込み矩形を渡したときのように端点がずれた応答は受け入れない() {
+        // 余白込み矩形を libavoid に渡すと、始点は (100,110) から (104,110) へ、終点は (400,110) から (396,110) へ動いた
+        // (06 A-08)。アダプターは本体を渡すので、このような応答は検証を素通りせず端点不一致として失敗する
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(104, 110, 396, 110));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertTrue(f1.reason().contains("始点 Point[x=104.0, y=110.0]"), f1.reason());
+        assertTrue(f1.reason().contains("終点 Point[x=396.0, y=110.0]"), f1.reason());
+    }
+
+    /** F1 を配線したときに ELK のルートへ指定した探索用バッファ。 */
+    private static double bufferOf(RoutingRequest request) {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", LEGIT);
+        new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request);
+        Double buffer = server.roots.get(0).getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE);
+        assertNotNull(buffer, "shapeBufferDistance を明示する");
+        return buffer;
     }
 
     // ---- 小数座標の復元誤差。座標系を平行移動して戻すと、端点の小数座標に丸め誤差が生じる ----

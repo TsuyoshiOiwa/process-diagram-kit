@@ -39,8 +39,11 @@ import java.util.Set;
  * <ul>
  *   <li>{@link RoutingShape} ({@link Node}、{@link Obstacle}) は 1 つの {@code ElkNode} にする。クラスタは使わない。
  *       ポートを持てるのは {@link Node} だけである。</li>
- *   <li>{@link Node} は本体 {@code body()} を渡し、ポートは本体の辺上に置く。{@link Obstacle} は余白込みの
- *       禁止領域 {@code forbidden()} を渡す。探索用バッファ ({@code shapeBufferDistance}) は ELK の既定値のまま。</li>
+ *   <li>libavoid には本体を渡し、余白は探索用バッファ {@code shapeBufferDistance} で表す (ADR-0006 決定6)。
+ *       バッファ B は接続可ノードの「余白 + G」の最大値 (G = {@value #SEARCH_GAP}。余白がすべて 0 なら 0.5) を明示する。
+ *       {@link Node} は本体 {@code body()} を渡し、ポートは本体の辺上に置く (余白込みの矩形を渡すと端点がその辺へ
+ *       動く)。{@link Obstacle} は「余白 + G − B」が正のときだけその分を事前拡張した矩形を渡す。PDK の検証は
+ *       すべての図形で {@code forbidden()} (= 本体 + 要求余白) を使う。</li>
  *   <li>{@code Endpoint} はノードに属する {@code ElkPort} にする。ポート座標は親ノードの相対座標に直し、
  *       {@code Side} は {@code PortSide} に変換する。同じ接続点を共有する辺は 1 つのポートを共有する。</li>
  *   <li>{@code RouteRequest} はポート間の {@code ElkEdge} にする。1 グラフを 1 回の {@code layout()} にまとめる。</li>
@@ -134,7 +137,50 @@ final class ElkGraphMapper {
     }
 
     /**
-     * 配線対象の辺だけを ELK のグラフに変換する。
+     * 探索の最小すき間 G (px)。要求余白に加算して探索用バッファにする。経路がどの図形の禁止領域の境界からも
+     * 少なくとも G だけ離れるので、小数座標で経路が境界にちょうど載り、丸め誤差で侵入と判定されることを
+     * 検証に許容を置かずに避けられる (ADR-0006 決定6。06 C-05、C-07)。
+     */
+    static final double SEARCH_GAP = 0.5;
+
+    /**
+     * 探索用バッファ B (px)。{@code shapeBufferDistance} に指定する。接続可ノードの「余白 + G」の最大値。
+     * 接続可ノードがなければ G。常に正 (0 を指定すると server が異常終了することがある。06 A-12)。
+     *
+     * <p>バッファはグラフ全体に一律で (ELK 0.12.2 にはノード単位の余白を渡す手段がない。06 B-08)。
+     * 接続可ノードは事前拡張すると端点が余白込み矩形の辺へ動くので渡せず (06 A-08)、全ノード分の余白を
+     * バッファで一律に確保する。離れた場所の禁止領域の大きな余白をバッファに反映させると他の場所の通過を
+     * 妨げるので、禁止領域は {@link #preExpansion} で事前拡張してバッファには含めない (06 B-06)。
+     */
+    static double shapeBufferDistance(List<? extends RoutingShape> shapes) {
+        double maxMargin = 0;
+        for (RoutingShape shape : shapes) {
+            if (shape instanceof Node node) {
+                maxMargin = Math.max(maxMargin, node.margin());
+            }
+        }
+        return maxMargin + SEARCH_GAP;
+    }
+
+    /**
+     * 接続できない禁止領域を libavoid に渡すときの事前拡張量 (px)。「余白 + G」がバッファ B を超える分だけ。
+     * 余白が接続可ノードの最大余白以下なら 0 (バッファがその分を確保する)。
+     */
+    static double preExpansion(double margin, double buffer) {
+        return Math.max(0, margin + SEARCH_GAP - buffer);
+    }
+
+    /** 図形を libavoid に渡す矩形。接続可ノードは本体、禁止領域は事前拡張した本体 (クラスの説明)。 */
+    static Rect elkRect(RoutingShape shape, double buffer) {
+        return switch (shape) {
+            case Node node -> node.body();
+            case Obstacle obstacle -> obstacle.body().expand(preExpansion(obstacle.margin(), buffer));
+        };
+    }
+
+    /**
+     * 配線対象の辺だけを ELK のグラフに変換する。探索用バッファ ({@code shapeBufferDistance}) は
+     * {@link #shapeBufferDistance} の値に明示する (既定値 4 には依存しない)。
      *
      * @param request 配線要求。{@code shapes()} をノードに変換する
      * @param edges   配線する辺 ({@code request.edges()} の部分列、ただし順序は保持)
@@ -148,6 +194,8 @@ final class ElkGraphMapper {
         root.setProperty(LibavoidOptions.OMIT_NODE_MICRO_LAYOUT, true);
         root.setProperty(LibavoidOptions.EDGE_ROUTING, EdgeRouting.ORTHOGONAL);
         root.setProperty(CoreOptions.DEBUG_MODE, false);
+        double buffer = shapeBufferDistance(request.shapes());
+        root.setProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE, buffer);
 
         // 接続点を持てる図形だけ。ポートの親はここから引くので、ラベルや見出しが接続先になることはない
         Map<NodeId, ElkNode> nodesById = new LinkedHashMap<>();
@@ -155,9 +203,7 @@ final class ElkGraphMapper {
         double maxX = 0;
         double maxY = 0;
         for (RoutingShape shape : request.shapes()) {
-            // 接続可ノードは本体を渡す (ポートは本体の辺上に置く。余白込みの矩形を渡すと端点がその辺へ動く)。
-            // 禁止領域は余白込みの禁止領域を渡す。
-            Rect rect = shape instanceof Node ? shape.body() : shape.forbidden();
+            Rect rect = elkRect(shape, buffer);
             ElkNode node = ElkGraphUtil.createNode(root);
             node.setIdentifier(shape.diagnosticId());
             node.setLocation(rect.x() + offset, rect.y() + offset);
