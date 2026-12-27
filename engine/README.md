@@ -134,12 +134,12 @@ flowchart TD
 - 実際の配線プロセスを起動する結合試験と、経路を直接与える幾何の単体試験を区別する。外部プロセスが起動しなかった場合は結合試験を未検証とする。
 - Maven設定後はリポジトリルートで `mvn -f engine/pom.xml verify` を実行する。結合試験が対象に含まれたか、試験レポートで件数とスキップを確認する。
 
-設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
+設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、`docs/adr/0006-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
 
 
 ## 6. 現在の実装状況 (2026-12-27)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、validation、diagram、registry、process、application、cli) は未着手。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、validation、diagram、registry、process、application、cli) は未着手。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` に記録してあるが、こちらは未実装であり、現在の `Obstacle` と `RouteValidator` は 0006 の改訂前の形のままである (計画 `docs/plans/06-obstacle-review.md` §3.5)。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
