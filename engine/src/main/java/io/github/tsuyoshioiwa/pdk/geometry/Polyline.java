@@ -1,5 +1,6 @@
 package io.github.tsuyoshioiwa.pdk.geometry;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -36,6 +37,17 @@ public record Polyline(List<Point> points) {
     /** 終点。 */
     public Point end() {
         return points.get(points.size() - 1);
+    }
+
+    /**
+     * 隣接する点どうしを結ぶ区間の一覧。点数を n とすると n-1 区間。不変。
+     */
+    public List<Segment> segments() {
+        List<Segment> segments = new ArrayList<>(points.size() - 1);
+        for (int i = 1; i < points.size(); i++) {
+            segments.add(new Segment(points.get(i - 1), points.get(i)));
+        }
+        return List.copyOf(segments);
     }
 
     /**

@@ -1,48 +1,224 @@
 package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
+import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
+import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
+import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
+import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
+import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
+import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
+import org.eclipse.elk.alg.libavoid.server.LibavoidServerPool;
+import org.eclipse.elk.graph.ElkEdge;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * ELK Libavoid ({@code org.eclipse.elk.alg.libavoid}) を使う {@link EdgeRouter}。
  *
- * <p>ELK 固有の型 (ElkNode、ElkPort、KVectorChain など) はこのクラス内で変換し、外へ公開しない。
+ * <p>ELK 固有の型 (ElkNode、ElkPort、KVectorChain など) はこのパッケージ内で変換し、外へ公開しない。
  * libavoid を別のライブラリへ置き換える場合も、変更はこのパッケージに閉じる。
  *
  * <p>連携方式 (ELK 0.12.2 で確認)。Java 側が JAR 内蔵のネイティブ実行ファイル
  * {@code libavoid-server} を一時ファイルへ展開して起動し、標準入出力でグラフと経路をやり取りする。
- * 1回の要求でグラフ全体を渡し、結果はエッジごとの折れ点として受け取る。
+ * 1回の要求でグラフ全体を渡し、結果は入力の辺一覧から組み立てる。OSGi 外で動かす場合は
+ * {@code LayoutMetaDataService.getInstance()} を先に呼ぶ必要がある ({@link ElkLayoutInvoker#DEFAULT} の説明)。
  *
- * <p>アダプターが担う変換 (ADR-0002 で方針を決定、PoC で検証するもの)。
+ * <h2>実測で決めた実装上の規則</h2>
  * <ul>
- *   <li>{@code Obstacle} はノードとして渡す。接続点はノードに属するポートとして、向き付きで渡す。</li>
- *   <li>{@code FixedRoute} は硬い障害物にしない。重複や交差の極力回避をどう表現するかはプロトコルの
- *       制約を確認して決める (固定経路を指定する指令は無い)。</li>
- *   <li>Pool・Lane をクラスタとして渡さない (端点が内部にある辺しか境界を通さなくなるため)。</li>
- *   <li>実行ファイルの欠落、起動失敗、応答停止、異常終了、応答の解読失敗を {@code RoutingFailureKind} で
- *       区別する。</li>
+ *   <li><b>要求ごとに新規プロセスで配線する。</b> ELK のプロセスプールを再利用すると、複数の辺が
+ *       相互作用するグラフで同じ入力から毎回異なる経路が返った (グリッド 5×5・29 辺で 20 回中 6 種類)。
+ *       要求ごとにプロセスを破棄すると同一入力の結果が一致した (同 20 回中 1 種類)。再現性を優先し、
+ *       {@link #route(RoutingRequest)} のたびにプールを破棄する。1 回あたりプロセス起動の費用
+ *       (実測 50〜90ms) が加わる。</li>
+ *   <li><b>座標系を平行移動する。</b> ルートに親がないとき ELK は原点に幅 0 のダミーノードを 4 つ書き、
+ *       その周囲が障害物になる。原点を通るはずの直線が迂回するのを防ぐため、内容を {@link #COORDINATE_OFFSET}
+ *       だけずらして渡し、結果を戻す ({@link ElkGraphMapper})。</li>
+ *   <li><b>マイクロレイアウトを省く。</b> 既定では ELK がポート位置を書き換えるため
+ *       {@code omitNodeMicroLayout} を指定し、配線の前後でノードとポートの位置・寸法が変わらないことを検証する。</li>
+ *   <li><b>返った経路を検証する。</b> libavoid は経路を見つけられないとき、失敗を返さず障害物を横切る
+ *       直線を返す。接続点への一致と硬い障害物の非通過を {@link RouteValidator} で確認し、
+ *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする。</li>
+ *   <li><b>固定経路は渡さない。</b> server プロトコルに固定経路を指定する指令がない。細い矩形の障害物として
+ *       渡すと交差まで禁じられ、接続点に触れるときは経路が直線に退化することを確認したため、PoC では
+ *       {@code fixedRoutes} を配線に使わない (設計判断は ADR に残す)。</li>
  * </ul>
  *
- * <p>現状はひな型であり、自動配線の対象がある要求 ({@code edges} が空でない要求) の配線は未実装。
- * {@code edges} が空の要求は外部プロセスを起動せず、結果なしの {@link RoutingResult.Completed} を返す
- * (ADR-0002 決定5)。固定経路は呼び出し元が保持し、結果一覧には含めない。
- * 実装時に、実プロセスを起動する結合試験と、経路の幾何判定だけの単体試験を分ける。
+ * <p>失敗の分類は {@link LibavoidFailureClassifier}、接続点の検証は {@link EndpointValidator} による。
+ * グラフ全体の失敗では個別の結果を返さない (ADR-0002 決定5)。
+ *
+ * <p>このクラスはスレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため)。
+ * インスタンスは不変で、{@link #close()} は冪等。
  */
-public final class LibavoidEdgeRouter implements EdgeRouter {
+public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
+
+    /**
+     * ELK のグラフ全体に加える平行移動量 (px)。原点のダミーノード (バッファ込みで約 8×8px) から
+     * 内容を離す。結果は平行移動について不変であることを確認している。
+     */
+    static final double COORDINATE_OFFSET = 1000.0;
+
+    /** ELK の既定のプロセス期限 ({@code processTimeout} の既定値 10000ms)。 */
+    public static final Duration DEFAULT_PROCESS_TIMEOUT = Duration.ofMillis(10_000);
+
+    /** ELK のプロセスプールは JVM で共有されるため、配線を直列化するための排他。 */
+    private static final Object LOCK = new Object();
+
+    private final ElkLayoutInvoker invoker;
+    private final Duration processTimeout;
+
+    /** 既定の設定で作る。プロセス期限は {@link #DEFAULT_PROCESS_TIMEOUT}。 */
+    public LibavoidEdgeRouter() {
+        this(ElkLayoutInvoker.DEFAULT, DEFAULT_PROCESS_TIMEOUT);
+    }
+
+    LibavoidEdgeRouter(ElkLayoutInvoker invoker, Duration processTimeout) {
+        this.invoker = Objects.requireNonNull(invoker, "invoker");
+        this.processTimeout = Objects.requireNonNull(processTimeout, "processTimeout");
+    }
+
+    /** プロセス期限だけを変えた別のインスタンスを返す。 */
+    public LibavoidEdgeRouter withProcessTimeout(Duration timeout) {
+        return new LibavoidEdgeRouter(invoker, timeout);
+    }
 
     @Override
     public RoutingResult route(RoutingRequest request) {
         Objects.requireNonNull(request, "request");
-        // 自動配線の対象がなければ外部プロセスを起動しない (ADR-0002 決定5)。
-        // 実行ファイルの探索・展開、ELK の初期化、プロセス起動はこの分岐の後で行う
+        synchronized (LOCK) {
+            try {
+                return routeLocked(request);
+            } finally {
+                // 再現性のため、要求ごとにプロセスを破棄する (クラスの説明)。一時ファイルもここで削除される。
+                disposePool();
+            }
+        }
+    }
+
+    /** 配線に使ったプロセスを終了する。{@link #route(RoutingRequest)} のあとは常に呼ばれるので、通常は不要。 */
+    @Override
+    public void close() {
+        synchronized (LOCK) {
+            disposePool();
+        }
+    }
+
+    private static void disposePool() {
+        try {
+            LibavoidServerPool.INSTANCE.dispose();
+        } catch (RuntimeException ignored) {
+            // 後始末の失敗は配線結果に影響させない
+        }
+    }
+
+    private RoutingResult routeLocked(RoutingRequest request) {
         if (request.edges().isEmpty()) {
+            // 外部プロセスを起動せず、結果なしで完了 (ADR-0002 決定5)
             return new RoutingResult.Completed(List.of());
         }
-        throw new UnsupportedOperationException(
-                "LibavoidEdgeRouter is a skeleton; routing is not implemented yet");
+
+        Map<String, Obstacle> obstaclesById = new LinkedHashMap<>();
+        for (Obstacle obstacle : request.obstacles()) {
+            obstaclesById.put(obstacle.id(), obstacle);
+        }
+        List<RouteRequest> routable = new ArrayList<>();
+        Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
+        for (RouteRequest edge : request.edges()) {
+            Optional<String> problem = endpointProblem(edge, obstaclesById);
+            if (problem.isPresent()) {
+                results.put(edge.edgeId(),
+                        new RouteResult.Failed(edge.edgeId(), RouteFailureKind.INVALID_ENDPOINT, problem.get()));
+            } else {
+                routable.add(edge);
+            }
+        }
+        if (routable.isEmpty()) {
+            return completed(request, results);
+        }
+
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, routable, COORDINATE_OFFSET);
+        mapped.root().setProperty(LibavoidOptions.PROCESS_TIMEOUT, timeoutMillis());
+
+        long start = System.nanoTime();
+        try {
+            invoker.layout(mapped.root());
+        } catch (RuntimeException failure) {
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+            LibavoidFailureClassifier.Outcome outcome =
+                    LibavoidFailureClassifier.classify(failure, elapsed, processTimeout);
+            return new RoutingResult.Failed(outcome.kind(), outcome.reason());
+        }
+
+        Optional<String> moved = mapped.beforeLayout()
+                .differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root()));
+        if (moved.isPresent()) {
+            return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
+                    "配線エンジンがノードの位置・寸法を変更した: " + moved.get());
+        }
+
+        for (RouteRequest edge : routable) {
+            ElkEdge elkEdge = mapped.edges().get(edge.edgeId());
+            Optional<Polyline> route;
+            try {
+                route = ElkGraphMapper.readRoute(elkEdge, COORDINATE_OFFSET);
+            } catch (IllegalArgumentException invalidCoordinate) {
+                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
+                        "エッジ " + edge.edgeId().value() + " の経路に有限でない座標が含まれる: " + invalidCoordinate.getMessage());
+            }
+            if (route.isEmpty()) {
+                // server は全コネクタを必ず出力する。欠落は経路探索失敗ではなく、アダプターかプロトコルの問題
+                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
+                        "応答にエッジ " + edge.edgeId().value() + " の経路がない");
+            }
+            Polyline polyline = route.get();
+            if (!polyline.isOrthogonal()) {
+                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
+                        "エッジ " + edge.edgeId().value() + " の経路が水平・垂直でない: " + polyline.points());
+            }
+            Optional<String> violation = RouteValidator.validate(edge, polyline, request.obstacles());
+            if (violation.isPresent()) {
+                results.put(edge.edgeId(), new RouteResult.Failed(
+                        edge.edgeId(), RouteFailureKind.UNSATISFIABLE_CONSTRAINT, violation.get()));
+            } else {
+                results.put(edge.edgeId(), new RouteResult.Routed(edge.edgeId(), polyline));
+            }
+        }
+        return completed(request, results);
+    }
+
+    /** 結果を入力の辺の順序で並べる。応答の並びは使わない (ADR-0002 決定5)。 */
+    private static RoutingResult.Completed completed(RoutingRequest request, Map<EdgeId, RouteResult> results) {
+        List<RouteResult> ordered = new ArrayList<>(request.edges().size());
+        for (RouteRequest edge : request.edges()) {
+            RouteResult result = results.get(edge.edgeId());
+            if (result == null) {
+                throw new IllegalStateException("no result for edge " + edge.edgeId().value());
+            }
+            ordered.add(result);
+        }
+        return new RoutingResult.Completed(ordered);
+    }
+
+    private static Optional<String> endpointProblem(RouteRequest edge, Map<String, Obstacle> obstaclesById) {
+        Optional<String> source = EndpointValidator.validate(edge.source(), obstaclesById);
+        Optional<String> target = EndpointValidator.validate(edge.target(), obstaclesById);
+        if (source.isPresent() && target.isPresent()) {
+            return Optional.of("接続元: " + source.get() + " / 接続先: " + target.get());
+        }
+        return source.isPresent() ? Optional.of("接続元: " + source.get()) : target.map(t -> "接続先: " + t);
+    }
+
+    private int timeoutMillis() {
+        long millis = processTimeout.toMillis();
+        return (int) Math.max(0, Math.min(Integer.MAX_VALUE, millis));
     }
 }

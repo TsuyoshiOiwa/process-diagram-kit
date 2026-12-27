@@ -48,6 +48,15 @@ class PolylineTest {
     }
 
     @Test
+    void 区間は隣接する点の組で不変() {
+        Polyline detour = Polyline.of(A_PORT, new Point(150, 110), new Point(150, 80));
+
+        assertEquals(List.of(Segment.of(100, 110, 150, 110), Segment.of(150, 110, 150, 80)), detour.segments());
+        assertEquals(List.of(Segment.of(100, 110, 400, 110)), Polyline.of(A_PORT, B_PORT).segments());
+        assertThrows(UnsupportedOperationException.class, () -> detour.segments().clear());
+    }
+
+    @Test
     void 点列は不変で始点と終点の2点を必須とする() {
         List<Point> mutable = new ArrayList<>(List.of(A_PORT, B_PORT));
         Polyline route = new Polyline(mutable);
