@@ -1,6 +1,6 @@
 # process-diagram-kit エンジン開発ガイド
 
-配置先は `engine/README.md`。Java 21を基準に、Mavenの単一モジュール内で責務を分ける。以下はADR-0001を実装へ落とし込むための設計案。クラス名と内部APIは例であり、すべてを初回に作る必要はない。
+配置先は `engine/README.md`。Java 21を基準に、Mavenの単一モジュール内で責務を分ける。以下はADR-0001と、その配線・描画の一部を改訂したADR-0002を実装へ落とし込むための設計案。クラス名と内部APIは例であり、すべてを初回に作る必要はない。
 
 ## 1. 最初に見る場所
 
@@ -33,11 +33,13 @@ CLI以外からも同じ処理を呼べるよう、applicationは終了コード
 |---|---|---|
 | `registry` | 台帳上にどの要素があるか。定義ID、名称、種類、親参照を管理し、IDから定義を引く。 | ComponentRegistry、TaskDefinition |
 | `process` | 誰がどの作業をどんな順序で行うか。プロセス内の出現、分岐、再試行、通知の発行・受信を表す。 | ProcessModel、TaskOccurrence、SequenceFlow、NotificationFlow |
-| `diagram` | どのプロセスをどの図でどう見せたいか。表示対象、レーンの並び、指定座標・サイズ、接続方向、手動経由点を保持する。 | DiagramSpec、NodeSpec、EdgeSpec |
+| `diagram` | どのプロセスをどの図でどう見せたいか。表示対象、レーンの並び、指定座標・サイズ、エッジごとの配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向を保持する。 | DiagramSpec、NodeSpec、EdgeSpec、RoutingSpec |
 
 同じ台帳定義 `TSK-001017` を `first` と `retry` の2箇所で参照できる。名称変更はregistry、再試行条件の変更はprocess、詳細図だけの位置変更はdiagramが担当する。単に処理を繰り返す場合は、同じ出現に戻る線でも表現できる。
 
 担当者の所属や通知先は業務上の意味を持つ。表示上のLaneを並べ替えても、担当者や通知先は変わらない。意味を変える編集はProcessの変更として扱う。
+
+エッジの指定は配線方式、点列、接続方向の3つに分ける (ADR-0002 決定1・6・9)。配線方式は、全経路を自動配線する AUTO、必須通過点を指定してその間を自動配線する VIA、全折れ点を指定する FIXED である。点列は VIA なら必須通過点、FIXED なら全折れ点で、AUTO は持たない。接続方向は任意指定で、未指定なら layout が決める。FIXED では、向きを明示すれば固定経路との整合性を validation が検査し、未指定なら layout が固定経路の最初と最後の線分から向きを決める。明示した指定同士が矛盾しても自動修正せず、診断として返す。ADR-0001 決定3の「手動経由点」は、FIXED の全折れ点と VIA の必須通過点をまとめた表現だった。
 
 ### 座標と経路を求める
 
@@ -45,11 +47,21 @@ CLI以外からも同じ処理を呼べるよう、applicationは終了コード
 |---|---|---|
 | `geometry` | 点、矩形、線分、折れ線、座標変換、交差・距離・包含を計算する。BPMNやエラーの重要度は知らない。 | Point、Rect、Polyline、Intersections |
 | `layout` | 文字計測、改行、タスク寸法、Pool・Laneの整列、ラベル領域、接続点を確定する。指定があれば尊重し、未指定の値を補う。 | TextMeasurer、NodeLayout、PlacedDiagram |
-| `routing` | 確定した接続点、障害物、余白、手動経由点から線の経路を求める。失敗時は線IDと理由を返す。 | RouteRequest、EdgeRouter、RouteResult |
+| `routing` | グラフ単位で自動配線 (AUTO) するエッジの経路を求める。入力は向き付きで確定した接続点、通過禁止の障害物、極力回避する固定経路。失敗はグラフ全体 (処理自体が完了しない) とエッジ単位 (線ID、種別、理由) に分けて返す。FIXED の経路は回避対象としてだけ受け取り、VIA は未対応。 | `EdgeRouter` (`RoutingResult route(RoutingRequest)`)、`RoutingRequest`、`RouteRequest`、`Endpoint`、`Obstacle`、`FixedRoute`、`RoutingResult`、`RouteResult` |
 
 初期は左上原点、右が正のX、下が正のY、単位は図内のpxとする。レーン相対座標を使う場合、layoutがgeometryの変換を使って図全体の座標に揃える。routingは親コンテナをたどって再加算しない。
 
-ラベルは文字列の送り幅とベースライン基準の描画領域を区別する。layoutが描画領域を計測し、routingに渡す禁止領域では余白を一度だけ加える。Pool・Lane全体を障害物にすると内部の配線ができないため、見出し等を個別に扱う。手動経由点のある線は自動配線を通さず、検査は行う。
+ラベルは文字列の送り幅とベースライン基準の描画領域を区別する。layoutが描画領域を計測し、routingに渡す禁止領域では余白を一度だけ加える。Pool・Lane全体を障害物にすると内部の配線ができないため、見出し等を個別に扱う。routing は自動配線の対象 (`edges`) と回避対象 (`fixedRoutes`) を分けて受け取る。障害物 (`Obstacle`) は原則通過禁止の硬い制約で、固定経路 (`FixedRoute`) は重複や交差を極力避ける対象で、交差まで禁じない (ADR-0002 決定4)。固定経路を細い矩形の障害物にすると配線不能になり得るため、配線エンジンへの変換はアダプターが担う。
+
+配線方式ごとの処理は application が振り分ける (ADR-0002 決定10)。routing は AUTO だけを受け持つ。
+
+| 方式 | diagram の点列 | applicationの処理 | 自動配線との関係 |
+|---|---|---|---|
+| AUTO | なし (接続方向は任意) | 解決済みの接続点 (座標と向き) を渡す | `edges` に含める |
+| VIA | 必須通過点 | 初期は `UNSUPPORTED_CONSTRAINT` を記録し、他のAUTOの処理を続ける | 対応後は必須通過点をハード制約とする |
+| FIXED | 全折れ点 | 固定経路を検査し、変更せずSceneへ渡す | `fixedRoutes` に含め、`edges` から除く |
+
+VIA は routing を呼ぶ前に application が未対応と判定する。`RouteRequest` は経由点を持たないため、routing は AUTO と VIA を区別できない。FIXED の検査は validation、Scene への渡し方は application が担い、routing は固定経路を変更しない。
 
 ### 結果を描画し、問題を説明する
 
@@ -81,14 +93,14 @@ flowchart TD
 
 - registry・processは、座標、SVG、CLI、外部レイアウトエンジンを参照しない。入力の参照解決はapplicationが調整する。
 - geometryからlayout・routing・validationを呼ばない。例えば「線分が矩形境界に触れた」はgeometry、「自分の接続点なら許容する」はvalidationに置く。
-- layoutとroutingは互いを呼び返さない。配線不能なら結果をapplicationに返し、固定座標を無断で変更しない。
+- layoutとroutingは互いを呼び返さない。配線不能なら結果をapplicationに返し、固定座標を無断で変更しない。固定経路 (FIXED) は配線を通さず、他の辺の回避対象としてだけ routing へ渡し、検査を経て Scene へ渡す。
 - 外部型は使用箇所で変換する。例としてJava2Dはlayout、ELK Libavoidはrouting、JTSを使う場合はgeometryに閉じる。将来ELK Layeredを使う場合はlayoutが担当する。
 - renderはSceneを受け取り、元のYAMLや台帳を読み直さない。validationは違反を報告し、入力を修正しない。
 
 ## 4. 実例　矢印が「公開可否判断」を横切る
 
 1. layoutで対象ラベルの矩形とベースライン、図全体の座標への変換を確認する。
-2. routingで禁止領域が渡されたか、手動指定か自動配線か、返却経路が矩形内に侵入したかを確認する。
+2. routingで禁止領域が渡されたか、配線方式 (AUTO / VIA / FIXED) の振り分けが正しいか、返却経路が矩形内に侵入したかを確認する。
 3. geometryで区間ごとの交差を再現する。validationで線とラベルの所有者を特定し、許容接触の扱いを確認する。
 4. Sceneの線と文字が正しければ、renderの座標変換、文字アンカー、フォントを調べる。
 
@@ -107,19 +119,30 @@ flowchart TD
 
 ## 6. 現在の実装状況 (2026-12-27)
 
-フェーズ1 (geometry / routing) のひな型を作成した段階。配線処理は未実装。
+フェーズ1 (geometry / routing) のひな型を作成した段階。入出力の型、`RoutingRequest` の構築時検査、自動配線の対象がない要求の処理を実装した。外部プロセスを起動する配線処理は未実装。application、validation、scene など他のパッケージにはまだクラスがない。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
-- 配線の内部モデルは ADR-0002 による。配線方式は AUTO / VIA / FIXED の3つで、初期実装は AUTO と FIXED のみ。配線はグラフ単位で依頼し (`RoutingRequest`)、失敗はグラフ全体 (`RoutingFailureKind`) とエッジ単位 (`RouteFailureKind`) に分ける。内部モデルを libavoid-server のプロトコル仕様に引きずらない。
-- 結果の契約 (ADR-0002 決定5)。`RoutingResult.Completed` のときだけ、入力 `edges` の各エッジに同じIDの結果を1件、入力と同じ順序で返す。`Failed` では個別の結果を返さない。`FixedRoute` は対象外。`edges` が空なら外部プロセスを起動しない。実装は応答からではなく入力の辺一覧から結果を組み立てる。
-- VIA の未対応判定は application が行い、routing には渡さない (ADR-0002 決定10)。`RouteRequest` は経由点を持たないため、routing は AUTO と VIA を区別できない。
 
 | パッケージ | クラス | 状況 |
 |---|---|---|
 | `geometry` | `Point`、`Rect`、`Polyline`、`Side` | 座標値の検証、`right()` / `bottom()` / `expand()` / `contains()`、`isOrthogonal()` を実装。`Side` は layout と routing で共有する接続方向 |
-| `routing` | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`Endpoint`、`Obstacle`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` | 入出力の型を実装。`EdgeRouter` は `RoutingResult route(RoutingRequest)`。結果は sealed interface で、`Completed` のとき入力エッジごとに1件 |
-| `routing.libavoid` | `LibavoidEdgeRouter` | ひな型。`route()` は `UnsupportedOperationException` |
+| `routing` | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`Endpoint`、`Obstacle`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` | 入出力の型を実装。`EdgeRouter` は `RoutingResult route(RoutingRequest)`。結果は sealed interface (`RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`) |
+| `routing.libavoid` | `LibavoidEdgeRouter` | ひな型。`edges` が空の要求は外部プロセスを起動せず、結果なしの `Completed` を返す (実装済み)。`edges` が空でない要求は `UnsupportedOperationException` を投げる (配線処理は未実装) |
+
+### 実装済みの動作
+
+- 配線の内部モデル (ADR-0002)。配線方式は AUTO / VIA / FIXED の3つで、初期実装は AUTO と FIXED のみ。配線はグラフ単位で依頼し (`RoutingRequest`)、失敗はグラフ全体 (`RoutingFailureKind`: `EXECUTABLE_MISSING` / `START_FAILED` / `TIMEOUT` / `ABNORMAL_EXIT` / `PROTOCOL_ERROR`) とエッジ単位 (`RouteFailureKind`: `NO_ROUTE` / `INVALID_ENDPOINT` / `UNSATISFIABLE_CONSTRAINT` / `UNSUPPORTED_CONSTRAINT`) に分ける。内部モデルを libavoid-server のプロトコル仕様に引きずらない。
+- `RoutingRequest` の構築時検査。null のリストと要素、空白のID、重複する障害物ID、`edges` 内の重複するエッジID、`fixedRoutes` 内の重複するエッジID、両方に含まれるエッジIDを拒否し、メッセージで発生箇所を区別する。リストは不変コピーを持つ。エッジの接続点が正しいかはここでは判定せず、配線処理がエッジ単位の失敗として返す。
+- `RoutingResult.Completed` は null と結果内の重複エッジIDを拒否し、与えた順序で結果を保持する。`RoutingResult.Failed` と `RouteResult.Failed` は種別と空白でない理由を必須にする。
+- 空要求の処理 (ADR-0002 決定5)。`LibavoidEdgeRouter.route` は null を拒否した後、`edges` が空なら結果なしの `Completed` を返す。実行ファイルの探索・展開、ELK の初期化、プロセス起動は、実装するときはこの分岐の後に置く。固定経路は呼び出し元が保持し、結果一覧には加えない。`LibavoidEdgeRouterTest` が空要求・固定経路のみ・障害物のみの3ケースと、非空要求が `UnsupportedOperationException` になることを確認する。ネイティブ実行ファイルは起動しない。起動処理がまだないため、空要求で起動回数が0であることは検査できていない。
+
+### 決定済みで未実装の仕様 (ADR-0002)
+
+- 結果の契約 (決定5)。`Completed` のとき、入力 `edges` の各エッジに同じIDの `RouteResult` をちょうど1件、入力と同じ順序で返す。入力にないID、重複IDを含めず、応答にエッジが欠落していても成功扱いにしない。`Failed` では個別の結果を返さない。`FixedRoute` は対象外。結果は応答からではなく入力の辺一覧から組み立てる。`Completed` は重複を検査するだけで入力との件数・順序の一致は検証できないため、配線処理を実装する時点で結合試験に含める。
+- 配線方式の振り分け (決定10)。application が行い、routing は AUTO だけを受け持つ。AUTO は解決済みの接続点 (座標と向き) を `edges` に渡す。FIXED は `FixedRoute` を `fixedRoutes` に渡して他の辺の回避対象とし、経路自体は validation で検査して変更せず Scene へ渡す。VIA は routing を呼ばず、エッジ単位の失敗 `UNSUPPORTED_CONSTRAINT` として集約し、他の AUTO の処理は続ける。`RouteRequest` は経由点を持たないため、routing は AUTO と VIA を区別できない。
+- 事前診断の保持 (決定5)。`RoutingResult.Failed` は個別結果を持たない。application が routing の呼び出し前に検出した診断 (VIA の未対応など) は、routing がグラフ全体の `Failed` を返した場合でも捨てない。
+- VIA の実装 (決定2)。必須通過点をハード制約とし、通過できない場合はエッジ単位の失敗として返し、黙って無視しない。`RouteRequest` に経由点を加え、アダプター内で変換する。方法は PoC の結果で判断する。
 
 ### 確認済み環境
 
@@ -143,7 +166,7 @@ mvn -f engine/pom.xml verify   # 環境の確認、コンパイル、試験、JA
 mvn -f engine/pom.xml test     # 試験だけ
 ```
 
-生成物は `engine/target/` (Git 管理外)。試験結果は `engine/target/surefire-reports/`。
+生成物は `engine/target/` (Git 管理外)。試験結果は `engine/target/surefire-reports/`。`test` / `verify` は削除したソースの古いレポートを消さないので、試験件数を数えるときは `mvn -f engine/pom.xml clean verify` を実行してから確認する。
 
 ### ELK Libavoid とネイティブ実行ファイル
 
@@ -196,4 +219,4 @@ mvn -f engine/pom.xml test     # 試験だけ
 - macOS / Windows での起動。実行ファイルの欠落、応答停止、異常終了の切り分けと、期限処理。
 - Maven Wrapper の要否。
 - ADR-0002 の検証事項。固定経路 (`FixedRoute`) の「極力回避」を server プロトコルでどう表現するか。libavoid が障害物を避けられない場合に何を返すか (経路なしではなく障害物を横切る経路を返す可能性があり、返却経路を硬い障害物で検証する)。経路探索失敗が応答欠落として表されるか (確認できるまで予期しない欠落は `PROTOCOL_ERROR`)。VIA のダミーノード変換の可否。
-- 配線の決定性と接触判定。同一入力での結果の再現性、エッジの入力順による結果の変化、同一ポートから複数辺が出る場合の挙動、固定経路のみのグラフで外部プロセスを起動しないこと、接続元・接続先と障害物との接触を侵入と誤判定しないこと、配線後の座標丸めによる制約違反。
+- 配線の決定性と接触判定。同一入力での結果の再現性、エッジの入力順による結果の変化、同一ポートから複数辺が出る場合の挙動、接続元・接続先と障害物との接触を侵入と誤判定しないこと、配線後の座標丸めによる制約違反。固定経路のみのグラフが結果なしの `Completed` を返すことは確認済みで、外部プロセスを起動していないことは起動処理の実装後に検査する。
