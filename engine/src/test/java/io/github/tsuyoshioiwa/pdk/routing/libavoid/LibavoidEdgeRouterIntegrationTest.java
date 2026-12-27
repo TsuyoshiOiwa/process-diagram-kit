@@ -443,7 +443,7 @@ class LibavoidEdgeRouterIntegrationTest {
             }
         }
         for (int i = 0; i < rects.size(); i++) {
-            nodes.add(new Node(new NodeId("N" + i), rects.get(i)));
+            nodes.add(new Node(new NodeId("N" + i), rects.get(i), 0));
         }
         List<RouteRequest> edges = new ArrayList<>();
         int edgeCount = 0;
@@ -482,7 +482,7 @@ class LibavoidEdgeRouterIntegrationTest {
                 () -> "経路が得られなかった: " + completed.results().get(0));
     }
 
-    /** 始点・終点が接続点に一致し、全区間が水平・垂直で、どの図形の内部も通らないこと。 */
+    /** 始点・終点が接続点に一致し、全区間が水平・垂直で、どの図形の禁止領域 (本体 + 余白) の内部も通らないこと。 */
     private static void assertValid(RoutingRequest request, RouteResult.Routed routed) {
         RouteRequest edge = request.edges().stream()
                 .filter(e -> e.edgeId().equals(routed.edgeId())).findFirst().orElseThrow();
@@ -493,8 +493,8 @@ class LibavoidEdgeRouterIntegrationTest {
         assertEquals(edge.target().position().y(), route.end().y(), EPS, edge.edgeId().value() + " の終点 y");
         assertTrue(route.isOrthogonal(), edge.edgeId().value() + " の全区間が水平・垂直: " + route.points());
         for (RoutingShape shape : request.shapes()) {
-            assertFalse(Intersections.crossesInterior(route, shape.bounds()),
-                    edge.edgeId().value() + " が図形 " + shape.diagnosticId() + " の内部を通る: " + route.points());
+            assertFalse(Intersections.crossesInterior(route, shape.forbidden()),
+                    edge.edgeId().value() + " が図形 " + shape.diagnosticId() + " の禁止領域の内部を通る: " + route.points());
         }
     }
 

@@ -149,6 +149,9 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             return completed(request, results);
         }
 
+        // 検証用の禁止領域 (本体 + 余白) は要求について図形ごとに 1 回だけ計算し、全辺で使い回す
+        List<RouteValidator.Area> areas = RouteValidator.areas(request.shapes());
+
         ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, routable, COORDINATE_OFFSET);
         mapped.root().setProperty(LibavoidOptions.PROCESS_TIMEOUT, timeoutMillis());
 
@@ -193,7 +196,7 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             if (!polyline.isOrthogonal()) {
                 return nonOrthogonal(edge.edgeId(), polyline.points());
             }
-            Optional<String> violation = RouteValidator.validate(edge, polyline, request.shapes());
+            Optional<String> violation = RouteValidator.validate(edge, polyline, areas);
             if (violation.isPresent()) {
                 results.put(edge.edgeId(), new RouteResult.Failed(
                         edge.edgeId(), RouteFailureKind.UNSATISFIABLE_CONSTRAINT, violation.get()));

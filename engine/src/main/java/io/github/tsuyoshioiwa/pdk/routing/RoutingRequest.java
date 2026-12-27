@@ -17,7 +17,8 @@ import java.util.Set;
  *
  * <p>図形と固定経路は共有情報なので、エッジごとに持たせずここに置く。図形は接続点を持てる
  * {@link Node} と持たない {@link Obstacle} を1つのリストで渡す (ADR-0006 決定1)。
- * 両者で ID の名前空間は1つ ({@link RoutingShape#diagnosticId()}) である。
+ * 両者で ID の名前空間は1つ ({@link RoutingShape#diagnosticId()}) である。図形は本体と余白を別に持ち
+ * ({@link RoutingShape#body()}、{@link RoutingShape#margin()})、呼び出し側は余白を矩形に加算しない。
  *
  * <p>構築時には呼び出し側の誤りだけを拒否する (null、空白のID、種類をまたぐ重複する図形ID、
  * 重複するエッジID、自動配線と固定経路の両方に含まれるエッジ)。個々のエッジの接続点が正しいかは

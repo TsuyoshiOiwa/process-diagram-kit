@@ -253,6 +253,50 @@ class LibavoidEdgeRouterTest {
         assertEquals(6, assertInstanceOf(RouteResult.Routed.class, completed.results().get(0)).route().points().size());
     }
 
+    // ---- 本体と余白の分離 (ADR-0006 決定2)。検証は要求された余白 (forbidden() = 本体 + 余白) で行い、接続点は本体の辺で判定する ----
+
+    /** 余白 4 の A。禁止領域は [-4, 76, 108, 68] (右端 104)。 */
+    private static final Node NODE_A_MARGIN_4 = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
+    /** 余白 4 の B。禁止領域は [396, 76, 108, 68] (左端 396)。 */
+    private static final Node NODE_B_MARGIN_4 = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
+
+    @Test
+    void ラベルの余白の帯だけを通る経路も侵入として検出する() {
+        // y = 92 はラベルの本体 [190, 94, 120, 32] の外側だが、余白 4 を含む禁止領域 [186, 90, 128, 40] の内側
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", List.of(new double[] {100, 110}, new double[] {143, 110}, new double[] {143, 92},
+                new double[] {357, 92}, new double[] {357, 110}, new double[] {400, 110}));
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1))
+                .route(RoutingFixtures.labelCase()));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals("経路が障害物の内部を通る: [GTW-001002.label]", f1.reason());
+    }
+
+    @Test
+    void 余白4のノードの本体上の接続点はINVALID_ENDPOINTにならず配線対象になる() {
+        // 変更前は余白を加えた矩形の辺と比べていたので、本体の辺上の正しい接続点が配線前に弾かれていた (06 A-01、A-02)。
+        // 始点側 (A) と終点側 (B) の両方で確かめる。
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100, 110, 400, 110));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        RouteResult f1 = completed.results().get(0);
+        assertFalse(f1 instanceof RouteResult.Failed failed && failed.kind() == RouteFailureKind.INVALID_ENDPOINT,
+                "接続点は本体の辺上にあるので受理される: " + f1);
+        assertEquals(1, server.invocations, "配線対象として外部プロセスを起動する");
+        // グラフに渡るノードのポートは本体の辺上 (A は x = 100、B は x = 0)。余白の外周ではない
+        ElkNode a = server.roots.get(0).getChildren().get(0);
+        ElkNode b = server.roots.get(0).getChildren().get(1);
+        assertEquals(100, a.getPorts().get(0).getX(), "A の右端は本体で x = 100");
+        assertEquals(0, b.getPorts().get(0).getX(), "B の左端は本体で x = 0");
+    }
+
     // ---- 経路の検証で線分を作るのは経路ごとに 1 回 
     // ---- 検証は全障害物で同じ線分リストを使い回すので、検出・ID の並び・重複なし・境界接触の結果が変わらないことを固定する ----
 
@@ -260,11 +304,11 @@ class LibavoidEdgeRouterTest {
     private static final Polyline DETOUR_ROUTE = Polyline.of(new Point(100, 110), new Point(160, 110),
             new Point(160, 60), new Point(340, 60), new Point(340, 110), new Point(400, 110));
     /** [330, 90, 20, 10]。後半の縦線 (340,60)→(340,110) が内部を通る。 */
-    private static final Obstacle LATE = new Obstacle("late", new Rect(330, 90, 20, 10));
+    private static final Obstacle LATE = new Obstacle("late", new Rect(330, 90, 20, 10), 0);
     /** [210, 40, 20, 20]。水平線 (160,60)→(340,60) が下辺 (y = 60) に触れるだけ。 */
-    private static final Obstacle TOUCH = new Obstacle("touch", new Rect(210, 40, 20, 20));
+    private static final Obstacle TOUCH = new Obstacle("touch", new Rect(210, 40, 20, 20), 0);
     /** [150, 100, 20, 20]。最初の 2 線分 (100,110)→(160,110) と (160,110)→(160,60) が同じ矩形の内部を通る。 */
-    private static final Obstacle CORNER = new Obstacle("corner", new Rect(150, 100, 20, 20));
+    private static final Obstacle CORNER = new Obstacle("corner", new Rect(150, 100, 20, 20), 0);
 
     /** F1 を {@link #DETOUR_ROUTE} で応答する偽のサーバー。 */
     private static FakeServer detourServer() {
@@ -313,9 +357,9 @@ class LibavoidEdgeRouterTest {
     // ---- 小数座標の復元誤差。座標系を平行移動して戻すと、端点の小数座標に丸め誤差が生じる ----
 
     /** A: [0, 0, 100.1, 60]。右端が小数で、平行移動から戻すと丸め誤差が生じる。 */
-    private static final Node FRACTIONAL_A = new Node(new NodeId("A"), new Rect(0, 0, 100.1, 60));
+    private static final Node FRACTIONAL_A = new Node(new NodeId("A"), new Rect(0, 0, 100.1, 60), 0);
     /** B: [400, 0, 100, 60]。 */
-    private static final Node FRACTIONAL_B = new Node(new NodeId("B"), new Rect(400, 0, 100, 60));
+    private static final Node FRACTIONAL_B = new Node(new NodeId("B"), new Rect(400, 0, 100, 60), 0);
     /** A の EAST (100.1, 30)。 */
     private static final Endpoint FRACTIONAL_A_EAST = new Endpoint(new NodeId("A"), new Point(100.1, 30), Side.EAST);
     /** B の WEST (400, 30)。 */
@@ -376,8 +420,8 @@ class LibavoidEdgeRouterTest {
     @Test
     void Y軸方向の小数座標でも始点を補正する() {
         // T: [0, 0, 100, 100.1] の下端が小数。U: [0, 400, 100, 100]。
-        Node top = new Node(new NodeId("T"), new Rect(0, 0, 100, 100.1));
-        Node bottom = new Node(new NodeId("U"), new Rect(0, 400, 100, 100));
+        Node top = new Node(new NodeId("T"), new Rect(0, 0, 100, 100.1), 0);
+        Node bottom = new Node(new NodeId("U"), new Rect(0, 400, 100, 100), 0);
         RouteRequest edge = new RouteRequest(RoutingFixtures.F1,
                 new Endpoint(new NodeId("T"), new Point(50, 100.1), Side.SOUTH),
                 new Endpoint(new NodeId("U"), new Point(50, 400), Side.NORTH));
@@ -411,7 +455,7 @@ class LibavoidEdgeRouterTest {
         FakeServer server = new FakeServer();
         server.routes.put("F1", straight(100.1, 30, 400, 30));
         // 直線 (y = 30) が途中で横切る障害物 [200, 20, 20, 20]。
-        Obstacle middle = new Obstacle("mid", new Rect(200, 20, 20, 20));
+        Obstacle middle = new Obstacle("mid", new Rect(200, 20, 20, 20), 0);
         RoutingRequest request = new RoutingRequest(List.of(FRACTIONAL_A, FRACTIONAL_B, middle),
                 fractionalCase().edges(), List.of());
 

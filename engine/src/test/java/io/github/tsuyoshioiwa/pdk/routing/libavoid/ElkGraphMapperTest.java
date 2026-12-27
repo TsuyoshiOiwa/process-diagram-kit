@@ -1,8 +1,12 @@
 package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
+import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFixtures;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
@@ -71,6 +75,30 @@ class ElkGraphMapperTest {
         assertEquals(EdgeRouting.ORTHOGONAL, mapped.root().getProperty(LibavoidOptions.EDGE_ROUTING));
         assertFalse(mapped.root().getProperty(CoreOptions.DEBUG_MODE));
         assertNull(mapped.root().getParent());
+    }
+
+    @Test
+    void 接続可ノードは本体を渡しポートは本体の辺に置く_禁止領域は余白込みで渡す() {
+        // 余白 4 の A・B と、余白 20 の禁止領域 [600, 0, 40, 40]
+        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
+        Node b = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
+        Obstacle far = new Obstacle("far", new Rect(600, 0, 40, 40), 20);
+        RoutingRequest request = new RoutingRequest(List.of(a, b, far), List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, request.edges(), OFFSET);
+
+        ElkNode elkA = mapped.root().getChildren().get(0);
+        assertEquals(0 + OFFSET, elkA.getX(), "ノードは本体を渡す。余白込み矩形 [-4, 76, 108, 68] ではない");
+        assertEquals(80 + OFFSET, elkA.getY());
+        assertEquals(100, elkA.getWidth());
+        assertEquals(60, elkA.getHeight());
+        assertEquals(100, elkA.getPorts().get(0).getX(), "ポートは本体の右端");
+        assertEquals(30, elkA.getPorts().get(0).getY());
+        ElkNode elkFar = mapped.root().getChildren().get(2);
+        assertEquals(580 + OFFSET, elkFar.getX(), "禁止領域は余白込み");
+        assertEquals(-20 + OFFSET, elkFar.getY());
+        assertEquals(80, elkFar.getWidth());
+        assertEquals(80, elkFar.getHeight());
     }
 
     @Test

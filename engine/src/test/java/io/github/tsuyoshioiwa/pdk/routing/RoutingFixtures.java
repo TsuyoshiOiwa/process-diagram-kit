@@ -7,26 +7,41 @@ import io.github.tsuyoshioiwa.pdk.geometry.Side;
 
 import java.util.List;
 
-/** pdk-engine-dev スキルが定める PoC のテストデータ。左上原点、単位はpx。矩形は [x, y, 幅, 高さ]。 */
+/**
+ * pdk-engine-dev スキルが定める PoC のテストデータ。左上原点、単位はpx。矩形は [x, y, 幅, 高さ]。
+ * 図形は本体 {@code body} と余白 {@code margin} を別に持つ (ADR-0006 決定2)。余白は矩形に加算しない。
+ */
 public final class RoutingFixtures {
 
     public static final NodeId NODE_ID_A = new NodeId("A");
     public static final NodeId NODE_ID_B = new NodeId("B");
     public static final NodeId NODE_ID_C = new NodeId("C");
 
-    /** A (接続できるノード): [0, 80, 100, 60] */
-    public static final Node NODE_A = new Node(NODE_ID_A, new Rect(0, 80, 100, 60));
-    /** B (接続できるノード): [400, 80, 100, 60] */
-    public static final Node NODE_B = new Node(NODE_ID_B, new Rect(400, 80, 100, 60));
-    /** C (接続できるノード): [400, 300, 100, 60]。同一ポートから出る別の辺の接続先に使う。 */
-    public static final Node NODE_C = new Node(NODE_ID_C, new Rect(400, 300, 100, 60));
+    /** A の本体: [0, 80, 100, 60] */
+    public static final Rect NODE_A_BODY = new Rect(0, 80, 100, 60);
+    /** B の本体: [400, 80, 100, 60] */
+    public static final Rect NODE_B_BODY = new Rect(400, 80, 100, 60);
+    /** C の本体: [400, 300, 100, 60] */
+    public static final Rect NODE_C_BODY = new Rect(400, 300, 100, 60);
 
-    /** Gateway の外部ラベル「公開可否判断」[190, 94, 120, 32] に余白 4 を加えた禁止領域 [186, 90, 128, 40]。接続できない。 */
-    public static final Rect LABEL_BOUNDS = new Rect(186, 90, 128, 40);
-    public static final Obstacle LABEL = new Obstacle("GTW-001002.label", LABEL_BOUNDS);
+    /** A (接続できるノード)。本体 [0, 80, 100, 60]、余白 0。 */
+    public static final Node NODE_A = new Node(NODE_ID_A, NODE_A_BODY, 0);
+    /** B (接続できるノード)。本体 [400, 80, 100, 60]、余白 0。 */
+    public static final Node NODE_B = new Node(NODE_ID_B, NODE_B_BODY, 0);
+    /** C (接続できるノード)。本体 [400, 300, 100, 60]、余白 0。同一ポートから出る別の辺の接続先に使う。 */
+    public static final Node NODE_C = new Node(NODE_ID_C, NODE_C_BODY, 0);
 
-    /** A と B の間を完全に塞ぐ壁 [100, 80, 300, 60]。2 つの接続点はこの壁の左端・右端に載る。 */
-    public static final Obstacle WALL = new Obstacle("GTW-001002.wall", new Rect(100, 80, 300, 60));
+    /** Gateway の外部ラベル「公開可否判断」の本体 [190, 94, 120, 32]。 */
+    public static final Rect LABEL_BODY = new Rect(190, 94, 120, 32);
+    /** ラベルの余白。上下左右に各 4px。 */
+    public static final double LABEL_MARGIN = 4;
+    /** ラベル (接続できない禁止領域)。本体 [190, 94, 120, 32]、余白 4。 */
+    public static final Obstacle LABEL = new Obstacle("GTW-001002.label", LABEL_BODY, LABEL_MARGIN);
+    /** ラベルの禁止領域 (forbidden() と等しい)。[186, 90, 128, 40]。X は 186〜314、Y は 90〜130。 */
+    public static final Rect LABEL_BOUNDS = LABEL.forbidden();
+
+    /** A と B の間を完全に塞ぐ壁 [100, 80, 300, 60]。2 つの接続点はこの壁の左端・右端に載る。余白 0。 */
+    public static final Obstacle WALL = new Obstacle("GTW-001002.wall", new Rect(100, 80, 300, 60), 0);
 
     public static final EdgeId F1 = new EdgeId("F1");
     public static final EdgeId F2 = new EdgeId("F2");
@@ -100,8 +115,8 @@ public final class RoutingFixtures {
 
     /** 直線が原点 (0, 0) を通るケース。ELK が原点に置くダミーノードの影響を見る。 */
     public static RoutingRequest originCase() {
-        Node left = new Node(new NodeId("L"), new Rect(-100, -10, 80, 20));
-        Node right = new Node(new NodeId("R"), new Rect(20, -10, 80, 20));
+        Node left = new Node(new NodeId("L"), new Rect(-100, -10, 80, 20), 0);
+        Node right = new Node(new NodeId("R"), new Rect(20, -10, 80, 20), 0);
         Endpoint from = new Endpoint(new NodeId("L"), new Point(-20, 0), Side.EAST);
         Endpoint to = new Endpoint(new NodeId("R"), new Point(20, 0), Side.WEST);
         return new RoutingRequest(List.of(left, right), List.of(new RouteRequest(F1, from, to)), List.of());

@@ -29,7 +29,12 @@ class RoutingRequestTest {
         assertEquals(List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B), control.shapes());
         assertEquals(3, withLabel.shapes().size());
         assertEquals(RoutingFixtures.LABEL, withLabel.shapes().get(2));
-        assertEquals(new Rect(186, 90, 128, 40), ((Obstacle) withLabel.shapes().get(2)).bounds());
+        // ラベルは本体 [190, 94, 120, 32] と余白 4 を別に持ち、禁止領域は従来の LABEL_BOUNDS と一致する
+        Obstacle label = (Obstacle) withLabel.shapes().get(2);
+        assertEquals(new Rect(190, 94, 120, 32), label.body());
+        assertEquals(4, label.margin());
+        assertEquals(RoutingFixtures.LABEL_BOUNDS, label.forbidden());
+        assertEquals(new Rect(186, 90, 128, 40), RoutingFixtures.LABEL_BOUNDS);
         assertEquals(List.of(RoutingFixtures.EDGE_F1), control.edges());
         assertEquals(List.of(), control.fixedRoutes());
     }
@@ -87,23 +92,23 @@ class RoutingRequestTest {
     @Test
     void 重複する障害物IDを拒否する() {
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
-                List.of(RoutingFixtures.LABEL, new Obstacle("GTW-001002.label", new Rect(0, 0, 1, 1))),
+                List.of(RoutingFixtures.LABEL, new Obstacle("GTW-001002.label", new Rect(0, 0, 1, 1), 0)),
                 List.of(), List.of()));
     }
 
     @Test
     void 重複するノードIDを拒否する() {
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
-                List.of(RoutingFixtures.NODE_A, new Node(new NodeId("A"), new Rect(0, 0, 1, 1))),
+                List.of(RoutingFixtures.NODE_A, new Node(new NodeId("A"), new Rect(0, 0, 1, 1), 0)),
                 List.of(), List.of()));
     }
 
     @Test
     void ノードと禁止領域で同じIDを拒否する() {
         // 診断の ID は種類をまたいで 1 つの名前空間。どちらを先に置いても、重複した ID を添えて拒否する
-        assertTrue(shapeRejectionMessage(List.of(RoutingFixtures.NODE_A, new Obstacle("A", new Rect(0, 0, 1, 1))))
+        assertTrue(shapeRejectionMessage(List.of(RoutingFixtures.NODE_A, new Obstacle("A", new Rect(0, 0, 1, 1), 0)))
                 .contains("A"));
-        assertTrue(shapeRejectionMessage(List.of(new Obstacle("A", new Rect(0, 0, 1, 1)), RoutingFixtures.NODE_A))
+        assertTrue(shapeRejectionMessage(List.of(new Obstacle("A", new Rect(0, 0, 1, 1), 0), RoutingFixtures.NODE_A))
                 .contains("A"));
     }
 
@@ -168,9 +173,9 @@ class RoutingRequestTest {
     void 空白のIDとnullを拒否する() {
         assertThrows(IllegalArgumentException.class, () -> new EdgeId(" "));
         assertThrows(IllegalArgumentException.class, () -> new NodeId(""));
-        assertThrows(IllegalArgumentException.class, () -> new Obstacle("", new Rect(0, 0, 1, 1)));
-        assertThrows(NullPointerException.class, () -> new Node(null, new Rect(0, 0, 1, 1)));
-        assertThrows(NullPointerException.class, () -> new Node(new NodeId("A"), null));
+        assertThrows(IllegalArgumentException.class, () -> new Obstacle("", new Rect(0, 0, 1, 1), 0));
+        assertThrows(NullPointerException.class, () -> new Node(null, new Rect(0, 0, 1, 1), 0));
+        assertThrows(NullPointerException.class, () -> new Node(new NodeId("A"), null, 0));
         assertThrows(NullPointerException.class, () -> new Endpoint(null, new Point(1, 1), Side.NORTH));
         assertThrows(NullPointerException.class, () -> new Endpoint(new NodeId("A"), new Point(1, 1), null));
     }

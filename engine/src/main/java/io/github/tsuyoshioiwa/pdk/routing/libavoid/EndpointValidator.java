@@ -23,6 +23,9 @@ import java.util.Optional;
  * <p>{@link Endpoint#nodeId()} が解決するのは接続点を持てる {@link Node} だけである (ADR-0006 決定1)。
  * 解決できない場合は、接続できない禁止領域 ({@link Obstacle}) を指しているのか、図形のどこにもない ID なのかを
  * 理由で区別する。前者は要素の種類の指定の誤り、後者は図の指定か application の実装の誤りである。
+ *
+ * <p>接続点はノードの本体 ({@code Node.body()}) の辺上になければならない (ADR-0006 決定2)。余白は本体に
+ * 含めない。余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる。
  */
 final class EndpointValidator {
 
@@ -49,22 +52,23 @@ final class EndpointValidator {
         if (node == null) {
             return Optional.of(unresolvedReason(nodeId, shapes));
         }
-        Rect bounds = node.bounds();
+        // 接続点は本体の辺上に置く。余白の外周 (forbidden()) ではない
+        Rect body = node.body();
         Point position = endpoint.position();
         Side side = endpoint.side();
         boolean onEdge = switch (side) {
-            case NORTH -> Math.abs(position.y() - bounds.y()) <= TOLERANCE
-                    && position.x() >= bounds.x() - TOLERANCE && position.x() <= bounds.right() + TOLERANCE;
-            case EAST -> Math.abs(position.x() - bounds.right()) <= TOLERANCE
-                    && position.y() >= bounds.y() - TOLERANCE && position.y() <= bounds.bottom() + TOLERANCE;
-            case SOUTH -> Math.abs(position.y() - bounds.bottom()) <= TOLERANCE
-                    && position.x() >= bounds.x() - TOLERANCE && position.x() <= bounds.right() + TOLERANCE;
-            case WEST -> Math.abs(position.x() - bounds.x()) <= TOLERANCE
-                    && position.y() >= bounds.y() - TOLERANCE && position.y() <= bounds.bottom() + TOLERANCE;
+            case NORTH -> Math.abs(position.y() - body.y()) <= TOLERANCE
+                    && position.x() >= body.x() - TOLERANCE && position.x() <= body.right() + TOLERANCE;
+            case EAST -> Math.abs(position.x() - body.right()) <= TOLERANCE
+                    && position.y() >= body.y() - TOLERANCE && position.y() <= body.bottom() + TOLERANCE;
+            case SOUTH -> Math.abs(position.y() - body.bottom()) <= TOLERANCE
+                    && position.x() >= body.x() - TOLERANCE && position.x() <= body.right() + TOLERANCE;
+            case WEST -> Math.abs(position.x() - body.x()) <= TOLERANCE
+                    && position.y() >= body.y() - TOLERANCE && position.y() <= body.bottom() + TOLERANCE;
         };
         if (!onEdge) {
             return Optional.of("接続点 (" + position.x() + ", " + position.y() + ") がノード " + nodeId.value()
-                    + " " + bounds + " の " + side + " 辺上にない");
+                    + " " + body + " の " + side + " 辺上にない");
         }
         return Optional.empty();
     }

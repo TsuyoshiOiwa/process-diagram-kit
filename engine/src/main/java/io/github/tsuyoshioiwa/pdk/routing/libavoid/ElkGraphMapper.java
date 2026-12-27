@@ -37,8 +37,10 @@ import java.util.Set;
  *
  * <p>変換の規則 (ELK 0.12.2 の実動作で確認)。
  * <ul>
- *   <li>{@link RoutingShape} ({@link Node}、{@link Obstacle}) は 1 つの {@code ElkNode} にする。位置と寸法はそのまま渡し、
- *       クラスタは使わない。ポートを持てるのは {@link Node} だけである。</li>
+ *   <li>{@link RoutingShape} ({@link Node}、{@link Obstacle}) は 1 つの {@code ElkNode} にする。クラスタは使わない。
+ *       ポートを持てるのは {@link Node} だけである。</li>
+ *   <li>{@link Node} は本体 {@code body()} を渡し、ポートは本体の辺上に置く。{@link Obstacle} は余白込みの
+ *       禁止領域 {@code forbidden()} を渡す。探索用バッファ ({@code shapeBufferDistance}) は ELK の既定値のまま。</li>
  *   <li>{@code Endpoint} はノードに属する {@code ElkPort} にする。ポート座標は親ノードの相対座標に直し、
  *       {@code Side} は {@code PortSide} に変換する。同じ接続点を共有する辺は 1 つのポートを共有する。</li>
  *   <li>{@code RouteRequest} はポート間の {@code ElkEdge} にする。1 グラフを 1 回の {@code layout()} にまとめる。</li>
@@ -153,19 +155,21 @@ final class ElkGraphMapper {
         double maxX = 0;
         double maxY = 0;
         for (RoutingShape shape : request.shapes()) {
-            Rect bounds = shape.bounds();
+            // 接続可ノードは本体を渡す (ポートは本体の辺上に置く。余白込みの矩形を渡すと端点がその辺へ動く)。
+            // 禁止領域は余白込みの禁止領域を渡す。
+            Rect rect = shape instanceof Node ? shape.body() : shape.forbidden();
             ElkNode node = ElkGraphUtil.createNode(root);
             node.setIdentifier(shape.diagnosticId());
-            node.setLocation(bounds.x() + offset, bounds.y() + offset);
-            node.setDimensions(bounds.width(), bounds.height());
+            node.setLocation(rect.x() + offset, rect.y() + offset);
+            node.setDimensions(rect.width(), rect.height());
             if (!identifiers.add(shape.diagnosticId())) {
                 throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
             }
             if (shape instanceof Node connectable) {
                 nodesById.put(connectable.id(), node);
             }
-            maxX = Math.max(maxX, bounds.right() + offset);
-            maxY = Math.max(maxY, bounds.bottom() + offset);
+            maxX = Math.max(maxX, rect.right() + offset);
+            maxY = Math.max(maxY, rect.bottom() + offset);
         }
         root.setDimensions(maxX, maxY);
 
