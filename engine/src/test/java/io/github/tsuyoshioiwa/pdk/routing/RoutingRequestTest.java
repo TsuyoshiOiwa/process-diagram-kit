@@ -8,10 +8,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,11 +26,24 @@ class RoutingRequestTest {
         RoutingRequest control = RoutingFixtures.controlCase();
         RoutingRequest withLabel = RoutingFixtures.labelCase();
 
-        assertEquals(List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B), control.obstacles());
-        assertEquals(3, withLabel.obstacles().size());
-        assertEquals(new Rect(186, 90, 128, 40), withLabel.obstacles().get(2).bounds());
+        assertEquals(List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B), control.shapes());
+        assertEquals(3, withLabel.shapes().size());
+        assertEquals(RoutingFixtures.LABEL, withLabel.shapes().get(2));
+        assertEquals(new Rect(186, 90, 128, 40), ((Obstacle) withLabel.shapes().get(2)).bounds());
         assertEquals(List.of(RoutingFixtures.EDGE_F1), control.edges());
         assertEquals(List.of(), control.fixedRoutes());
+    }
+
+    @Test
+    void ノードと禁止領域は同じ図形の一覧に混在できて別の型として区別できる() {
+        List<? extends RoutingShape> shapes = RoutingFixtures.labelCase().shapes();
+
+        assertInstanceOf(Node.class, shapes.get(0));
+        assertInstanceOf(Obstacle.class, shapes.get(2));
+        assertEquals("A", shapes.get(0).diagnosticId());
+        assertEquals("GTW-001002.label", shapes.get(2).diagnosticId());
+        assertEquals("A", RoutingFixtures.NODE_A.diagnosticId());
+        assertEquals("A", RoutingFixtures.NODE_A.id().value());
     }
 
     @Test
@@ -45,7 +61,7 @@ class RoutingRequestTest {
         FixedRoute fixed = new FixedRoute(
                 new EdgeId("F2"), Polyline.of(new Point(100, 140), new Point(400, 140)));
         RoutingRequest request = new RoutingRequest(
-                List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B),
+                List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B),
                 List.of(RoutingFixtures.EDGE_F1),
                 List.of(fixed));
 
@@ -55,24 +71,40 @@ class RoutingRequestTest {
 
     @Test
     void リストは不変のコピーを持つ() {
-        List<Obstacle> obstacles = new ArrayList<>(List.of(RoutingFixtures.OBSTACLE_A));
+        List<RoutingShape> shapes = new ArrayList<>(List.of(RoutingFixtures.NODE_A));
         List<RouteRequest> edges = new ArrayList<>(List.of(RoutingFixtures.EDGE_F1));
         List<FixedRoute> fixed = new ArrayList<>();
-        RoutingRequest request = new RoutingRequest(obstacles, edges, fixed);
-        obstacles.clear();
+        RoutingRequest request = new RoutingRequest(shapes, edges, fixed);
+        shapes.clear();
         edges.clear();
 
-        assertEquals(List.of(RoutingFixtures.OBSTACLE_A), request.obstacles());
+        assertEquals(List.of(RoutingFixtures.NODE_A), request.shapes());
         assertEquals(List.of(RoutingFixtures.EDGE_F1), request.edges());
-        assertThrows(UnsupportedOperationException.class, () -> request.obstacles().clear());
+        assertThrows(UnsupportedOperationException.class, () -> request.shapes().clear());
         assertThrows(UnsupportedOperationException.class, () -> request.fixedRoutes().add(null));
     }
 
     @Test
     void 重複する障害物IDを拒否する() {
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
-                List.of(RoutingFixtures.OBSTACLE_A, new Obstacle("A", new Rect(0, 0, 1, 1))),
+                List.of(RoutingFixtures.LABEL, new Obstacle("GTW-001002.label", new Rect(0, 0, 1, 1))),
                 List.of(), List.of()));
+    }
+
+    @Test
+    void 重複するノードIDを拒否する() {
+        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(
+                List.of(RoutingFixtures.NODE_A, new Node(new NodeId("A"), new Rect(0, 0, 1, 1))),
+                List.of(), List.of()));
+    }
+
+    @Test
+    void ノードと禁止領域で同じIDを拒否する() {
+        // 診断の ID は種類をまたいで 1 つの名前空間。どちらを先に置いても、重複した ID を添えて拒否する
+        assertTrue(shapeRejectionMessage(List.of(RoutingFixtures.NODE_A, new Obstacle("A", new Rect(0, 0, 1, 1))))
+                .contains("A"));
+        assertTrue(shapeRejectionMessage(List.of(new Obstacle("A", new Rect(0, 0, 1, 1)), RoutingFixtures.NODE_A))
+                .contains("A"));
     }
 
     @Test
@@ -118,10 +150,27 @@ class RoutingRequestTest {
     }
 
     @Test
+    void 接続先の写像はノードだけを図形の入力順で持つ() {
+        Map<NodeId, Node> nodes = RoutingFixtures.samePortCase().nodesById();
+
+        Map<NodeId, Node> expected = new LinkedHashMap<>();
+        expected.put(RoutingFixtures.NODE_ID_A, RoutingFixtures.NODE_A);
+        expected.put(RoutingFixtures.NODE_ID_B, RoutingFixtures.NODE_B);
+        expected.put(RoutingFixtures.NODE_ID_C, RoutingFixtures.NODE_C);
+        assertEquals(expected, nodes);
+        assertEquals(List.of("A", "B", "C"), nodes.keySet().stream().map(NodeId::value).toList());
+        // ラベルは Obstacle なので、ID が同じ文字列でも接続先の写像には入らない
+        assertFalse(nodes.containsKey(new NodeId("GTW-001002.label")));
+        assertThrows(UnsupportedOperationException.class, () -> nodes.put(new NodeId("X"), RoutingFixtures.NODE_A));
+    }
+
+    @Test
     void 空白のIDとnullを拒否する() {
         assertThrows(IllegalArgumentException.class, () -> new EdgeId(" "));
         assertThrows(IllegalArgumentException.class, () -> new NodeId(""));
         assertThrows(IllegalArgumentException.class, () -> new Obstacle("", new Rect(0, 0, 1, 1)));
+        assertThrows(NullPointerException.class, () -> new Node(null, new Rect(0, 0, 1, 1)));
+        assertThrows(NullPointerException.class, () -> new Node(new NodeId("A"), null));
         assertThrows(NullPointerException.class, () -> new Endpoint(null, new Point(1, 1), Side.NORTH));
         assertThrows(NullPointerException.class, () -> new Endpoint(new NodeId("A"), new Point(1, 1), null));
     }
@@ -138,11 +187,11 @@ class RoutingRequestTest {
     void リスト内のnull要素を拒否する() {
         // List.of は null を渡した時点で例外を投げるので、assertThrows の外でリストを作る。
         // ラムダ内ではコンストラクターだけを呼び、例外が対象のリストに起因するように残りの引数は有効にする
-        List<Obstacle> obstacles = Arrays.asList(RoutingFixtures.OBSTACLE_A, null);
+        List<RoutingShape> shapes = Arrays.asList(RoutingFixtures.NODE_A, null);
         List<RouteRequest> edges = Arrays.asList(RoutingFixtures.EDGE_F1, null);
         List<FixedRoute> fixedRoutes = Arrays.asList(fixedRoute("F2", 140), null);
 
-        assertThrows(NullPointerException.class, () -> new RoutingRequest(obstacles, List.of(), List.of()));
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(shapes, List.of(), List.of()));
         assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), edges, List.of()));
         assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), List.of(), fixedRoutes));
     }
@@ -151,9 +200,15 @@ class RoutingRequestTest {
         return new FixedRoute(new EdgeId(edgeId), Polyline.of(new Point(100, y), new Point(400, y)));
     }
 
-    /** 障害物なしで要求を組み、拒否された場合の例外メッセージを返す。拒否されなければ assertThrows が失敗する。 */
+    /** 図形なしで要求を組み、拒否された場合の例外メッセージを返す。拒否されなければ assertThrows が失敗する。 */
     private static String rejectionMessage(List<RouteRequest> edges, List<FixedRoute> fixedRoutes) {
         return assertThrows(IllegalArgumentException.class,
                 () -> new RoutingRequest(List.of(), edges, fixedRoutes)).getMessage();
+    }
+
+    /** 図形だけの要求を組み、拒否された場合の例外メッセージを返す。 */
+    private static String shapeRejectionMessage(List<RoutingShape> shapes) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> new RoutingRequest(shapes, List.of(), List.of())).getMessage();
     }
 }

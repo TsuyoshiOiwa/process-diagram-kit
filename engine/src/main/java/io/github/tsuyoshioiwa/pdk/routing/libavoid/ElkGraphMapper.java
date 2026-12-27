@@ -6,9 +6,12 @@ import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.core.options.CoreOptions;
 import org.eclipse.elk.core.options.EdgeRouting;
@@ -20,11 +23,13 @@ import org.eclipse.elk.graph.util.ElkGraphUtil;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * {@link RoutingRequest} と ELK のグラフ ({@code ElkNode}、{@code ElkPort}、{@code ElkEdge}) を相互に変換する。
@@ -32,7 +37,8 @@ import java.util.Optional;
  *
  * <p>変換の規則 (ELK 0.12.2 の実動作で確認)。
  * <ul>
- *   <li>{@code Obstacle} は 1 つの {@code ElkNode} にする。位置と寸法はそのまま渡し、クラスタは使わない。</li>
+ *   <li>{@link RoutingShape} ({@link Node}、{@link Obstacle}) は 1 つの {@code ElkNode} にする。位置と寸法はそのまま渡し、
+ *       クラスタは使わない。ポートを持てるのは {@link Node} だけである。</li>
  *   <li>{@code Endpoint} はノードに属する {@code ElkPort} にする。ポート座標は親ノードの相対座標に直し、
  *       {@code Side} は {@code PortSide} に変換する。同じ接続点を共有する辺は 1 つのポートを共有する。</li>
  *   <li>{@code RouteRequest} はポート間の {@code ElkEdge} にする。1 グラフを 1 回の {@code layout()} にまとめる。</li>
@@ -115,7 +121,7 @@ final class ElkGraphMapper {
     /**
      * 変換結果のグラフ。
      *
-     * @param root            ELK のルートノード。子として各障害物を持つ
+     * @param root            ELK のルートノード。子として各図形を持つ
      * @param edges           エッジIDと ELK のエッジの対応。配線対象の辺の順序を保つ
      * @param beforeLayout    配線前のノード・ポートの位置
      */
@@ -128,7 +134,7 @@ final class ElkGraphMapper {
     /**
      * 配線対象の辺だけを ELK のグラフに変換する。
      *
-     * @param request 配線要求。{@code obstacles()} をノードに変換する
+     * @param request 配線要求。{@code shapes()} をノードに変換する
      * @param edges   配線する辺 ({@code request.edges()} の部分列、ただし順序は保持)
      * @param offset  座標系全体に加える平行移動量
      */
@@ -141,17 +147,22 @@ final class ElkGraphMapper {
         root.setProperty(LibavoidOptions.EDGE_ROUTING, EdgeRouting.ORTHOGONAL);
         root.setProperty(CoreOptions.DEBUG_MODE, false);
 
-        Map<String, ElkNode> nodesById = new LinkedHashMap<>();
+        // 接続点を持てる図形だけ。ポートの親はここから引くので、ラベルや見出しが接続先になることはない
+        Map<NodeId, ElkNode> nodesById = new LinkedHashMap<>();
+        Set<String> identifiers = new HashSet<>();
         double maxX = 0;
         double maxY = 0;
-        for (Obstacle obstacle : request.obstacles()) {
-            Rect bounds = obstacle.bounds();
+        for (RoutingShape shape : request.shapes()) {
+            Rect bounds = shape.bounds();
             ElkNode node = ElkGraphUtil.createNode(root);
-            node.setIdentifier(obstacle.id());
+            node.setIdentifier(shape.diagnosticId());
             node.setLocation(bounds.x() + offset, bounds.y() + offset);
             node.setDimensions(bounds.width(), bounds.height());
-            if (nodesById.put(obstacle.id(), node) != null) {
-                throw new IllegalArgumentException("duplicate obstacle id: " + obstacle.id());
+            if (!identifiers.add(shape.diagnosticId())) {
+                throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
+            }
+            if (shape instanceof Node connectable) {
+                nodesById.put(connectable.id(), node);
             }
             maxX = Math.max(maxX, bounds.right() + offset);
             maxY = Math.max(maxY, bounds.bottom() + offset);
@@ -170,16 +181,16 @@ final class ElkGraphMapper {
         return new Mapped(root, Collections.unmodifiableMap(mappedEdges), GeometrySnapshot.of(root));
     }
 
-    private static ElkPort portFor(Endpoint endpoint, double offset, Map<String, ElkNode> nodesById,
+    private static ElkPort portFor(Endpoint endpoint, double offset, Map<NodeId, ElkNode> nodesById,
             Map<Endpoint, ElkPort> ports) {
         ElkPort existing = ports.get(endpoint);
         if (existing != null) {
             return existing;
         }
-        ElkNode node = nodesById.get(endpoint.nodeId().value());
+        ElkNode node = nodesById.get(endpoint.nodeId());
         if (node == null) {
             // 呼び出し側で EndpointValidator が検証済みであることを前提とする
-            throw new IllegalArgumentException("node not found in obstacles: " + endpoint.nodeId().value());
+            throw new IllegalArgumentException("node not found among connectable shapes: " + endpoint.nodeId().value());
         }
         ElkPort port = ElkGraphUtil.createPort(node);
         // ポートは親ノードの相対座標で渡す。平行移動後の絶対座標から、同じく平行移動されたノード位置を引く。

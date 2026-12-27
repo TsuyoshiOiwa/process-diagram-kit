@@ -5,8 +5,8 @@ import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Segment;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +19,7 @@ import java.util.Optional;
  * ものもある) を返す (ELK 0.12.2 同梱の libavoid-server v0.3.1 で確認)。黙って受け入れず、
  * {@code UNSATISFIABLE_CONSTRAINT} にするための判定をここに置く。
  *
- * <p>接続元・接続先のノードも障害物として渡されるため、経路の始点・終点はそれらの境界に触れる。
+ * <p>接続元・接続先のノードも図形として渡されるため、経路の始点・終点はそれらの境界に触れる。
  * 内部を通ったかだけを判定し、境界への接触は違反としない (許容接触を業務上の規則で判断するのは
  * validation の責務)。
  *
@@ -59,10 +59,10 @@ final class RouteValidator {
      *
      * @param edge      依頼した辺
      * @param route     返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
-     * @param obstacles 硬い障害物の一覧 (接続点を持つノードを含む)
+     * @param shapes    図形の一覧 (接続点を持つノードを含む)
      * @return 違反している場合だけその理由。制約を満たしていれば空
      */
-    static Optional<String> validate(RouteRequest edge, Polyline route, List<Obstacle> obstacles) {
+    static Optional<String> validate(RouteRequest edge, Polyline route, List<? extends RoutingShape> shapes) {
         List<String> violations = new ArrayList<>(2);
         if (!samePoint(route.start(), edge.source().position())) {
             violations.add("始点 " + route.start() + " が接続元 " + edge.source().position() + " に一致しない");
@@ -70,15 +70,15 @@ final class RouteValidator {
         if (!samePoint(route.end(), edge.target().position())) {
             violations.add("終点 " + route.end() + " が接続先 " + edge.target().position() + " に一致しない");
         }
-        // 線分は経路ごとに 1 回だけ作り、全障害物で使い回す。Polyline.segments() は呼ぶたびに全線分を
-        // 生成してコピーするため、障害物ごとに呼ぶと辺あたり 障害物数 × 線分数 の Segment が生じる。
+        // 線分は経路ごとに 1 回だけ作り、全図形で使い回す。Polyline.segments() は呼ぶたびに全線分を
+        // 生成してコピーするため、図形ごとに呼ぶと辺あたり 図形数 × 線分数 の Segment が生じる。
         // 判定は Intersections.crossesInterior(Polyline, Rect) と同じだが、折れ線の overload は内部で
         // segments() を呼ぶのでここでは使わない。再利用の範囲はこの呼び出し内だけ。
         List<Segment> segments = route.segments();
         List<String> crossed = new ArrayList<>();
-        for (Obstacle obstacle : obstacles) {
-            if (crossesAnySegment(segments, obstacle.bounds())) {
-                crossed.add(obstacle.id());
+        for (RoutingShape shape : shapes) {
+            if (crossesAnySegment(segments, shape.bounds())) {
+                crossed.add(shape.diagnosticId());
             }
         }
         if (!crossed.isEmpty()) {

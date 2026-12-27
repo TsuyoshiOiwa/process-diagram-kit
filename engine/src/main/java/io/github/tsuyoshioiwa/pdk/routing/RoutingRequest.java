@@ -1,7 +1,10 @@
 package io.github.tsuyoshioiwa.pdk.routing;
 
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -12,30 +15,33 @@ import java.util.Set;
  * 辺の間の関係である。そのため配線はエッジ1本ずつではなく、グラフ (図) 単位で依頼する。
  * この境界は特定の配線エンジンの仕様には依存しない。
  *
- * <p>障害物と固定経路は共有情報なので、エッジごとに持たせずここに置く。
+ * <p>図形と固定経路は共有情報なので、エッジごとに持たせずここに置く。図形は接続点を持てる
+ * {@link Node} と持たない {@link Obstacle} を1つのリストで渡す (ADR-0006 決定1)。
+ * 両者で ID の名前空間は1つ ({@link RoutingShape#diagnosticId()}) である。
  *
- * <p>構築時には呼び出し側の誤りだけを拒否する (null、空白のID、重複するエッジID、
- * 自動配線と固定経路の両方に含まれるエッジ)。個々のエッジの接続点が正しいかは配線処理が判定し、
- * そのエッジだけの失敗として返す。
+ * <p>構築時には呼び出し側の誤りだけを拒否する (null、空白のID、種類をまたぐ重複する図形ID、
+ * 重複するエッジID、自動配線と固定経路の両方に含まれるエッジ)。個々のエッジの接続点が正しいかは
+ * 配線処理が判定し、そのエッジだけの失敗として返す。
  *
- * @param obstacles   自動配線の辺が通ってはいけない領域。接続点を持つノードを含む。不変
+ * @param shapes      自動配線の辺が通ってはいけない領域を持つ図形。接続点を持つノードを含む。不変。
+ *                    {@code Node} だけ、{@code Obstacle} だけのリストも渡せる
  * @param edges       自動配線するエッジ。結果はこの順序で1件ずつ返る。不変
  * @param fixedRoutes 自動配線の対象外の固定経路。他の辺の回避対象として渡す。不変
  */
 public record RoutingRequest(
-        List<Obstacle> obstacles,
+        List<? extends RoutingShape> shapes,
         List<RouteRequest> edges,
         List<FixedRoute> fixedRoutes) {
 
     public RoutingRequest {
-        obstacles = immutableCopy(obstacles, "obstacles");
+        shapes = immutableCopy(shapes, "shapes");
         edges = immutableCopy(edges, "edges");
         fixedRoutes = immutableCopy(fixedRoutes, "fixedRoutes");
 
-        Set<String> obstacleIds = new HashSet<>();
-        for (Obstacle obstacle : obstacles) {
-            if (!obstacleIds.add(obstacle.id())) {
-                throw new IllegalArgumentException("duplicate obstacle id: " + obstacle.id());
+        Set<String> shapeIds = new HashSet<>();
+        for (RoutingShape shape : shapes) {
+            if (!shapeIds.add(shape.diagnosticId())) {
+                throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
             }
         }
 
@@ -58,7 +64,23 @@ public record RoutingRequest(
         }
     }
 
-    private static <T> List<T> immutableCopy(List<T> list, String name) {
+    /**
+     * 接続点を持てる図形 ({@link Node}) だけを ID で引く写像を返す。{@link Obstacle} は含まれないので、
+     * {@link Endpoint#nodeId()} が接続できない要素に解決することはない (ADR-0006 決定1)。
+     * 順序は {@link #shapes()} の並び、内容は変更できない。呼び出すたびに組み立てるので、
+     * 辺ごとではなく配線 (要求) ごとに 1 回呼ぶこと。
+     */
+    public Map<NodeId, Node> nodesById() {
+        Map<NodeId, Node> nodes = new LinkedHashMap<>();
+        for (RoutingShape shape : shapes) {
+            if (shape instanceof Node node) {
+                nodes.put(node.id(), node);
+            }
+        }
+        return Collections.unmodifiableMap(nodes);
+    }
+
+    private static <T> List<T> immutableCopy(List<? extends T> list, String name) {
         Objects.requireNonNull(list, name);
         for (T element : list) {
             Objects.requireNonNull(element, name + " must not contain null");

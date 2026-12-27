@@ -14,9 +14,13 @@ import java.util.Objects;
  * <p>向きは「その接続点から出る方向」だけを表す。その後の経路 (例えばラベルの上を通る) は別の制約で、
  * この型には含めない。
  *
- * @param nodeId   接続点が属するノードのID。{@link RoutingRequest#obstacles()} 内のノードと一致させる
- * @param position 接続点の座標。図全体の座標系
- * @param side     接続点がノードのどの辺にあるか
+ * <p>{@code nodeId} が指す先は接続点を持てる矩形 ({@link Node}) に限る (ADR-0006 決定1)。外部ラベルや
+ * 見出しのような接続できない禁止領域 ({@link Obstacle}) の ID は、文字列が一致しても解決せず、
+ * そのエッジは {@link RouteFailureKind#INVALID_ENDPOINT INVALID_ENDPOINT} になる。
+ *
+ * @param nodeId   接続点が属するノードのID。{@link RoutingRequest#shapes()} 内の {@link Node} のIDと一致させる
+ * @param position 接続点の座標。ノードの本体の辺上になければならない。図全体の座標系
+ * @param side     接続点がノードの本体のどの辺にあるか。経路はここから外向きに出る
  */
 public record Endpoint(NodeId nodeId, Point position, Side side) {
 

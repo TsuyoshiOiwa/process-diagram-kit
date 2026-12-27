@@ -9,6 +9,7 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
@@ -17,6 +18,7 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFixtures;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.alg.libavoid.server.LibavoidServerException;
 import org.eclipse.elk.graph.ElkEdge;
@@ -102,7 +104,7 @@ class LibavoidEdgeRouterTest {
     void エッジが空ならプロセスを起動せず結果なしで完了する() {
         FakeServer server = new FakeServer();
         RoutingRequest request = new RoutingRequest(
-                RoutingFixtures.controlCase().obstacles(), List.of(), List.of());
+                RoutingFixtures.controlCase().shapes(), List.of(), List.of());
 
         RoutingResult result = new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request);
 
@@ -127,7 +129,7 @@ class LibavoidEdgeRouterTest {
         FixedRoute fixed = new FixedRoute(
                 new EdgeId("F2"), Polyline.of(new Point(100, 140), new Point(400, 140)));
         RoutingRequest request = new RoutingRequest(
-                List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B),
+                List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B),
                 List.of(),
                 List.of(fixed));
 
@@ -141,7 +143,7 @@ class LibavoidEdgeRouterTest {
     @Test
     void 障害物だけなら結果なしのCompletedを返す() {
         RoutingRequest request = new RoutingRequest(
-                List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B, RoutingFixtures.LABEL),
+                List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B, RoutingFixtures.LABEL),
                 List.of(),
                 List.of());
 
@@ -273,9 +275,9 @@ class LibavoidEdgeRouterTest {
 
     /** ノード A・B の後ろに追加の障害物をこの順で並べた、F1 (A の EAST → B の WEST) の要求。 */
     private static RoutingRequest detourRequest(Obstacle... extraObstacles) {
-        List<Obstacle> obstacles = new ArrayList<>(List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B));
-        obstacles.addAll(List.of(extraObstacles));
-        return new RoutingRequest(obstacles, List.of(RoutingFixtures.EDGE_F1), List.of());
+        List<RoutingShape> shapes = new ArrayList<>(List.of(RoutingFixtures.NODE_A, RoutingFixtures.NODE_B));
+        shapes.addAll(List.of(extraObstacles));
+        return new RoutingRequest(shapes, List.of(RoutingFixtures.EDGE_F1), List.of());
     }
 
     @Test
@@ -311,9 +313,9 @@ class LibavoidEdgeRouterTest {
     // ---- 小数座標の復元誤差。座標系を平行移動して戻すと、端点の小数座標に丸め誤差が生じる ----
 
     /** A: [0, 0, 100.1, 60]。右端が小数で、平行移動から戻すと丸め誤差が生じる。 */
-    private static final Obstacle FRACTIONAL_A = new Obstacle("A", new Rect(0, 0, 100.1, 60));
+    private static final Node FRACTIONAL_A = new Node(new NodeId("A"), new Rect(0, 0, 100.1, 60));
     /** B: [400, 0, 100, 60]。 */
-    private static final Obstacle FRACTIONAL_B = new Obstacle("B", new Rect(400, 0, 100, 60));
+    private static final Node FRACTIONAL_B = new Node(new NodeId("B"), new Rect(400, 0, 100, 60));
     /** A の EAST (100.1, 30)。 */
     private static final Endpoint FRACTIONAL_A_EAST = new Endpoint(new NodeId("A"), new Point(100.1, 30), Side.EAST);
     /** B の WEST (400, 30)。 */
@@ -374,8 +376,8 @@ class LibavoidEdgeRouterTest {
     @Test
     void Y軸方向の小数座標でも始点を補正する() {
         // T: [0, 0, 100, 100.1] の下端が小数。U: [0, 400, 100, 100]。
-        Obstacle top = new Obstacle("T", new Rect(0, 0, 100, 100.1));
-        Obstacle bottom = new Obstacle("U", new Rect(0, 400, 100, 100));
+        Node top = new Node(new NodeId("T"), new Rect(0, 0, 100, 100.1));
+        Node bottom = new Node(new NodeId("U"), new Rect(0, 400, 100, 100));
         RouteRequest edge = new RouteRequest(RoutingFixtures.F1,
                 new Endpoint(new NodeId("T"), new Point(50, 100.1), Side.SOUTH),
                 new Endpoint(new NodeId("U"), new Point(50, 400), Side.NORTH));
@@ -538,7 +540,7 @@ class LibavoidEdgeRouterTest {
     @Test
     void 障害物にないノードの接続点もINVALID_ENDPOINT() {
         FakeServer server = new FakeServer();
-        RoutingRequest request = new RoutingRequest(RoutingFixtures.controlCase().obstacles(),
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.controlCase().shapes(),
                 List.of(RoutingFixtures.EDGE_F3_UNKNOWN_NODE), List.of());
 
         RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
@@ -548,6 +550,86 @@ class LibavoidEdgeRouterTest {
         assertEquals(RouteFailureKind.INVALID_ENDPOINT, f3.kind());
         assertTrue(f3.reason().contains("Z"), f3.reason());
         assertEquals(0, server.invocations, "配線する辺がなければ起動しない");
+    }
+
+    // ---- 接続できない要素 (ラベル) を接続先にした場合。種類は型 (Node / Obstacle) で区別し、理由で区別して返す ----
+
+    @Test
+    void ラベルを接続先にするとINVALID_ENDPOINTで理由に要素IDを出す() {
+        // 変更前はラベルの ID が文字列として一致すれば受理され、ラベルの WEST 辺に配線されていた (06 A-03)。
+        FakeServer server = new FakeServer();
+        server.routes.put("F3", straight(100, 110, 186, 110));
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.labelCase().shapes(),
+                List.of(RoutingFixtures.EDGE_F3_TO_LABEL), List.of());
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        RouteResult.Failed f3 = assertInstanceOf(RouteResult.Failed.class, completed.results().get(0));
+        assertEquals(RoutingFixtures.F3, f3.edgeId());
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, f3.kind());
+        assertTrue(f3.reason().startsWith("接続先: "), f3.reason());
+        assertTrue(f3.reason().contains("GTW-001002.label"), f3.reason());
+        assertTrue(f3.reason().contains("接続点を持てない"), f3.reason());
+        assertEquals(0, server.invocations, "配線する辺がなければ起動しない");
+    }
+
+    @Test
+    void ラベルを指す接続点が辺上になくても接続点を持てないことが理由に出る() {
+        // (190, 110) はラベルの WEST 辺 (x = 186) 上にない。「辺上にない」ではなく「接続点を持てない要素」を先に報告する (06 A-04)。
+        FakeServer server = new FakeServer();
+        RouteRequest edge = new RouteRequest(RoutingFixtures.F3, RoutingFixtures.PORT_A, RoutingFixtures.PORT_ON_LABEL_OFF_EDGE);
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.labelCase().shapes(), List.of(edge), List.of());
+
+        RouteResult.Failed f3 = (RouteResult.Failed) assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request)).results().get(0);
+
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, f3.kind());
+        assertTrue(f3.reason().contains("接続点を持てない"), f3.reason());
+        assertTrue(f3.reason().contains("GTW-001002.label"), f3.reason());
+        assertFalse(f3.reason().contains("辺上にない"), f3.reason());
+        assertEquals(0, server.invocations);
+    }
+
+    @Test
+    void ラベルへの辺が混在していても正常な辺だけを配線する() {
+        // F1 (A → B) は正常、F3 (A → ラベル) は接続先が接続点を持てない。F3 はグラフに渡さず、F1 だけを 1 回の呼び出しで配線する。
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", List.of(new double[] {100, 110}, new double[] {143, 110}, new double[] {143, 86},
+                new double[] {357, 86}, new double[] {357, 110}, new double[] {400, 110}));
+        server.routes.put("F3", straight(100, 110, 186, 110));
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.labelCase().shapes(),
+                List.of(RoutingFixtures.EDGE_F1, RoutingFixtures.EDGE_F3_TO_LABEL), List.of());
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(List.of(RoutingFixtures.F1, RoutingFixtures.F3),
+                completed.results().stream().map(RouteResult::edgeId).toList());
+        assertInstanceOf(RouteResult.Routed.class, completed.results().get(0));
+        RouteResult.Failed f3 = assertInstanceOf(RouteResult.Failed.class, completed.results().get(1));
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, f3.kind());
+        assertEquals(1, server.invocations);
+        ElkNode root = server.roots.get(0);
+        assertEquals(List.of("A", "B", "GTW-001002.label"),
+                root.getChildren().stream().map(ElkNode::getIdentifier).toList(), "図形は入力順でノードになる");
+        assertEquals(1, root.getChildren().get(0).getPorts().size(), "A のポートは F1 の分だけ");
+        assertEquals(0, root.getChildren().get(2).getPorts().size(), "ラベルのノードにはポートを作らない");
+    }
+
+    @Test
+    void 図形にないノードと接続点を持てない要素を両端に指定したら理由を区別して返す() {
+        FakeServer server = new FakeServer();
+        RouteRequest edge = new RouteRequest(RoutingFixtures.F3, RoutingFixtures.PORT_UNKNOWN_NODE, RoutingFixtures.PORT_ON_LABEL);
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.labelCase().shapes(), List.of(edge), List.of());
+
+        RouteResult.Failed f3 = (RouteResult.Failed) assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request)).results().get(0);
+
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, f3.kind());
+        assertTrue(f3.reason().startsWith("接続元: ノード Z が接続可能な図形にない"), f3.reason());
+        assertTrue(f3.reason().contains(" / 接続先: 要素 GTW-001002.label は接続点を持てない"), f3.reason());
+        assertEquals(0, server.invocations);
     }
 
     @Test

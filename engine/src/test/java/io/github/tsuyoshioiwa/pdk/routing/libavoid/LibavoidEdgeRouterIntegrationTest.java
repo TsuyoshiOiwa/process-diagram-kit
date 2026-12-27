@@ -8,7 +8,7 @@ import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
@@ -16,6 +16,7 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFixtures;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.graph.ElkNode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -240,7 +241,7 @@ class LibavoidEdgeRouterIntegrationTest {
         }
         // 05c 向けの記録: 反復回数、入力規模、結果の種類数、実行環境。指紋は別の実行・環境との照合用で、合否には使わない。
         System.out.println("repeatability (same JVM, fresh process per request): grid 10x10 nodes="
-                + request.obstacles().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
+                + request.shapes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
                 + ", distinct results=" + distinct.size() + ", " + first.summary()
                 + ", first fingerprint=" + first.fingerprint() + ", " + environment());
     }
@@ -279,7 +280,7 @@ class LibavoidEdgeRouterIntegrationTest {
         LibavoidEdgeRouter router = new LibavoidEdgeRouter(recorder, Duration.ofSeconds(10));
 
         RoutingResult fixedOnly = router.route(RoutingFixtures.fixedRoutesOnlyCase());
-        RoutingRequest empty = new RoutingRequest(RoutingFixtures.controlCase().obstacles(), List.of(), List.of());
+        RoutingRequest empty = new RoutingRequest(RoutingFixtures.controlCase().shapes(), List.of(), List.of());
         RoutingResult emptyResult = router.route(empty);
 
         assertEquals(List.of(), assertInstanceOf(RoutingResult.Completed.class, fixedOnly).results());
@@ -434,21 +435,21 @@ class LibavoidEdgeRouterIntegrationTest {
 
     /** グリッドに並べたノードをジグザグに結び、固定シードの長距離辺を加えたグラフ。 */
     static RoutingRequest gridCase(int cols, int rows) {
-        List<Obstacle> obstacles = new ArrayList<>();
-        List<Rect> nodes = new ArrayList<>();
+        List<Node> nodes = new ArrayList<>();
+        List<Rect> rects = new ArrayList<>();
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
-                nodes.add(new Rect(1000 + c * 300, 1000 + r * 200, 100, 60));
+                rects.add(new Rect(1000 + c * 300, 1000 + r * 200, 100, 60));
             }
         }
-        for (int i = 0; i < nodes.size(); i++) {
-            obstacles.add(new Obstacle("N" + i, nodes.get(i)));
+        for (int i = 0; i < rects.size(); i++) {
+            nodes.add(new Node(new NodeId("N" + i), rects.get(i)));
         }
         List<RouteRequest> edges = new ArrayList<>();
         int edgeCount = 0;
-        for (int i = 0; i + 1 < nodes.size(); i++) {
-            Rect s = nodes.get(i);
-            Rect t = nodes.get(i + 1);
+        for (int i = 0; i + 1 < rects.size(); i++) {
+            Rect s = rects.get(i);
+            Rect t = rects.get(i + 1);
             boolean sameRow = s.y() == t.y();
             edges.add(new RouteRequest(new EdgeId("E" + edgeCount++),
                     new Endpoint(new NodeId("N" + i), new Point(s.x() + (sameRow ? 100 : 50), s.y() + (sameRow ? 30 : 60)),
@@ -458,18 +459,18 @@ class LibavoidEdgeRouterIntegrationTest {
         }
         Random random = new Random(42);
         for (int k = 0; k < cols * rows / 5; k++) {
-            int si = random.nextInt(nodes.size());
-            int ti = random.nextInt(nodes.size());
+            int si = random.nextInt(rects.size());
+            int ti = random.nextInt(rects.size());
             if (si == ti) {
                 continue;
             }
-            Rect s = nodes.get(si);
-            Rect t = nodes.get(ti);
+            Rect s = rects.get(si);
+            Rect t = rects.get(ti);
             edges.add(new RouteRequest(new EdgeId("E" + edgeCount++),
                     new Endpoint(new NodeId("N" + si), new Point(s.x() + 50, s.y() + 60), Side.SOUTH),
                     new Endpoint(new NodeId("N" + ti), new Point(t.x() + 50, t.y()), Side.NORTH)));
         }
-        return new RoutingRequest(obstacles, edges, List.of());
+        return new RoutingRequest(nodes, edges, List.of());
     }
 
     private static RouteResult.Routed route(RoutingRequest request, Duration timeout) {
@@ -481,7 +482,7 @@ class LibavoidEdgeRouterIntegrationTest {
                 () -> "経路が得られなかった: " + completed.results().get(0));
     }
 
-    /** 始点・終点が接続点に一致し、全区間が水平・垂直で、どの障害物の内部も通らないこと。 */
+    /** 始点・終点が接続点に一致し、全区間が水平・垂直で、どの図形の内部も通らないこと。 */
     private static void assertValid(RoutingRequest request, RouteResult.Routed routed) {
         RouteRequest edge = request.edges().stream()
                 .filter(e -> e.edgeId().equals(routed.edgeId())).findFirst().orElseThrow();
@@ -491,9 +492,9 @@ class LibavoidEdgeRouterIntegrationTest {
         assertEquals(edge.target().position().x(), route.end().x(), EPS, edge.edgeId().value() + " の終点 x");
         assertEquals(edge.target().position().y(), route.end().y(), EPS, edge.edgeId().value() + " の終点 y");
         assertTrue(route.isOrthogonal(), edge.edgeId().value() + " の全区間が水平・垂直: " + route.points());
-        for (Obstacle obstacle : request.obstacles()) {
-            assertFalse(Intersections.crossesInterior(route, obstacle.bounds()),
-                    edge.edgeId().value() + " が障害物 " + obstacle.id() + " の内部を通る: " + route.points());
+        for (RoutingShape shape : request.shapes()) {
+            assertFalse(Intersections.crossesInterior(route, shape.bounds()),
+                    edge.edgeId().value() + " が図形 " + shape.diagnosticId() + " の内部を通る: " + route.points());
         }
     }
 

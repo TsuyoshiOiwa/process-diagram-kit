@@ -4,13 +4,15 @@ import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.alg.libavoid.server.LibavoidServerPool;
 import org.eclipse.elk.graph.ElkEdge;
@@ -130,14 +132,12 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             return new RoutingResult.Completed(List.of());
         }
 
-        Map<String, Obstacle> obstaclesById = new LinkedHashMap<>();
-        for (Obstacle obstacle : request.obstacles()) {
-            obstaclesById.put(obstacle.id(), obstacle);
-        }
+        // 接続点を持てる図形だけを引く。ラベルや見出しの ID はここに現れないので、接続先に解決できない
+        Map<NodeId, Node> nodesById = request.nodesById();
         List<RouteRequest> routable = new ArrayList<>();
         Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
         for (RouteRequest edge : request.edges()) {
-            Optional<String> problem = endpointProblem(edge, obstaclesById);
+            Optional<String> problem = endpointProblem(edge, nodesById, request.shapes());
             if (problem.isPresent()) {
                 results.put(edge.edgeId(),
                         new RouteResult.Failed(edge.edgeId(), RouteFailureKind.INVALID_ENDPOINT, problem.get()));
@@ -193,7 +193,7 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             if (!polyline.isOrthogonal()) {
                 return nonOrthogonal(edge.edgeId(), polyline.points());
             }
-            Optional<String> violation = RouteValidator.validate(edge, polyline, request.obstacles());
+            Optional<String> violation = RouteValidator.validate(edge, polyline, request.shapes());
             if (violation.isPresent()) {
                 results.put(edge.edgeId(), new RouteResult.Failed(
                         edge.edgeId(), RouteFailureKind.UNSATISFIABLE_CONSTRAINT, violation.get()));
@@ -223,9 +223,10 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
                 "エッジ " + edgeId.value() + " の経路が水平・垂直でない: " + points);
     }
 
-    private static Optional<String> endpointProblem(RouteRequest edge, Map<String, Obstacle> obstaclesById) {
-        Optional<String> source = EndpointValidator.validate(edge.source(), obstaclesById);
-        Optional<String> target = EndpointValidator.validate(edge.target(), obstaclesById);
+    private static Optional<String> endpointProblem(RouteRequest edge, Map<NodeId, Node> nodesById,
+            List<? extends RoutingShape> shapes) {
+        Optional<String> source = EndpointValidator.validate(edge.source(), nodesById, shapes);
+        Optional<String> target = EndpointValidator.validate(edge.target(), nodesById, shapes);
         if (source.isPresent() && target.isPresent()) {
             return Optional.of("接続元: " + source.get() + " / 接続先: " + target.get());
         }

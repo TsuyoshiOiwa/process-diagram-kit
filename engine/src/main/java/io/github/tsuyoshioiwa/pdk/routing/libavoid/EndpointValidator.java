@@ -4,8 +4,12 @@ import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -15,6 +19,10 @@ import java.util.Optional;
  *
  * <p>libavoid-server はポートを「ノードの指定した辺上の、相対位置」として解釈する。向きと座標が
  * 合っていない接続点を渡すと、黙って別の位置に接続されてしまう。そのためここで拒否する。
+ *
+ * <p>{@link Endpoint#nodeId()} が解決するのは接続点を持てる {@link Node} だけである (ADR-0006 決定1)。
+ * 解決できない場合は、接続できない禁止領域 ({@link Obstacle}) を指しているのか、図形のどこにもない ID なのかを
+ * 理由で区別する。前者は要素の種類の指定の誤り、後者は図の指定か application の実装の誤りである。
  */
 final class EndpointValidator {
 
@@ -25,14 +33,21 @@ final class EndpointValidator {
     }
 
     /**
-     * 接続点を検証する。
+     * 接続点を検証する。ノードが見つかれば、接続点がそのノードの本体の {@link Endpoint#side()} の辺上にあるかを
+     * 確認する (許容誤差 {@link #TOLERANCE})。
      *
-     * @return 不正な場合だけその理由。正しい場合は空
+     * @param endpoint  検証する接続点
+     * @param nodesById 接続点を持てる図形を ID で引いたもの ({@code RoutingRequest.nodesById()})
+     * @param shapes    要求の図形の一覧。ノードが見つからないときに、接続できない要素を指しているかどうかの
+     *                  確認にだけ使う
+     * @return 不正な場合だけその理由。理由には指定された要素IDを含む。正しい場合は空
      */
-    static Optional<String> validate(Endpoint endpoint, Map<String, Obstacle> obstaclesById) {
-        Obstacle node = obstaclesById.get(endpoint.nodeId().value());
+    static Optional<String> validate(Endpoint endpoint, Map<NodeId, Node> nodesById,
+            List<? extends RoutingShape> shapes) {
+        NodeId nodeId = endpoint.nodeId();
+        Node node = nodesById.get(nodeId);
         if (node == null) {
-            return Optional.of("ノード " + endpoint.nodeId().value() + " が障害物に含まれない");
+            return Optional.of(unresolvedReason(nodeId, shapes));
         }
         Rect bounds = node.bounds();
         Point position = endpoint.position();
@@ -48,9 +63,19 @@ final class EndpointValidator {
                     && position.y() >= bounds.y() - TOLERANCE && position.y() <= bounds.bottom() + TOLERANCE;
         };
         if (!onEdge) {
-            return Optional.of("接続点 (" + position.x() + ", " + position.y() + ") がノード " + endpoint.nodeId().value()
+            return Optional.of("接続点 (" + position.x() + ", " + position.y() + ") がノード " + nodeId.value()
                     + " " + bounds + " の " + side + " 辺上にない");
         }
         return Optional.empty();
+    }
+
+    /** 接続点を持てる図形の中に ID がないときの理由。接続できない禁止領域の ID か、どこにもない ID かを区別する。 */
+    private static String unresolvedReason(NodeId nodeId, List<? extends RoutingShape> shapes) {
+        for (RoutingShape shape : shapes) {
+            if (shape instanceof Obstacle && shape.diagnosticId().equals(nodeId.value())) {
+                return "要素 " + nodeId.value() + " は接続点を持てない要素 (接続できない禁止領域) を指している";
+            }
+        }
+        return "ノード " + nodeId.value() + " が接続可能な図形にない";
     }
 }

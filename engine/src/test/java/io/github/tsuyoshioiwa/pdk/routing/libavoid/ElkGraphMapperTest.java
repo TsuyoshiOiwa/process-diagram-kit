@@ -41,6 +41,9 @@ class ElkGraphMapperTest {
 
         List<ElkNode> children = mapped.root().getChildren();
         assertEquals(3, children.size());
+        // 図形の入力順 (A、B、ラベル) のままノードになる
+        assertEquals(List.of("A", "B", "GTW-001002.label"),
+                children.stream().map(ElkNode::getIdentifier).toList());
         ElkNode a = children.get(0);
         assertEquals("A", a.getIdentifier());
         assertEquals(0 + OFFSET, a.getX());
@@ -53,6 +56,7 @@ class ElkGraphMapperTest {
         assertEquals(90 + OFFSET, label.getY());
         assertEquals(128, label.getWidth());
         assertEquals(40, label.getHeight());
+        assertEquals(0, label.getPorts().size(), "接続できない禁止領域にはポートがない");
         // ルートは内容を囲む大きさにする (ELK は配線後にルートを広げ得るが、子は動かさない)
         assertEquals(500 + OFFSET, mapped.root().getWidth());
         assertEquals(140 + OFFSET, mapped.root().getHeight());
@@ -133,9 +137,20 @@ class ElkGraphMapperTest {
     void 障害物にないノードの接続点は変換時に拒否する() {
         RouteRequest bad = new RouteRequest(RoutingFixtures.F3, RoutingFixtures.PORT_UNKNOWN_NODE,
                 RoutingFixtures.PORT_B);
-        RoutingRequest withBad = new RoutingRequest(RoutingFixtures.controlCase().obstacles(), List.of(bad), List.of());
+        RoutingRequest withBad = new RoutingRequest(RoutingFixtures.controlCase().shapes(), List.of(bad), List.of());
 
         assertThrows(IllegalArgumentException.class, () -> ElkGraphMapper.toElk(withBad, withBad.edges(), OFFSET));
+    }
+
+    @Test
+    void 接続できない禁止領域を指す接続点は変換時に拒否する() {
+        // EndpointValidator を通らずに mapper を呼んだ場合でも、ラベルの ElkNode にポートは作れない
+        RouteRequest bad = new RouteRequest(RoutingFixtures.F3, RoutingFixtures.PORT_A, RoutingFixtures.PORT_ON_LABEL);
+        RoutingRequest withBad = new RoutingRequest(RoutingFixtures.labelCase().shapes(), List.of(bad), List.of());
+
+        IllegalArgumentException rejection = assertThrows(IllegalArgumentException.class,
+                () -> ElkGraphMapper.toElk(withBad, withBad.edges(), OFFSET));
+        assertTrue(rejection.getMessage().contains("GTW-001002.label"), rejection.getMessage());
     }
 
     @Test
