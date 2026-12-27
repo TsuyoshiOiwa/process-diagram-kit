@@ -2,9 +2,14 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
+import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
+import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
+import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
@@ -30,6 +35,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -243,6 +249,150 @@ class LibavoidEdgeRouterTest {
                 new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(RoutingFixtures.labelCase()));
 
         assertEquals(6, assertInstanceOf(RouteResult.Routed.class, completed.results().get(0)).route().points().size());
+    }
+
+    // ---- 小数座標の復元誤差。座標系を平行移動して戻すと、端点の小数座標に丸め誤差が生じる ----
+
+    /** A: [0, 0, 100.1, 60]。右端が小数で、平行移動から戻すと丸め誤差が生じる。 */
+    private static final Obstacle FRACTIONAL_A = new Obstacle("A", new Rect(0, 0, 100.1, 60));
+    /** B: [400, 0, 100, 60]。 */
+    private static final Obstacle FRACTIONAL_B = new Obstacle("B", new Rect(400, 0, 100, 60));
+    /** A の EAST (100.1, 30)。 */
+    private static final Endpoint FRACTIONAL_A_EAST = new Endpoint(new NodeId("A"), new Point(100.1, 30), Side.EAST);
+    /** B の WEST (400, 30)。 */
+    private static final Endpoint FRACTIONAL_B_WEST = new Endpoint(new NodeId("B"), new Point(400, 30), Side.WEST);
+
+    /** A の EAST から B の WEST への辺 1 本。 */
+    private static RoutingRequest fractionalCase() {
+        return new RoutingRequest(List.of(FRACTIONAL_A, FRACTIONAL_B),
+                List.of(new RouteRequest(RoutingFixtures.F1, FRACTIONAL_A_EAST, FRACTIONAL_B_WEST)), List.of());
+    }
+
+    /** 結果が Completed なら、最初の辺の結果を返す。 */
+    private static RouteResult firstResult(RoutingResult result) {
+        return assertInstanceOf(RoutingResult.Completed.class, result, () -> "配線が完了しなかった: " + result)
+                .results().get(0);
+    }
+
+    /** 最初の辺が配線されていればその経路を返す。 */
+    private static RouteResult.Routed routed(RoutingResult result) {
+        RouteResult first = firstResult(result);
+        return assertInstanceOf(RouteResult.Routed.class, first, () -> "経路が得られなかった: " + first);
+    }
+
+    /** 最初の辺が辺単位の失敗ならそれを返す。 */
+    private static RouteResult.Failed edgeFailure(RoutingResult result) {
+        RouteResult first = firstResult(result);
+        return assertInstanceOf(RouteResult.Failed.class, first, () -> "辺単位の失敗ではなかった: " + first);
+    }
+
+    @Test
+    void 復元した始点の小数誤差は接続点に合わせて直線を受け入れる() {
+        FakeServer server = new FakeServer();
+        // 平行移動後の座標系で (1100.1, 1030) → (1400, 1030)。戻すと始点 X は 100.1 + 1000 - 1000 =
+        // 100.09999999999991 となり、A の右端 (100.1) より内側に落ちる。
+        server.routes.put("F1", straight(100.1, 30, 400, 30));
+
+        RouteResult.Routed f1 = routed(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(fractionalCase()));
+
+        assertEquals(new Point(100.1, 30), f1.route().start(), "始点は要求の Point に一致");
+        assertEquals(new Point(400, 30), f1.route().end(), "終点は要求の Point に一致");
+        assertEquals(Polyline.of(new Point(100.1, 30), new Point(400, 30)), f1.route());
+    }
+
+    @Test
+    void 逆向きの辺では終点側の小数誤差を補正する() {
+        FakeServer server = new FakeServer();
+        // B の WEST (400, 30) から A の EAST (100.1, 30) へ。誤差が生じるのは終点。
+        RouteRequest reverse = new RouteRequest(RoutingFixtures.F1, FRACTIONAL_B_WEST, FRACTIONAL_A_EAST);
+        RoutingRequest request = new RoutingRequest(List.of(FRACTIONAL_A, FRACTIONAL_B), List.of(reverse), List.of());
+        server.routes.put("F1", straight(400, 30, 100.1, 30));
+
+        RouteResult.Routed f1 = routed(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(new Point(400, 30), f1.route().start());
+        assertEquals(new Point(100.1, 30), f1.route().end(), "終点は要求の Point に一致");
+    }
+
+    @Test
+    void Y軸方向の小数座標でも始点を補正する() {
+        // T: [0, 0, 100, 100.1] の下端が小数。U: [0, 400, 100, 100]。
+        Obstacle top = new Obstacle("T", new Rect(0, 0, 100, 100.1));
+        Obstacle bottom = new Obstacle("U", new Rect(0, 400, 100, 100));
+        RouteRequest edge = new RouteRequest(RoutingFixtures.F1,
+                new Endpoint(new NodeId("T"), new Point(50, 100.1), Side.SOUTH),
+                new Endpoint(new NodeId("U"), new Point(50, 400), Side.NORTH));
+        FakeServer server = new FakeServer();
+        // 平行移動後は (1050, 1100.1) → (1050, 1400)。戻すと始点 Y は 100.09999999999991。
+        server.routes.put("F1", straight(50, 100.1, 50, 400));
+
+        RouteResult.Routed f1 = routed(new LibavoidEdgeRouter(server, Duration.ofSeconds(1))
+                .route(new RoutingRequest(List.of(top, bottom), List.of(edge), List.of())));
+
+        assertEquals(new Point(50, 100.1), f1.route().start(), "始点は要求の Point に一致");
+        assertEquals(new Point(50, 400), f1.route().end());
+    }
+
+    @Test
+    void 許容差を超えて外へずれた始点は補正せず端点不一致で失敗する() {
+        FakeServer server = new FakeServer();
+        // 始点だけを外側へ 0.00001px ずらす。直交は保たれ、A の内部も通らない。
+        server.routes.put("F1", straight(100.10001, 30, 400, 30));
+
+        RouteResult.Failed f1 = edgeFailure(
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(fractionalCase()));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertTrue(f1.reason().contains("始点"), f1.reason());
+        assertFalse(f1.reason().contains("障害物"), "失敗の原因は端点不一致だけ: " + f1.reason());
+    }
+
+    @Test
+    void 補正後も途中の障害物への内部侵入は検出する() {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100.1, 30, 400, 30));
+        // 直線 (y = 30) が途中で横切る障害物 [200, 20, 20, 20]。
+        Obstacle middle = new Obstacle("mid", new Rect(200, 20, 20, 20));
+        RoutingRequest request = new RoutingRequest(List.of(FRACTIONAL_A, FRACTIONAL_B, middle),
+                fractionalCase().edges(), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertTrue(f1.reason().contains("mid"), f1.reason());
+        assertFalse(f1.reason().contains("A"), "補正した始点は A の境界上で、A の内部は通らない: " + f1.reason());
+    }
+
+    @Test
+    void 補正で元の非直交応答を隠さない() {
+        FakeServer server = new FakeServer();
+        // 両端は許容誤差 (1e-6) 内で接続点に一致するが、線分は Y 方向へ 0.0000016px 傾いている。
+        // 端点だけ合わせれば直交に見えるので、補正の前に元の応答を検査する。
+        server.routes.put("F1", straight(100.1, 30.0000008, 400, 29.9999992));
+
+        RoutingResult result = new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(fractionalCase());
+
+        RoutingResult.Failed failed = assertInstanceOf(RoutingResult.Failed.class, result,
+                () -> "グラフ全体の失敗ではなかった: " + result);
+        assertEquals(RoutingFailureKind.PROTOCOL_ERROR, failed.kind());
+    }
+
+    @Test
+    void 補正後に水平垂直でなくなる点列は成功として返さない() {
+        // 要求された終点は始点から Y 方向へ 0.0000022px ずれており、直交判定の許容誤差 (1e-6) を超える。
+        Endpoint tiltedTarget = new Endpoint(new NodeId("B"), new Point(400, 30.0000022), Side.WEST);
+        RoutingRequest request = new RoutingRequest(List.of(FRACTIONAL_A, FRACTIONAL_B),
+                List.of(new RouteRequest(RoutingFixtures.F1, FRACTIONAL_A_EAST, tiltedTarget)), List.of());
+        FakeServer server = new FakeServer();
+        // 応答は両端とも許容誤差内にあり、線分は水平 (ずれ 0.0000006px)。
+        // 端点を要求の座標に合わせると直交しなくなるので、成功として返さない。
+        server.routes.put("F1", straight(100.1, 30.0000008, 400, 30.0000014));
+
+        RoutingResult result = new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request);
+
+        RoutingResult.Failed failed = assertInstanceOf(RoutingResult.Failed.class, result,
+                () -> "グラフ全体の失敗ではなかった: " + result);
+        assertEquals(RoutingFailureKind.PROTOCOL_ERROR, failed.kind());
     }
 
     @Test

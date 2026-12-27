@@ -1,5 +1,6 @@
 package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
+import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
@@ -47,7 +48,10 @@ import java.util.Optional;
  *       {@code omitNodeMicroLayout} を指定し、配線の前後でノードとポートの位置・寸法が変わらないことを検証する。</li>
  *   <li><b>返った経路を検証する。</b> libavoid は経路を見つけられないとき、失敗を返さず障害物を横切る
  *       直線を返す。接続点への一致と硬い障害物の非通過を {@link RouteValidator} で確認し、
- *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする。</li>
+ *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする。始点・終点は、
+ *       平行移動から戻したときの丸め誤差 (例: {@code 100.1 + 1000 - 1000}) を許容誤差内だけ接続点に
+ *       合わせてから検証する ({@link RouteValidator#snapEndpoints})。補正で非直交の応答を隠さないよう、
+ *       補正の前後で直交性を検査する。</li>
  *   <li><b>固定経路は渡さない。</b> server プロトコルに固定経路を指定する指令がない。細い矩形の障害物として
  *       渡すと交差まで禁じられ、接続点に触れるときは経路が直線に退化することを確認したため、PoC では
  *       {@code fixedRoutes} を配線に使わない (設計判断は ADR に残す)。</li>
@@ -179,10 +183,15 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
                 return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
                         "応答にエッジ " + edge.edgeId().value() + " の経路がない");
             }
-            Polyline polyline = route.get();
+            Polyline raw = route.get();
+            if (!raw.isOrthogonal()) {
+                // 端点の補正で隠さない。非直交の応答は補正の前にグラフ全体の失敗にする。
+                return nonOrthogonal(edge.edgeId(), raw.points());
+            }
+            // 平行移動から戻した端点の丸め誤差を接続点に合わせる。中間点は変わらない。
+            Polyline polyline = RouteValidator.snapEndpoints(edge, raw);
             if (!polyline.isOrthogonal()) {
-                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
-                        "エッジ " + edge.edgeId().value() + " の経路が水平・垂直でない: " + polyline.points());
+                return nonOrthogonal(edge.edgeId(), polyline.points());
             }
             Optional<String> violation = RouteValidator.validate(edge, polyline, request.obstacles());
             if (violation.isPresent()) {
@@ -206,6 +215,12 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             ordered.add(result);
         }
         return new RoutingResult.Completed(ordered);
+    }
+
+    /** 水平・垂直でない経路は、配線エンジンとの約束が守られていないことを示すのでグラフ全体の失敗にする。 */
+    private static RoutingResult.Failed nonOrthogonal(EdgeId edgeId, List<Point> points) {
+        return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
+                "エッジ " + edgeId.value() + " の経路が水平・垂直でない: " + points);
     }
 
     private static Optional<String> endpointProblem(RouteRequest edge, Map<String, Obstacle> obstaclesById) {

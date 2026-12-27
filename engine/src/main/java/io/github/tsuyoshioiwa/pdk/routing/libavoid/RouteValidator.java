@@ -22,6 +22,11 @@ import java.util.Optional;
  * <p>接続元・接続先のノードも障害物として渡されるため、経路の始点・終点はそれらの境界に触れる。
  * 内部を通ったかだけを判定し、境界への接触は違反としない (許容接触を業務上の規則で判断するのは
  * validation の責務)。
+ *
+ * <p>座標系を平行移動して配線エンジンへ渡して戻すと、小数を含む座標に丸め誤差が生じる
+ * (例: {@code 100.1 + 1000 - 1000} は {@code 100.09999999999991})。そのまま検証すると、接続点に
+ * 一致している始点・終点が接続元・接続先の内部に入ったと判定される。検証の前に {@link #snapEndpoints} で
+ * 許容誤差内の端点を接続点の座標に合わせる。矩形の縮小や座標の丸めは行わず、内部判定は厳密なまま使う。
  */
 final class RouteValidator {
 
@@ -29,10 +34,31 @@ final class RouteValidator {
     }
 
     /**
+     * 経路の始点・終点を接続点に合わせる。X・Y ともに接続点との差が {@link EndpointValidator#TOLERANCE} 以下の
+     * 端点だけを要求の座標に置き換え、中間点はそのまま保つ。許容誤差を超えた端点は置き換えない
+     * (検証で不一致として検出する)。{@code route} は変更しない。
+     *
+     * @param edge  依頼した辺
+     * @param route 返った経路
+     * @return 端点を合わせた新しい経路
+     */
+    static Polyline snapEndpoints(RouteRequest edge, Polyline route) {
+        List<Point> points = new ArrayList<>(route.points());
+        points.set(0, aligned(route.start(), edge.source().position()));
+        points.set(points.size() - 1, aligned(route.end(), edge.target().position()));
+        return new Polyline(points);
+    }
+
+    /** {@code actual} が {@code requested} に一致 (許容誤差内) なら {@code requested}、そうでなければ {@code actual}。 */
+    private static Point aligned(Point actual, Point requested) {
+        return samePoint(actual, requested) ? requested : actual;
+    }
+
+    /**
      * 経路を検証する。
      *
      * @param edge      依頼した辺
-     * @param route     返った経路
+     * @param route     返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
      * @param obstacles 硬い障害物の一覧 (接続点を持つノードを含む)
      * @return 違反している場合だけその理由。制約を満たしていれば空
      */

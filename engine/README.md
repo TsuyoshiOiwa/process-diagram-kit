@@ -134,12 +134,12 @@ flowchart TD
 - 実際の配線プロセスを起動する結合試験と、経路を直接与える幾何の単体試験を区別する。外部プロセスが起動しなかった場合は結合試験を未検証とする。
 - Maven設定後はリポジトリルートで `mvn -f engine/pom.xml verify` を実行する。結合試験が対象に含まれたか、試験レポートで件数とスキップを確認する。
 
-設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
+設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
 
 
 ## 6. 現在の実装状況 (2026-12-27)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、validation、diagram、registry、process、application、cli) は未着手。計画は `docs/plans/poc-phase1-libavoid-routing.md`、実測に基づく判断は `docs/adr/0003-java-diagram-engine.md`。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、validation、diagram、registry、process、application、cli) は未着手。計画は `docs/plans/poc-phase1-libavoid-routing.md`、実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`)。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
@@ -166,7 +166,7 @@ flowchart TD
 3. 配線する辺を ELK のグラフに変換する (下記「ELK のグラフへの変換」)。
 4. `LibavoidLayoutProvider.layout()` を1回呼ぶ。例外は `LibavoidFailureClassifier` が `RoutingFailureKind` に分類し、グラフ全体の失敗1件で返す。
 5. 配線の前後でノードとポートの位置・寸法をビット単位で比べ、変わっていれば `PROTOCOL_ERROR` にする。
-6. 入力の辺の順序で経路を読み出す。応答に辺がなければ、座標が有限でなければ、全区間が水平・垂直でなければ `PROTOCOL_ERROR` (グラフ全体)。始点・終点が接続点に一致しない、またはどの障害物の内部を通る辺は `UNSATISFIABLE_CONSTRAINT` (その辺だけ)。
+6. 入力の辺の順序で経路を読み出す。応答に辺がなければ、座標が有限でなければ、全区間が水平・垂直でなければ `PROTOCOL_ERROR` (グラフ全体)。次に、接続点との差が X・Y ともに 1e-6 px 以下の始点・終点だけを要求の接続点の座標に合わせる (中間点はそのまま。下記「座標の平行移動による端点の丸め誤差」参照、ADR-0004)。補正した点列で直交性をもう一度検査し、始点・終点が接続点に一致しない、またはどの障害物の内部を通る辺は `UNSATISFIABLE_CONSTRAINT` (その辺だけ)。
 7. 要求ごとに ELK のプロセスプールを破棄する (プロセス終了、一時ファイル削除、Watchdog スレッドの停止)。`close()` は冪等で、通常は呼ぶ必要がない。
 8. 配線は JVM 内で直列化する (ELK のプールが静的に共有されるため)。`fixedRoutes` は配線に使わない (「固定経路」参照)。
 
@@ -274,6 +274,14 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 - 同じポートから出る同じ接続先の2辺などでは、始点・終点が図形の中心付近にずれた直線 ((1050,110)→(1450,110)、A と B の内部を通る) が返ることがあった。
 - このため `NO_ROUTE` は発生しない。アダプターは返却経路を検証し、侵っていれば `UNSATISFIABLE_CONSTRAINT` にする (ADR-0002 の未決定事項を解決)。
 
+**座標の平行移動による端点の丸め誤差 (2026-12-27 実測、ADR-0004)**
+
+- A [0, 0, 100.1, 60] の EAST (100.1, 30) から B [400, 0, 100, 60] の WEST (400, 30) への直線を配線すると、server は平行移動後の座標で `1100.1,1030 → 1400,1030` を返す。オフセット (1000) を戻すと始点 X は `100.1 + 1000 - 1000 = 100.09999999999991` となり、A の右端より 8.5e-14 px 内側に落ちる。
+- 修正前は、始点が接続点に一致している (許容 1e-6) のに最初の線分が A の内部を通ると判定され、正しい直線が `UNSATISFIABLE_CONSTRAINT` になっていた。
+- アダプターは、接続点との差が X・Y ともに `EndpointValidator.TOLERANCE` (1e-6) 以下の始点・終点だけを要求の座標に置き換えてから検証する (`RouteValidator.snapEndpoints`)。中間点、矩形、`Intersections` の内部判定、`COORDINATE_OFFSET` は変えない。矩形の縮小、接続元・接続先ノードの検査除外、一律の座標丸めは行わない。
+- 補正の前に読み取った経路の直交性を検査するので、傾いた応答を補正で隠すことはない。補正後に直交しなくなる点列は `PROTOCOL_ERROR` になり、成功として返さない。許容誤差を超えた端点のずれ (例: 0.00001 px) は補正せず、端点不一致で失敗する。
+- 実プロセスで確認したのは上記の A → B の 1 ケース (返却始点は要求の `Point` とビット単位で一致)。Y 方向の小数座標、逆向きの辺 (終点側)、途中の障害物、補正後に非直交となる点列は、偽の呼び出しで同じ平行移動の演算を通す単体試験 (`LibavoidEdgeRouterTest`) で固定している。
+
 **再現性 (2026-12-27 実測、同一 JVM 内で同一入力を反復)**
 
 | グラフ | プール再利用 (同一プロセス) | 要求ごとに新規プロセス |
@@ -310,14 +318,14 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 
 ### 試験結果 (2026-12-27)
 
-`mvn -f engine/pom.xml verify` は BUILD SUCCESS。試験 105 件、失敗 0、スキップ 0。うち結合試験 (`LibavoidEdgeRouterIntegrationTest`) 13 件が実際にネイティブ実行ファイルを起動した。レポート (`engine/target/surefire-reports/TEST-...IntegrationTest.xml`) には各ケースの経路 (`control:`、`label:` など) と性能測定の出力が残る。
+`mvn -f engine/pom.xml verify` は BUILD SUCCESS。試験 112 件、失敗 0、スキップ 0。うち結合試験 (`LibavoidEdgeRouterIntegrationTest`) 13 件が実際にネイティブ実行ファイルを起動した。レポート (`engine/target/surefire-reports/TEST-...IntegrationTest.xml`) には各ケースの経路 (`control:`、`label:` など) と性能測定の出力が残る。
 
 | 対照 | 件数 | 内容 |
 |---|---:|---|
 | `geometry` 単体試験 | 26 | `Segment`、`Intersections` (直線は禁止領域を通る、上・下の迂回は通らない、境界に触れるだけなら通らない、接続元・接続先の境界接触は誤検出しない)、`Polyline`、`Rect` |
 | `routing` 単体試験 | 23 | 既存の型の試験。`RoutingRequest` の構築時検査 (`edges` / `fixedRoutes` それぞれのエッジID重複、null のリストと要素)、`RoutingResult` の検査 |
 | `ElkGraphMapperTest` | 10 | 平行移動、ポートの相対座標と向き、ポート共有、経路の読み出し、不変チェック。プロセスなし |
-| `LibavoidEdgeRouterTest` | 24 | 偽のレイアウト呼び出しで経路を差し込む。結果の順序、応答欠落、横切る経路、斜めの経路、非有限座標、ノード移動、`INVALID_ENDPOINT`、プロセスを起動しない場合 (空、固定経路のみ、障害物のみ) |
+| `LibavoidEdgeRouterTest` | 31 | 偽のレイアウト呼び出しで経路を差し込む。結果の順序、応答欠落、横切る経路、斜めの経路、非有限座標、ノード移動、`INVALID_ENDPOINT`、プロセスを起動しない場合 (空、固定経路のみ、障害物のみ)、小数座標の端点補正 (始点・終点、X・Y 方向、許容誤差外、途中の障害物、補正による非直交の隠蔽なし) |
 | `LibavoidFailureClassifierTest` | 9 | ELK の例外文言と種別の対応。プロセスなし |
 | `LibavoidEdgeRouterIntegrationTest` | 13 | 実プロセス。下表 |
 
@@ -358,7 +366,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 | エッジの入力順による配線結果の変化 | なし (同一ポートから出る 2 辺で確認)。辺ごとの経路は同一、結果は入力順 |
 | 同一ポートから複数辺が出る場合の挙動 | 2 辺 (別接続先) は始点側の区間を共有し、それぞれ有効。同一接続先の 2 辺はプロセス再利用時に片方が退化した直線になることがあり、新規プロセスでは 2 本が完全に重なる直線になった。`UNSATISFIABLE_CONSTRAINT` にはならない |
 | 固定経路のみで構成されたグラフ | プロセスを起動しない (呼び出し回数 0 で確認) |
-| 接続元・接続先の障害物との接触判定 | 内部交差の判定だけなので、境界に載る始点・終点は侵入と誤判定しない (単体試験と実プロセスの経路で確認) |
+| 接続元・接続先の障害物との接触判定 | 内部交差の判定だけなので、境界に載る始点・終点は侵入と誤判定しない (単体試験と実プロセスの経路で確認)。ただし小数座標の接続点は平行移動から戻すときの丸め誤差で境界の内側に落ち、誤判定になった。許容誤差内の端点を接続点に合わせてから検証するように修正した (ADR-0004、「座標の平行移動による端点の丸め誤差」参照) |
 | 配線後の座標丸めによる制約違反 | 未検証。丸めは実装していない。libavoid は nudge で小数座標を返すことがある (例: 2727.33)。`shapeBufferDistance` = 4 の余裕があるので整数丸めでも障害物侵入は起きにくいと期待できるが、測っていない |
 
 ### 性能 (2026-12-27)
