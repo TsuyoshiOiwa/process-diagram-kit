@@ -7,3 +7,6 @@ tmp/
 # エディタ・OS
 *.tmp
 .DS_Store
+
+# Java エンジンのビルド成果物 (engine/)
+engine/target/
