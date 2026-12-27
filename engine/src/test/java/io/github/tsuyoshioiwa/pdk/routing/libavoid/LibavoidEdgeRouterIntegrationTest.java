@@ -22,8 +22,14 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,6 +61,99 @@ class LibavoidEdgeRouterIntegrationTest {
 
         int invocations() {
             return roots.size();
+        }
+    }
+
+    /**
+     * 辺1本の結果のうち、反復間で比べるもの。成功は始点・全折れ点・終点の点列を丸めず順序も含めて持ち、
+     * 失敗は種別だけを持つ。理由の文言は反復ごとに変わり得るので比較外。
+     */
+    private sealed interface EdgeOutcome permits EdgeOutcome.Routed, EdgeOutcome.Failed {
+
+        static EdgeOutcome of(RouteResult result) {
+            return switch (result) {
+                case RouteResult.Routed routed -> new Routed(routed.route().points());
+                case RouteResult.Failed failed -> new Failed(failed.kind());
+            };
+        }
+
+        record Routed(List<Point> points) implements EdgeOutcome {
+        }
+
+        record Failed(RouteFailureKind kind) implements EdgeOutcome {
+        }
+    }
+
+    /** 1 回の配線結果のうち、反復間で比べるもの。辺ごとの {@link EdgeOutcome} を入力と同じ順序で持つ。 */
+    private record IterationSnapshot(Map<EdgeId, EdgeOutcome> outcomes) {
+
+        IterationSnapshot {
+            outcomes = Collections.unmodifiableMap(new LinkedHashMap<>(outcomes));
+        }
+
+        static IterationSnapshot of(RoutingResult.Completed completed) {
+            Map<EdgeId, EdgeOutcome> outcomes = new LinkedHashMap<>();
+            for (RouteResult result : completed.results()) {
+                outcomes.put(result.edgeId(), EdgeOutcome.of(result));
+            }
+            return new IterationSnapshot(outcomes);
+        }
+
+        int routedCount() {
+            return (int) outcomes.values().stream().filter(EdgeOutcome.Routed.class::isInstance).count();
+        }
+
+        int failedCount() {
+            return outcomes.size() - routedCount();
+        }
+
+        /** 失敗辺の種別と件数。失敗がなければ空。 */
+        Map<RouteFailureKind, Integer> failureKinds() {
+            Map<RouteFailureKind, Integer> kinds = new EnumMap<>(RouteFailureKind.class);
+            for (EdgeOutcome outcome : outcomes.values()) {
+                if (outcome instanceof EdgeOutcome.Failed(var kind)) {
+                    kinds.merge(kind, 1, Integer::sum);
+                }
+            }
+            return kinds;
+        }
+
+        String summary() {
+            return "routed=" + routedCount() + " failed=" + failedCount()
+                    + (failureKinds().isEmpty() ? "" : " " + failureKinds());
+        }
+
+        /**
+         * 結果の内容からの指紋。別の実行・環境と記録を照合するためだけに使い、合否には使わない
+         * (反復間の比較は {@link #differencesFrom} が点列そのもので行う)。
+         */
+        String fingerprint() {
+            StringBuilder content = new StringBuilder();
+            for (Map.Entry<EdgeId, EdgeOutcome> entry : outcomes.entrySet()) {
+                content.append(entry.getKey().value()).append('=').append(entry.getValue()).append('\n');
+            }
+            return Integer.toHexString(content.toString().hashCode());
+        }
+
+        /** 別の反復と辺ごとに比べ、差異のある辺の説明 (EdgeId、初回、今回) を返す。一致していれば空。 */
+        List<String> differencesFrom(IterationSnapshot other) {
+            List<String> differences = new ArrayList<>();
+            for (Map.Entry<EdgeId, EdgeOutcome> entry : outcomes.entrySet()) {
+                EdgeOutcome current = other.outcomes.get(entry.getKey());
+                if (!entry.getValue().equals(current)) {
+                    differences.add(entry.getKey().value() + ": 初回=" + entry.getValue() + " 今回=" + current);
+                }
+            }
+            return differences;
+        }
+    }
+
+    /** 配線 1 回の測定値。{@code millis} は {@code route()} の所要時間で、成否の集計は終了時刻を取ったあとに付ける。 */
+    private record Measurement(long millis, IterationSnapshot snapshot) {
+
+        @Override
+        public String toString() {
+            return millis + "ms " + snapshot.summary();
         }
     }
 
@@ -114,6 +213,36 @@ class LibavoidEdgeRouterIntegrationTest {
         for (int i = 0; i < 3; i++) {
             assertEquals(first, route(request, Duration.ofSeconds(10)).route(), i + " 回目");
         }
+    }
+
+    @Test
+    void 同一JVMで同じ要求を10回配線すると辺ごとの結果が初回と一致する() {
+        // 上の反復は 1 辺だけなので、複数辺のグラフで結果が揺れる退行を見落とす。
+        // ここでは複数辺のグラフを同じ JVM で初回込み 10 回配線し、成功辺の点列と失敗辺の種別を辺ごとに比べる。
+        // 比較範囲は同一環境・同一実行中に限る。別 OS 用の期待点列は作らず、実行時間を合否に含めない。
+        final int iterations = 10;
+        RoutingRequest request = gridCase(10, 10);
+        List<EdgeId> expectedIds = request.edges().stream().map(RouteRequest::edgeId).toList();
+        // 既定の実プロセス。プールの破棄は route() が要求ごとに行うので、反復の途中で close() しない。
+        LibavoidEdgeRouter router = new LibavoidEdgeRouter();
+
+        IterationSnapshot first = routeChecked(router, request, expectedIds, 1);
+        assertTrue(first.routedCount() > 1, () -> "初回に複数の Routed がない: " + first.summary());
+
+        Set<IterationSnapshot> distinct = new HashSet<>();
+        distinct.add(first);
+        for (int iteration = 2; iteration <= iterations; iteration++) {
+            IterationSnapshot current = routeChecked(router, request, expectedIds, iteration);
+            distinct.add(current);
+            List<String> differences = first.differencesFrom(current);
+            assertTrue(differences.isEmpty(),
+                    iteration + " 回目: 初回と結果が違う辺が " + differences.size() + " 本\n" + String.join("\n", differences));
+        }
+        // 05c 向けの記録: 反復回数、入力規模、結果の種類数、実行環境。指紋は別の実行・環境との照合用で、合否には使わない。
+        System.out.println("repeatability (same JVM, fresh process per request): grid 10x10 nodes="
+                + request.obstacles().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
+                + ", distinct results=" + distinct.size() + ", " + first.summary()
+                + ", first fingerprint=" + first.fingerprint() + ", " + environment());
     }
 
     @Test
@@ -210,27 +339,27 @@ class LibavoidEdgeRouterIntegrationTest {
 
     @Test
     void 性能を記録する() {
-        // 主張はない。所要時間を試験レポートに残す (README §6 に転記)。
+        // 主張はない。所要時間と辺ごとの成否 (成功数・失敗数と種別) を試験レポートに残す (README §6 に転記)。
         RoutingRequest label = RoutingFixtures.labelCase();
         RoutingRequest grid10 = gridCase(10, 10);
         RoutingRequest grid20 = gridCase(20, 20);
         LibavoidEdgeRouter router = new LibavoidEdgeRouter();
 
-        List<Long> labelTimes = new ArrayList<>();
+        List<Measurement> labelRuns = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            labelTimes.add(timeMillis(router, label));
+            labelRuns.add(measure(router, label));
         }
-        List<Long> grid10Times = new ArrayList<>();
+        List<Measurement> grid10Runs = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            grid10Times.add(timeMillis(router, grid10));
+            grid10Runs.add(measure(router, grid10));
         }
-        List<Long> grid20Times = new ArrayList<>();
+        List<Measurement> grid20Runs = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            grid20Times.add(timeMillis(router, grid20));
+            grid20Runs.add(measure(router, grid20));
         }
-        System.out.println("performance (ms, fresh process per request): label 1 edge=" + labelTimes
-                + ", grid 10x10 edges=" + grid10.edges().size() + " " + grid10Times
-                + ", grid 20x20 edges=" + grid20.edges().size() + " " + grid20Times);
+        System.out.println("performance (fresh process per request): label 1 edge=" + labelRuns
+                + ", grid 10x10 edges=" + grid10.edges().size() + " " + grid10Runs
+                + ", grid 20x20 edges=" + grid20.edges().size() + " " + grid20Runs);
     }
 
     @Test
@@ -263,12 +392,44 @@ class LibavoidEdgeRouterIntegrationTest {
         return "libavoid-server-linux";
     }
 
-    private static long timeMillis(LibavoidEdgeRouter router, RoutingRequest request) {
+    /**
+     * 配線 1 回の所要時間と辺ごとの成否を測る。計測区間は {@code route()} だけにして、集計は終了時刻を取ったあとに行う。
+     * グラフ全体の失敗は集計せず試験失敗とする。
+     */
+    private static Measurement measure(LibavoidEdgeRouter router, RoutingRequest request) {
         long start = System.nanoTime();
         RoutingResult result = router.route(request);
         long elapsed = (System.nanoTime() - start) / 1_000_000;
-        assertInstanceOf(RoutingResult.Completed.class, result);
-        return elapsed;
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class, result,
+                () -> "配線が完了しなかった: " + result);
+        return new Measurement(elapsed, IterationSnapshot.of(completed));
+    }
+
+    /**
+     * 配線して、反復のたびに成立つべき条件を確認する。完了していること、結果の ID 列が入力と同じこと
+     * (欠落・重複・順序違いの検出。件数は要求から取る)、成功数と失敗数の合計が要求辺数に等しいこと、全辺が失敗していないこと。
+     */
+    private static IterationSnapshot routeChecked(LibavoidEdgeRouter router, RoutingRequest request,
+            List<EdgeId> expectedIds, int iteration) {
+        RoutingResult result = router.route(request);
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class, result,
+                () -> iteration + " 回目が完了しなかった: " + result);
+        assertEquals(expectedIds, completed.results().stream().map(RouteResult::edgeId).toList(),
+                () -> iteration + " 回目: 結果の ID 列が入力と違う (欠落・重複・順序違い)");
+        IterationSnapshot snapshot = IterationSnapshot.of(completed);
+        assertEquals(expectedIds.size(), snapshot.routedCount() + snapshot.failedCount(),
+                () -> iteration + " 回目: 成功数と失敗数の合計が要求辺数と違う: " + snapshot.summary());
+        assertTrue(snapshot.routedCount() > 0, () -> iteration + " 回目: 全辺が失敗した: " + snapshot.summary());
+        return snapshot;
+    }
+
+    /** 試験レポートに残す実行環境。 */
+    private static String environment() {
+        return "os=" + System.getProperty("os.name") + " " + System.getProperty("os.version") + " "
+                + System.getProperty("os.arch") + ", java=" + System.getProperty("java.vendor") + " "
+                + System.getProperty("java.version");
     }
 
     /** グリッドに並べたノードをジグザグに結び、固定シードの長距離辺を加えたグラフ。 */
