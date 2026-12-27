@@ -5,6 +5,7 @@ import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -101,14 +102,26 @@ class RoutingResultTest {
     void エッジごとの結果は1件で不変() {
         assertThrows(IllegalArgumentException.class,
                 () -> new RoutingResult.Completed(List.of(ROUTED_F1, ROUTED_F1)));
-        assertThrows(NullPointerException.class, () -> new RoutingResult.Completed(null));
-        assertThrows(NullPointerException.class, () -> new RoutingResult.Completed(List.of(ROUTED_F1, null)));
 
         List<RouteResult> mutable = new ArrayList<>(List.of(ROUTED_F1));
         RoutingResult.Completed completed = new RoutingResult.Completed(mutable);
         mutable.clear();
         assertEquals(List.of(ROUTED_F1), completed.results());
         assertThrows(UnsupportedOperationException.class, () -> completed.results().clear());
+    }
+
+    @Test
+    void 結果一覧自体がnullなら拒否する() {
+        // 例外を投げるのが明示的な検査か List.copyOf かには依存せず、例外の型だけを確認する
+        assertThrows(NullPointerException.class, () -> new RoutingResult.Completed(null));
+    }
+
+    @Test
+    void 結果一覧内のnull要素を拒否する() {
+        // List.of は null を渡した時点で例外を投げるので、assertThrows の外でリストを作る
+        List<RouteResult> withNull = Arrays.asList(ROUTED_F1, null);
+
+        assertThrows(NullPointerException.class, () -> new RoutingResult.Completed(withNull));
     }
 
     @Test

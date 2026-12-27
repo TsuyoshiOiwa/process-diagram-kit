@@ -7,6 +7,7 @@ import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -121,11 +122,29 @@ class RoutingRequestTest {
         assertThrows(IllegalArgumentException.class, () -> new EdgeId(" "));
         assertThrows(IllegalArgumentException.class, () -> new NodeId(""));
         assertThrows(IllegalArgumentException.class, () -> new Obstacle("", new Rect(0, 0, 1, 1)));
-        assertThrows(NullPointerException.class, () -> new RoutingRequest(null, List.of(), List.of()));
-        assertThrows(NullPointerException.class,
-                () -> new RoutingRequest(List.of(RoutingFixtures.OBSTACLE_A, null), List.of(), List.of()));
         assertThrows(NullPointerException.class, () -> new Endpoint(null, new Point(1, 1), Side.NORTH));
         assertThrows(NullPointerException.class, () -> new Endpoint(new NodeId("A"), new Point(1, 1), null));
+    }
+
+    @Test
+    void リスト自体がnullなら拒否する() {
+        // 例外を投げるのが明示的な検査か List.copyOf かには依存せず、例外の型だけを確認する
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(null, List.of(), List.of()));
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), null, List.of()));
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), List.of(), null));
+    }
+
+    @Test
+    void リスト内のnull要素を拒否する() {
+        // List.of は null を渡した時点で例外を投げるので、assertThrows の外でリストを作る。
+        // ラムダ内ではコンストラクターだけを呼び、例外が対象のリストに起因するように残りの引数は有効にする
+        List<Obstacle> obstacles = Arrays.asList(RoutingFixtures.OBSTACLE_A, null);
+        List<RouteRequest> edges = Arrays.asList(RoutingFixtures.EDGE_F1, null);
+        List<FixedRoute> fixedRoutes = Arrays.asList(fixedRoute("F2", 140), null);
+
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(obstacles, List.of(), List.of()));
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), edges, List.of()));
+        assertThrows(NullPointerException.class, () -> new RoutingRequest(List.of(), List.of(), fixedRoutes));
     }
 
     private static FixedRoute fixedRoute(String edgeId, int y) {
