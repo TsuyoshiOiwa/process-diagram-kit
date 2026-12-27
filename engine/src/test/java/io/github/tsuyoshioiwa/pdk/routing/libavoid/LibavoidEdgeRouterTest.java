@@ -275,9 +275,10 @@ class LibavoidEdgeRouterTest {
     }
 
     @Test
-    void 余白4のノードの本体上の接続点はINVALID_ENDPOINTにならず配線対象になる() {
+    void 余白4のノードの本体上の接続点は受理され始点と終点が接続点に一致する() {
         // 変更前は余白を加えた矩形の辺と比べていたので、本体の辺上の正しい接続点が配線前に弾かれていた (06 A-01、A-02)。
-        // 始点側 (A) と終点側 (B) の両方で確かめる。
+        // 始点側 (A) と終点側 (B) の両方で確かめる。余白 4 のノードの本体から出る最初の区間と本体に入る最後の区間は
+        // 出口規則で許容されるので、直線はそのまま成功する。
         FakeServer server = new FakeServer();
         server.routes.put("F1", straight(100, 110, 400, 110));
         RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
@@ -286,15 +287,134 @@ class LibavoidEdgeRouterTest {
         RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
                 new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
 
-        RouteResult f1 = completed.results().get(0);
-        assertFalse(f1 instanceof RouteResult.Failed failed && failed.kind() == RouteFailureKind.INVALID_ENDPOINT,
-                "接続点は本体の辺上にあるので受理される: " + f1);
+        RouteResult.Routed f1 = assertInstanceOf(RouteResult.Routed.class, completed.results().get(0),
+                () -> "余白 4 のノードの本体上の接続点は受理される: " + completed.results().get(0));
+        assertEquals(new Point(100, 110), f1.route().start(), "始点は A の本体の EAST 辺上の接続点");
+        assertEquals(new Point(400, 110), f1.route().end(), "終点は B の本体の WEST 辺上の接続点");
+        assertEquals(Polyline.of(new Point(100, 110), new Point(400, 110)), f1.route());
         assertEquals(1, server.invocations, "配線対象として外部プロセスを起動する");
         // グラフに渡るノードのポートは本体の辺上 (A は x = 100、B は x = 0)。余白の外周ではない
         ElkNode a = server.roots.get(0).getChildren().get(0);
         ElkNode b = server.roots.get(0).getChildren().get(1);
         assertEquals(100, a.getPorts().get(0).getX(), "A の右端は本体で x = 100");
         assertEquals(0, b.getPorts().get(0).getX(), "B の左端は本体で x = 0");
+    }
+
+    // ---- 出口規則と接続方向 (ADR-0006 決定4)。判定は RouteConstraints、理由の文言は RouteValidator ----
+
+    /** A の右端と B の左端にぴったり沿って走る経路 (06 HUGGING)。EAST を指定したのに NORTH へ出る。 */
+    private static final List<double[]> HUGGING = List.of(new double[] {100, 110}, new double[] {100, 84},
+            new double[] {400, 84}, new double[] {400, 110});
+    /** 05 のラベルありケースで実プロセスが返した経路 (06 LEGIT)。 */
+    private static final List<double[]> LEGIT = List.of(new double[] {100, 110}, new double[] {143, 110},
+            new double[] {143, 86}, new double[] {357, 86}, new double[] {357, 110}, new double[] {400, 110});
+    private static final String SOURCE_DIRECTION = "接続元 A の EAST 辺から出ていない (最初の区間の向き: NORTH)";
+    private static final String TARGET_DIRECTION = "接続先 B の WEST 辺から入っていない (最後の区間の向き: SOUTH)";
+
+    @Test
+    void 余白4のノードから正しく出て正しく入る迂回経路は誤検出しない() {
+        // 余白込み矩形をそのまま検証に使うと LEGIT も [A, B] になった (06 A-06)
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", LEGIT);
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4, RoutingFixtures.LABEL),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RouteResult.Routed f1 = routed(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(LEGIT.size(), f1.route().points().size(), "点列は削除・並べ替えしない");
+    }
+
+    @Test
+    void 余白4で帯の中で折れる経路はAの侵入として拒否する() {
+        FakeServer server = new FakeServer();
+        // (100,110) → (102,110) → (102,150)。帯 (100 < x < 104) の中で SOUTH へ折れる (06 B-01 の 3 番)
+        server.routes.put("F1", List.of(new double[] {100, 110}, new double[] {102, 110}, new double[] {102, 150},
+                new double[] {350, 150}, new double[] {350, 110}, new double[] {400, 110}));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals("経路が障害物の内部を通る: [A]", f1.reason());
+    }
+
+    @Test
+    void 余白0でも境界に沿って走る経路は両端の向き違反で検出する() {
+        // 余白 0 では本体の内部を通らないので、従来は検出できなかった (06 A-05)
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", HUGGING);
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1))
+                .route(RoutingFixtures.controlCase()));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals(SOURCE_DIRECTION + " / " + TARGET_DIRECTION, f1.reason());
+    }
+
+    @Test
+    void 余白4で境界に沿って走る経路は両端の向き違反とA_Bの侵入になる() {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", HUGGING);
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals(SOURCE_DIRECTION + " / " + TARGET_DIRECTION + " / 経路が障害物の内部を通る: [A, B]", f1.reason());
+    }
+
+    @Test
+    void 第三者の辺が帯を横切るとその図形だけを理由に出す() {
+        // D [82, 0, 40, 40] の SOUTH (102, 40) から E [82, 180, 40, 40] の NORTH (102, 180) への直線。
+        // x = 102 は A (余白 4) の右の帯を縦断する。A はこの辺の接続ノードではないので出口規則の許容はない (06 A-09)
+        FakeServer server = new FakeServer();
+        server.routes.put("F2", straight(102, 40, 102, 180));
+        Node d = new Node(new NodeId("D"), new Rect(82, 0, 40, 40), 0);
+        Node e = new Node(new NodeId("E"), new Rect(82, 180, 40, 40), 0);
+        RouteRequest f2 = new RouteRequest(RoutingFixtures.F2,
+                new Endpoint(new NodeId("D"), new Point(102, 40), Side.SOUTH),
+                new Endpoint(new NodeId("E"), new Point(102, 180), Side.NORTH));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, d, e), List.of(f2), List.of());
+
+        RouteResult.Failed failed = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, failed.kind());
+        assertEquals("経路が障害物の内部を通る: [A]", failed.reason());
+    }
+
+    @Test
+    void 第三者の辺が帯に触れないなら余白4の図形は理由に出ない() {
+        // x = 104 は A の余白込みの禁止領域 [-4, 76, 108, 68] の右端と一致。触れるだけなので侵入にしない
+        FakeServer server = new FakeServer();
+        server.routes.put("F2", straight(104, 40, 104, 180));
+        Node d = new Node(new NodeId("D"), new Rect(84, 0, 40, 40), 0);
+        Node e = new Node(new NodeId("E"), new Rect(84, 180, 40, 40), 0);
+        RouteRequest f2 = new RouteRequest(RoutingFixtures.F2,
+                new Endpoint(new NodeId("D"), new Point(104, 40), Side.SOUTH),
+                new Endpoint(new NodeId("E"), new Point(104, 180), Side.NORTH));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, d, e), List.of(f2), List.of());
+
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(Polyline.of(new Point(104, 40), new Point(104, 180)), routed.route());
+    }
+
+    @Test
+    void 経路探索に失敗した退化した直線は端点不一致と侵入を理由に返す() {
+        // 始点・終点が図形の中心にずれた直線 (50,110)→(450,110)。余白 4 の A・B。向きは合っているので向き違反にはしない
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(50, 110, 450, 110));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals("始点 Point[x=50.0, y=110.0] が接続元 Point[x=100.0, y=110.0] に一致しない"
+                + " / 終点 Point[x=450.0, y=110.0] が接続先 Point[x=400.0, y=110.0] に一致しない"
+                + " / 経路が障害物の内部を通る: [A, B]", f1.reason());
     }
 
     // ---- 経路の検証で線分を作るのは経路ごとに 1 回 
