@@ -251,6 +251,63 @@ class LibavoidEdgeRouterTest {
         assertEquals(6, assertInstanceOf(RouteResult.Routed.class, completed.results().get(0)).route().points().size());
     }
 
+    // ---- 経路の検証で線分を作るのは経路ごとに 1 回 
+    // ---- 検証は全障害物で同じ線分リストを使い回すので、検出・ID の並び・重複なし・境界接触の結果が変わらないことを固定する ----
+
+    /** A の EAST から B の WEST へ、上に迂回する F1 の応答。(100,110) → (160,110) → (160,60) → (340,60) → (340,110) → (400,110)。 */
+    private static final Polyline DETOUR_ROUTE = Polyline.of(new Point(100, 110), new Point(160, 110),
+            new Point(160, 60), new Point(340, 60), new Point(340, 110), new Point(400, 110));
+    /** [330, 90, 20, 10]。後半の縦線 (340,60)→(340,110) が内部を通る。 */
+    private static final Obstacle LATE = new Obstacle("late", new Rect(330, 90, 20, 10));
+    /** [210, 40, 20, 20]。水平線 (160,60)→(340,60) が下辺 (y = 60) に触れるだけ。 */
+    private static final Obstacle TOUCH = new Obstacle("touch", new Rect(210, 40, 20, 20));
+    /** [150, 100, 20, 20]。最初の 2 線分 (100,110)→(160,110) と (160,110)→(160,60) が同じ矩形の内部を通る。 */
+    private static final Obstacle CORNER = new Obstacle("corner", new Rect(150, 100, 20, 20));
+
+    /** F1 を {@link #DETOUR_ROUTE} で応答する偽のサーバー。 */
+    private static FakeServer detourServer() {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", DETOUR_ROUTE.points().stream().map(p -> new double[] {p.x(), p.y()}).toList());
+        return server;
+    }
+
+    /** ノード A・B の後ろに追加の障害物をこの順で並べた、F1 (A の EAST → B の WEST) の要求。 */
+    private static RoutingRequest detourRequest(Obstacle... extraObstacles) {
+        List<Obstacle> obstacles = new ArrayList<>(List.of(RoutingFixtures.OBSTACLE_A, RoutingFixtures.OBSTACLE_B));
+        obstacles.addAll(List.of(extraObstacles));
+        return new RoutingRequest(obstacles, List.of(RoutingFixtures.EDGE_F1), List.of());
+    }
+
+    @Test
+    void 複数の障害物を検出したら入力順で各IDを1回だけ理由に並べる() {
+        // 障害物は A、B、late、touch、corner の順。経路上に現れる順 (corner は最初の 2 線分、late は 4 番目の線分)
+        // とは逆にして、線分を外側にしたループへ入れ替わると並びが変わるようにする。
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(detourServer(), Duration.ofSeconds(1))
+                .route(detourRequest(LATE, TOUCH, CORNER)));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        // 2 線分が通る corner も 1 回だけ。下辺に触れるだけの touch と、始点・終点が載る A・B は入らない。
+        assertEquals("経路が障害物の内部を通る: [late, corner]", f1.reason());
+    }
+
+    @Test
+    void 侵入したIDの並びは経路上の順序ではなく障害物の入力順に従う() {
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(detourServer(), Duration.ofSeconds(1))
+                .route(detourRequest(CORNER, TOUCH, LATE)));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals("経路が障害物の内部を通る: [corner, late]", f1.reason());
+    }
+
+    @Test
+    void 境界に触れる障害物だけなら同じ経路を成功としてそのまま返す() {
+        // late と corner を除く。線分を障害物間で使い回しても、触れるだけの接触は侵入にならない。
+        RouteResult.Routed f1 = routed(new LibavoidEdgeRouter(detourServer(), Duration.ofSeconds(1))
+                .route(detourRequest(TOUCH)));
+
+        assertEquals(DETOUR_ROUTE, f1.route(), "点列は変わらない");
+    }
+
     // ---- 小数座標の復元誤差。座標系を平行移動して戻すと、端点の小数座標に丸め誤差が生じる ----
 
     /** A: [0, 0, 100.1, 60]。右端が小数で、平行移動から戻すと丸め誤差が生じる。 */

@@ -70,9 +70,14 @@ final class RouteValidator {
         if (!samePoint(route.end(), edge.target().position())) {
             violations.add("終点 " + route.end() + " が接続先 " + edge.target().position() + " に一致しない");
         }
+        // 線分は経路ごとに 1 回だけ作り、全障害物で使い回す。Polyline.segments() は呼ぶたびに全線分を
+        // 生成してコピーするため、障害物ごとに呼ぶと辺あたり 障害物数 × 線分数 の Segment が生じる。
+        // 判定は Intersections.crossesInterior(Polyline, Rect) と同じだが、折れ線の overload は内部で
+        // segments() を呼ぶのでここでは使わない。再利用の範囲はこの呼び出し内だけ。
+        List<Segment> segments = route.segments();
         List<String> crossed = new ArrayList<>();
         for (Obstacle obstacle : obstacles) {
-            if (crossesAnySegment(route, obstacle.bounds())) {
+            if (crossesAnySegment(segments, obstacle.bounds())) {
                 crossed.add(obstacle.id());
             }
         }
@@ -87,8 +92,9 @@ final class RouteValidator {
                 && Math.abs(a.y() - b.y()) <= EndpointValidator.TOLERANCE;
     }
 
-    private static boolean crossesAnySegment(Polyline route, Rect bounds) {
-        for (Segment segment : route.segments()) {
+    /** {@code segments} の少なくとも 1 つが矩形の内部を通るか。最初の内部侵入で {@code true} を返す。 */
+    private static boolean crossesAnySegment(List<Segment> segments, Rect bounds) {
+        for (Segment segment : segments) {
             if (Intersections.crossesInterior(segment, bounds)) {
                 return true;
             }
