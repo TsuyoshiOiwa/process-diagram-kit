@@ -69,7 +69,7 @@ VIA は routing を呼ぶ前に application が未対応と判定する。`Route
 |---|---|---|
 | `scene` | 配置と配線の結果を矩形・円・文字・アイコン・折れ線へ組み立てる。描画順、スタイル、元の出現IDや線IDを保持する。 | Scene、SceneBuilder、TextRun、PathElement |
 | `render` | SceneをSVGなどの形式に変換する。XMLエスケープ、viewBox、出力形式に固有の属性を処理する。 | SvgRenderer |
-| `validation` | 未解決参照、フロー規則、はみ出し、線と文字の交差を判定する。図ID、要素ID、検査コード、重大度、原因を返す。 | SemanticValidator、GeometryValidator、Diagnostic |
+| `validation` | 未解決参照、フロー規則、FIXED の配線前検査、はみ出し、線と文字の交差を判定する。図ID、要素ID、検査コード、重大度、原因を返す。FIXED の検査は `routing` の禁止領域算出と有効区間の走査を再利用し、`routing.libavoid` に依存しない。 | FixedRouteValidator、SemanticValidator、GeometryValidator、Diagnostic |
 
 描画順は scene が Category、Position、Layer、ID の順で確定する (ADR-0002 決定7)。Category は要素の種類から決まり変更できない。diagram が指定できるのはカテゴリ内の相対位置 (Position) だけで、カテゴリ間の描画順は変えられない。Layer は種別ごとの既定順で、破線・実線などのスタイルでは決めない。render は確定した描画順を変更せず、validation は描画順にかかわらず重なりや交差を検査する。描画順は配置と配線による重なり解消の代替にしない。
 
@@ -104,14 +104,14 @@ flowchart TD
 | 検査段階 | 確認すること |
 |---|---|
 | 業務検査 | 未解決参照、業務上の接続可否 |
-| 配線前検査 | FIXED の固定経路の形式、明示した接続方向との整合性 (ADR-0002 決定9) |
+| 配線前検査 | FIXED の固定経路の成立条件 (接続先・接続点・端点一致・有効区間)、明示した接続方向との整合性 (ADR-0002 決定9)。斜線と任意角度の折れを許容し、禁止領域への侵入は WARNING で描画を続ける (ADR-0009) |
 | 配線結果検査 | 始点・終点が接続点と一致すること、長さ 0 でない区間があること、禁止領域 (`RoutingShape.forbidden()` = 本体 + 余白) の内部を通らないこと (自分の接続ノードについては出口規則で許容される区間を除く)、接続方向に合っていること |
 | Scene幾何検査 | ラベルとの交差、重なり、はみ出し |
 
-返却経路が禁止領域を侵していればエッジ単位の失敗 (`UNSATISFIABLE_CONSTRAINT`) にする。接続元・接続先の本体の辺への接触は routing の検証では違反にしない (境界に触れるだけ)。許容接触を業務上の規則で判断するのは validation の責務で、FIXED の固定経路の検査は routing と同じ `RouteConstraints` の判定を診断として報告する (ADR-0006。validation は未着手)。
+返却経路が禁止領域を侵していればエッジ単位の失敗 (`UNSATISFIABLE_CONSTRAINT`) にする。接続元・接続先の本体の辺への接触は routing の検証では違反にしない (境界に触れるだけ)。許容接触を業務上の規則で判断するのは validation の責務で、FIXED の固定経路の検査は禁止領域の算出・内部交差・有効区間の走査を `RouteConstraints` / `Intersections` から再利用し、重大度を validation が決める (ADR-0006・0009)。FIXED では `RouteConstraints.check` の AUTO 向けの直交・主軸判定を持ち込まず、斜線の連続性と明示方向を別に判定する。
 
 - registry・processは、座標、SVG、CLI、外部レイアウトエンジンを参照しない。入力の参照解決はapplicationが調整する。
-- geometryからlayout・routing・validationを呼ばない。例えば「線分が矩形の内部を通るか」はgeometry、「自分の接続点から指定方向へ出る区間なら許容する」(出口規則) と「接続方向に合っているか」はroutingの`RouteConstraints`に置き、validationはFIXEDの検査で同じ判定を診断として報告する (ADR-0006 決定5)。
+- geometryからlayout・routing・validationを呼ばない。例えば「線分が矩形の内部を通るか」はgeometry、「自分の接続点から指定方向へ出る区間なら許容する」(出口規則) と「接続方向に合っているか」はroutingの`RouteConstraints`に置く。validationはFIXEDの検査で禁止領域の算出・内部交差・有効区間の走査を再利用し、重大度と明示方向・斜線の連続性を別に判定する (ADR-0006 決定5、ADR-0009)。
 - layoutとroutingは互いを呼び返さない。配線不能なら結果をapplicationに返し、固定座標を無断で変更しない。固定経路 (FIXED) は配線を通さず、他の辺の回避対象としてだけ routing へ渡し、検査を経て Scene へ渡す。
 - 外部型は使用箇所で変換する。例としてJava2Dはlayout、ELK Libavoidはrouting、JTSを使う場合はgeometryに閉じる。将来ELK Layeredを使う場合はlayoutが担当する。
 - renderはSceneを受け取り、元のYAMLや台帳を読み直さない。validationは違反を報告し、入力を修正しない。
@@ -134,12 +134,12 @@ flowchart TD
 - 実際の配線プロセスを起動する結合試験と、経路を直接与える幾何の単体試験を区別する。外部プロセスが起動しなかった場合は結合試験を未検証とする。
 - Maven設定後はリポジトリルートで `mvn -f engine/pom.xml verify` を実行する。結合試験が対象に含まれたか、試験レポートで件数とスキップを確認する。
 
-設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、`docs/adr/0006-java-diagram-engine.md`、`docs/adr/0007-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
+設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、`docs/adr/0006-java-diagram-engine.md`、`docs/adr/0007-java-diagram-engine.md`、`docs/adr/0008-java-diagram-engine.md`、`docs/adr/0009-java-diagram-engine.md`、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
 
 
-## 6. 現在の実装状況 (2026-12-28)
+## 6. 現在の実装状況 (2026-12-29)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、validation、diagram、registry、process、application、cli) は未着手。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。2026-12-29 に FIXED の配線前検査 (`validation`) を追加した。配線前検査以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。FIXED の検査は `docs/adr/0009-java-diagram-engine.md`、計画 `docs/plans/08-fixed-route-validation-v2.md`。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
@@ -150,6 +150,7 @@ flowchart TD
 | `routing` | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`Endpoint`、`RoutingShape`、`Node`、`Obstacle`、`RouteConstraints`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` | 入出力の型を実装。`EdgeRouter` は `RoutingResult route(RoutingRequest)`。結果は sealed interface (`RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`)。図形は sealed interface `RoutingShape` の下に接続できる `Node(NodeId id, Rect body, double margin)` と接続できない `Obstacle(String id, Rect body, double margin)` を置き、`forbidden()` = `body.expand(margin)` を共通の default メソッドにする。`RouteConstraints` は経路の出口規則と接続方向、禁止領域の非通過を判定する (ADR-0006) |
 | `routing.libavoid` | `LibavoidEdgeRouter` | 実装済み。公開クラス。`AutoCloseable`。`new LibavoidEdgeRouter()` で既定 (プロセス期限 10 秒)、`withProcessTimeout(Duration)` で期限を変える |
 | `routing.libavoid` | `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` | パッケージ私有。ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge`、`KVectorChain`) はここに閉じる |
+| `validation` | `FixedRouteValidator`、`FixedRouteValidationRequest`、`FixedRouteConnection`、`FixedRouteEndpoint`、`FixedRouteValidationResult`、`FixedRouteDiagnostic` | FIXED の配線前検査。入力は図ID・入力順の `FixedRoute`・辺IDごとの両端の接続情報・図形一覧。`FixedRouteEndpoint` は NodeId・確定位置・解決済み side・明示方向 (`Optional<Side>`) を区別する。診断は `Code`・`Severity`・`End`・要素ID・原因を持ち、`displayText()` で表示文面を返す。`FixedRouteValidationResult.EdgeValidation` は ERROR の有無で描画可否を決め、`drawableRoutes()` が入力の点列をそのまま返す |
 
 ### 実装済みの動作
 
@@ -167,6 +168,14 @@ flowchart TD
   - 有効な区間がない経路。長さ 0 でない区間が一つもない (全区間の始点と終点が一致する) と向きを判定できないので、それ自体を違反にする (`Violations.noEffectiveSegment()`)。架空の向きや侵入 ID は作らない (接続点が余白の帯の中にあっても `crossedIds` には加えない)。AUTO では「経路に長さ 0 でない区間がない (接続方向を確認できない)」を向き違反の位置の理由にして、その辺だけ `UNSATISFIABLE_CONSTRAINT` にする。長さ 0 は両端の座標の完全一致だけで判定し、許容値は置かない (1 ULP の区間も有効)。先頭・途中・末尾の重複点だけでは違反にしない (07a-1)。
   - 出口規則。自分の接続ノードの禁止領域に限り、接続点から指定方向へ直進して抜けるまでの連続した区間を許容する (接続元は先頭から、接続先は末尾から読む。長さ 0 の区間は読み飛ばす)。抜ける前の折れ・逆行、抜けたあとの再侵入、他の図形の禁止領域の内部の通過は「経路が障害物の内部を通る: [ID...]」(ID は図形の入力順で各 1 回)。本体の内部は許容なしで常に禁止する。点列は削除・並べ替えしない。許容を置かず、禁止領域を縮小しない。接続元と接続先が同じノード (自己ループ) なら、直進が禁止領域の境界に達した走査だけを許容し、達しないで折れた走査の直進区間は検査に戻す (07a-2)。異なるノードの直接接続 (余白の重なり) には到達を要求しない。境界への到達は四方向とも許容なしの比較で判定し、境界の 1 ULP 手前 (余白 4 の EAST で `Math.nextDown(104.0)`) は未到達として扱う。
   - 理由の並びは 始点・終点の不一致、向き違反 (有効な区間がなければ「長さ 0 でない区間がない」旨)、侵入 の順。`RouteConstraints.forbiddenAreas()` で要求について図形ごとに 1 回だけ計算した禁止領域を辺間で使い回す。
+- FIXED の配線前検査 (ADR-0009)。`validation.FixedRouteValidator.validate(FixedRouteValidationRequest)` が、AUTO の配線を始める前に固定経路を検査する。ELK は起動せず、`validation` は `routing.libavoid` に依存しない。禁止領域は `RouteConstraints.forbiddenAreas(shapes)` で要求について一度だけ計算し、`Intersections.crossesInterior` と `RouteConstraints.firstEffectiveSegment` を再利用する。
+  - 接続先は `Node` だけ。接続点は `Node.body()` の解決済み `side` の辺上にあるかを既存と同じ許容 1e-6 で判定する (ELK 応答用の端点補正は行わず、点列を変更しない)。未知のノード、`Obstacle` の ID、辺上にない接続点、確定位置と一致しない始点・終点は ERROR (接続先と対象端を診断に保持)。
+  - 明示方向は、接続元では始点から次の異なる点まで、接続先では終点の一つ前の有効な点 − 終点の変位で判定する (右が正X、下が正Y)。EAST は `dx > 0`、WEST は `dx < 0`、NORTH は `dy < 0`、SOUTH は `dy > 0`。外向き成分が正なら傾きを問わず許容し、辺に沿う移動と内向きは矛盾にする。方向が未指定の端には明示方向の矛盾を報告せず、角のポートでは明示方向を出口規則の side に優先する。
+  - 全区間が長さ 0 の経路は `NO_EFFECTIVE_SEGMENT` の ERROR で、方向や侵入の派生診断を作らない。斜線と任意角度の折れを許容し、`Polyline.isOrthogonal()` は FIXED の合否に使わない。
+  - 自分の接続ノードの余白は、端点から外向きに直進し禁止領域の境界に達するまでの連続区間だけを許容する (斜めも可)。長さ 0 の区間は折れとみなさず許容する。連続性は各変位ベクトルを実際の座標差で比較し、外積を `Math.fma` で計算して、端点座標の ulp から求めた減算誤差の伝播と積の 16 ulp を許容値にする。同じ方角でも傾きが変われば折れ、同一直線上の逆行は折り返し。同じノードの両端では、境界に達した走査の直進区間だけを許容する (07a と同じ区別)。異なるノードの余白が重なる直接接続には到達を要求しない。
+  - 本体の内部は常に許容なしで検査する。第三者の図形は全区間の内部交差を検査し、斜線の両端が外でも途中で横断すれば検出する。境界・角への接触だけ、境界上を進むだけは診断しない。同じ図形への複数回の侵入、本体と余白の同時侵入、出口規則との重複は一つの `FORBIDDEN_AREA_INTRUSION` WARNING にまとめ、図形 ID を入力順・重複なしで `elementIds` に持つ。
+  - 診断の順は 接続先・接続点、端点不一致、有効区間なし、明示方向、侵入。ERROR と WARNING は独立に残し、WARNING だけの辺は `drawableRoutes()` に含め、ERROR がある辺は除いてもほかの辺の検査を続ける。点列は補正・削除・再配線せず、描画対象の点数・順序・座標は入力と一致する。警告の表示例は `WARNING　図 D1 の辺 F1 が禁止領域 L1、N3 を通過しています。指定経路を維持します。`。Scene や実画面は未実装なので、表示文面と描画対象の受け渡しは単体試験の呼び出し側で確認した。
+  - `FixedRouteValidator` は `FixedRoute(EdgeId, Polyline)` から期待座標や接続先を推定せず、`FixedRouteConnection` と `FixedRouteEndpoint` で別に受け取る。`FixedRoute` は AUTO の `edges` に含めず、`RoutingRequest.fixedRoutes` では元の経路を保持する。ここで行う配線前検査と、AUTO 結果が必要な線同士の交差検査は別である。
 - 探索用バッファ (ADR-0006 決定6)。libavoid には接続可ノードは本体を渡し (余白込みだと端点がその辺へ動く)、`shapeBufferDistance` には接続可ノードの「余白 + 0.5」の最大値 (余白がすべて 0 なら 0.5、接続可ノードがなければ 0.5) を明示する。接続できない禁止領域は「余白 + 0.5 − バッファ」が正のときだけその分を事前拡張して渡す (離れた場所の大きな余白をバッファに反映させない)。PDK の検証はすべての図形で `forbidden()` (= 要求された余白) を使う。0 を渡さない (server が異常終了することがある)。
 
 ### LibavoidEdgeRouter の処理
@@ -350,7 +359,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 
 ### 試験結果 (2026-12-29)
 
-`mvn -f engine/pom.xml clean verify` は BUILD SUCCESS。試験 205 件、失敗 0、スキップ 0 (うち単体試験 184、結合試験クラス `LibavoidEdgeRouterIntegrationTest` 21 件)。07a の実装後 (2026-12-29) に確認した。07 の実装後 (2026-12-28、`7a34ece`) は 188 件 (単体 167 / 結合 21)、07 の着手時点 `3a1bcbf` は 116 件 (単体 102 / 結合 14) で、同じく失敗・スキップ 0 件だった。コミット `f3e6da3` (05b まで) は 113 件 (単体 99、結合 14) で、同じく失敗・スキップ 0 件だった。05 の実配線検証時点 (レビュー基準 `1be1b14`) の記録は全 105 件 (単体 92 件、結合試験クラス 13 件) で、失敗・スキップは 0 件だった。以後 05a で単体試験が 7 件、05b で結合試験が 1 件、05d で単体試験が 3 件、07 で単体 65 件と結合 7 件、07a で単体 17 件 (`RouteConstraintsTest` +12、`LibavoidEdgeRouterTest` +5) が増えた。
+`mvn -f engine/pom.xml clean verify` は BUILD SUCCESS。試験 233 件、失敗 0、エラー 0、スキップ 0 (うち単体試験 212、結合試験クラス `LibavoidEdgeRouterIntegrationTest` 21 件)。08 の実装後 (2026-12-29) に確認した。07a の実装後 (2026-12-29) は 205 件 (単体 184 / 結合 21)、07 の実装後 (2026-12-28、`7a34ece`) は 188 件 (単体 167 / 結合 21)、07 の着手時点 `3a1bcbf` は 116 件 (単体 102 / 結合 14) で、同じく失敗・スキップ 0 件だった。コミット `f3e6da3` (05b まで) は 113 件 (単体 99、結合 14) で、同じく失敗・スキップ 0 件だった。05 の実配線検証時点 (レビュー基準 `1be1b14`) の記録は全 105 件 (単体 92 件、結合試験クラス 13 件) で、失敗・スキップは 0 件だった。以後 05a で単体試験が 7 件、05b で結合試験が 1 件、05d で単体試験が 3 件、07 で単体 65 件と結合 7 件、07a で単体 17 件 (`RouteConstraintsTest` +12、`LibavoidEdgeRouterTest` +5)、08 で単体 28 件 (`FixedRouteValidatorTest`) が増えた。
 
 **結合試験クラスの件数はプロセスの起動件数ではない。** 21 件のうち 2 件はプロセスを起動しない。固定経路のみと空のグラフで呼び出し回数 0 を検査する試験と、JAR 内の実行ファイルをリソースとして読む試験である。残り 19 件は実プロセスを起動する。反復の試験 (1 辺、10×10、性能測定) は 1 件の中で複数回配線する (下表)。レポート (`engine/target/surefire-reports/TEST-...IntegrationTest.xml`) には各ケースの経路 (`control:`、`label:` など)、複数辺の反復 (`repeatability:`) と性能測定 (`performance:`) の出力が残る。
 
@@ -358,6 +367,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 |---|---:|---|
 | `geometry` 単体試験 | 26 | `Segment`、`Intersections` (直線は禁止領域を通る、上・下の迂回は通らない、境界に触れるだけなら通らない、接続元・接続先の境界接触は誤検出しない)、`Polyline`、`Rect` |
 | `routing` 単体試験 | 71 | `RoutingRequest` 16 (構築時検査、種類をまたぐ図形IDの重複、`nodesById()`)、`RoutingResult` 11、`RoutingShapeTest` 6 (本体と余白、`forbidden()`、不正な余白の拒否)、`RouteConstraintsTest` 38 (出口規則と接続方向の幾何判定、自己ループの折り返しと有効な区間がない経路。プロセスなし) |
+| `validation` 単体試験 | 28 | `FixedRouteValidatorTest`。F01〜F12 (斜線の退出・進入、同一直線の中間点、余白内の傾き変化、明示方向と余白侵入の併発、ラベル本体・余白・境界、第三者ノードの横断、同一ポートの折り返し、全区間長さ 0、未知・接続不可・辺外・端点ずれ)、四方向の外向き・接線・内向き、終点だけの方向矛盾、角のポート、小数座標の連続性、境界への一点接触、退出後の再侵入、余白が重なる別ノードの直接接続、複数図形 ID の入力順と重複排除、正常・警告・エラーの混在と描画対象の受け渡し。プロセスなし |
 | `ElkGraphMapperTest` | 17 | 平行移動、ポートの相対座標と向き、ポート共有、経路の読み出し、不変チェック、探索用バッファの計算と事前拡張。プロセスなし |
 | `EndpointValidatorTest` | 6 | 余白のあるノードの本体の辺上の接続点の受理、余白の外周を辺と誤認しないこと、許容誤差の境界。プロセスなし |
 | `LibavoidEdgeRouterTest` | 55 | 偽のレイアウト呼び出しで経路を差し込む。結果の順序、応答欠落、横切る経路、斜めの経路、非有限座標、ノード移動、`INVALID_ENDPOINT` (ラベルを接続先にした場合の 4 件を含む)、プロセスを起動しない場合 (空、固定経路のみ、障害物のみ)、小数座標の端点補正 (始点・終点、X・Y 方向、許容誤差外、途中の障害物、補正による非直交の隠蔽なし)、複数障害物への侵入 (ID は入力順で各 1 回、経路上の順序には従わない、下辺に触れるだけの障害物なら同じ経路を成功として返す)、余白と出口規則 (余白 4 のノードの受理、帯だけを通る経路、帯の中での折れ、境界に沿う経路の向き違反、第三者の辺、端点のずれた応答)、同じポートに戻る自己ループ (長さ 0 の応答、端点補正後に全点が一致する応答、帯の中での折り返し、境界での折り返し。不正 2 系統と正常辺の混在で辺ごとの種別・理由・結果順と正常辺の点列を固定)、探索用バッファの設定値 |
@@ -454,7 +464,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 
 ### 出口規則の訂正 (07a、2026-12-29)
 
-07 のレビューで `RouteConstraints` が誤って受理する 2 系統 (同じノードの両端で余白の帯の中で折れ返す経路、長さ 0 でない区間が一つもない経路) を修正した (計画 `docs/plans/07a-route-constraints-fix.md`、記録 `docs/adr/0008-java-diagram-engine.md`)。判定は AUTO の検証と FIXED の検査で共通なので、修正は `RouteConstraints` だけである。ELK への変換、探索用バッファ、geometry の許容値、FIXED・VIA の仕様は変えていない。
+07 のレビューで `RouteConstraints` が誤って受理する 2 系統 (同じノードの両端で余白の帯の中で折れ返す経路、長さ 0 でない区間が一つもない経路) を修正した (計画 `docs/plans/07a-route-constraints-fix.md`、記録 `docs/adr/0008-java-diagram-engine.md`)。判定の一部は AUTO の検証と FIXED の検査で共通なので、修正は `RouteConstraints` だけである。ELK への変換、探索用バッファ、geometry の許容値、FIXED・VIA の仕様は変えていない。
 
 入力は A の本体 [0, 80, 100, 60]、余白 4 (禁止領域 [-4, 76, 108, 68]、右端 104)、始点・終点とも A の EAST (100, 110) に戻る自己ループ。X 座標の列はすべて Y = 110。修正前は `7a34ece` の `RouteConstraints`、修正後は `5c46048` を同じ入力で呼んで確認した (jshell、単体試験と同じ判定)。期待値は計画の表から固定した。**実プロセス (libavoid-server) がこの形の経路を返すことは確認していない** (`LibavoidEdgeRouterTest` の模擬応答だけ)。
 
@@ -481,7 +491,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 - 余白が図形ごとに違う図での libavoid の経路。上の追加計測 (余白 4 のノード + 余白 20 の図形 1 つ) だけ。
 - 同一ポートから複数辺 + 余白、Pool・Lane の見出しを禁止領域にした実図。同一ポート 2 辺は余白 0 での測定。
 - 余白 0 (バッファ 0.5) で実図を描いたときの見た目。線がノードの境界から 0.5px を通る。
-- phase 4。固定経路の検査が `RouteConstraints` を使うこと。余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする)。validation は未着手。
+- FIXED の警告の実画面表示。Scene・CLI が未実装なので、`FixedRouteDiagnostic.displayText()` の文面と `FixedRouteValidationResult.drawableRoutes()` の受け渡しは単体試験の呼び出し側で確認しただけ。余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする) は未実装。AUTO 結果と FIXED 経路の線同士の交差検査も対象外で、ここで行う配線前検査とは別。
 - 実プロセスが自己ループ (同じポートに戻る辺、同じノードの別ポートに戻る辺) に返す経路。07a の入力は模擬応答だけで、libavoid-server が長さ 0 の点列や帯の中での折り返しを返すかは確認していない (上記「出口規則の訂正」)。
 - VIA と余白 (経由点が帯の中にある場合)。VIA の実装方法を決めるとき。
 - 5×5・10×10 以外の規模、別マシン・別ビルド間の再現性 (ADR-0005 から引き継ぎ)。
