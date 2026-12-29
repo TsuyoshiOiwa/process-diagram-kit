@@ -92,6 +92,14 @@ class LibavoidEdgeRouterTest {
         return List.of(new double[] {x1, y1}, new double[] {x2, y2});
     }
 
+    /** {@code "x,y x,y ..."} の点列を、偽のサーバーが返す経路の形にする。 */
+    private static List<double[]> polyline(String points) {
+        return java.util.Arrays.stream(points.trim().split("\\s+"))
+                .map(token -> token.split(","))
+                .map(xy -> new double[] {Double.parseDouble(xy[0]), Double.parseDouble(xy[1])})
+                .toList();
+    }
+
     @Test
     void ELK_Libavoidのクラスが依頼解決されている() throws ClassNotFoundException {
         Class<?> provider = Class.forName("org.eclipse.elk.alg.libavoid.LibavoidLayoutProvider");
@@ -478,6 +486,49 @@ class LibavoidEdgeRouterTest {
         assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
         assertEquals("終点 Point[x=100.0, y=110.0] が接続先 Point[x=400.0, y=110.0] に一致しない / "
                 + NO_EFFECTIVE_SEGMENT, f1.reason());
+    }
+
+    // ---- 同じノードの両端での折り返し (07a-2)。不正 2 系統と正常辺を混在させ、辺ごとの種別・理由・順序を固定する ----
+
+    @Test
+    void 自己ループの帯の中での折り返しと長さ0の応答だけを辺単位で弾き正常な辺は点列を保って返す() {
+        // A (余白 4、禁止領域の右端 104) の EAST (100, 110) から出る 4 辺を 1 回の呼び出しで配線する。
+        // F1 は B (余白 4) への直線 (先頭・途中・末尾に重複点)、F2 は境界 (104) で折り返す自己ループ、
+        // F3 は帯の中 (102) で折り返す自己ループ、F4 は長さ 0 の自己ループ。F2〜F4 は同じポートを共有する。
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", polyline("100,110 100,110 150,110 150,110 400,110 400,110"));
+        server.routes.put("F2", polyline("100,110 104,110 100,110"));
+        server.routes.put("F3", polyline("100,110 102,110 100,110"));
+        server.routes.put("F4", polyline("100,110 100,110"));
+        RouteRequest loop = new RouteRequest(RoutingFixtures.F2, RoutingFixtures.PORT_A, RoutingFixtures.PORT_A);
+        RouteRequest fold = new RouteRequest(RoutingFixtures.F3, RoutingFixtures.PORT_A, RoutingFixtures.PORT_A);
+        RouteRequest degenerate = new RouteRequest(new EdgeId("F4"), RoutingFixtures.PORT_A, RoutingFixtures.PORT_A);
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4, NODE_B_MARGIN_4),
+                List.of(RoutingFixtures.EDGE_F1, loop, fold, degenerate), List.of());
+
+        RoutingResult.Completed completed = assertInstanceOf(RoutingResult.Completed.class,
+                new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(List.of(RoutingFixtures.F1, RoutingFixtures.F2, RoutingFixtures.F3, new EdgeId("F4")),
+                completed.results().stream().map(RouteResult::edgeId).toList(), "結果は入力の辺の順序");
+        // F1: 重複点を削除・並べ替えせずそのまま返す
+        RouteResult.Routed f1 = assertInstanceOf(RouteResult.Routed.class, completed.results().get(0),
+                () -> "F1 " + completed.results().get(0));
+        assertEquals(Polyline.of(new Point(100, 110), new Point(100, 110), new Point(150, 110), new Point(150, 110),
+                new Point(400, 110), new Point(400, 110)), f1.route(), "点列は短縮しない");
+        // F2: 境界に達してからの折り返しは正当
+        RouteResult.Routed f2 = assertInstanceOf(RouteResult.Routed.class, completed.results().get(1),
+                () -> "F2 " + completed.results().get(1));
+        assertEquals(Polyline.of(new Point(100, 110), new Point(104, 110), new Point(100, 110)), f2.route());
+        // F3: 帯の中での折り返し
+        RouteResult.Failed f3 = assertInstanceOf(RouteResult.Failed.class, completed.results().get(2));
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f3.kind());
+        assertEquals("経路が障害物の内部を通る: [A]", f3.reason());
+        // F4: 有効な区間がない
+        RouteResult.Failed f4 = assertInstanceOf(RouteResult.Failed.class, completed.results().get(3));
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f4.kind());
+        assertEquals(NO_EFFECTIVE_SEGMENT, f4.reason());
+        assertEquals(1, server.invocations, "辺単位の失敗は他の辺の配線を妨げない");
     }
 
     // ---- 経路の検証で線分を作るのは経路ごとに 1 回 

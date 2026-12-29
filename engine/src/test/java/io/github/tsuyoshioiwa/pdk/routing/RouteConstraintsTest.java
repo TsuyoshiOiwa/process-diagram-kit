@@ -167,16 +167,17 @@ class RouteConstraintsTest {
     }
 
     @Test
-    void 接続元と接続先が同じノードなら両端の許容を合わせて使い途中の再侵入は検出する() {
+    void 接続元と接続先が同じノードでも両端が境界に達していれば出口と入口を許容し途中の再侵入は検出する() {
         // A の EAST (100,110) から出て A の WEST (0,110) に戻る自己ループ
         Endpoint aWest = new Endpoint(new NodeId("A"), new Point(0, 110), Side.WEST);
         RouteRequest loop = new RouteRequest(new EdgeId("loop"), A_EAST, aWest);
         List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(List.of(A4));
 
-        // 出口 (100→120) と入口 (-20→0) は帯を直進する。上の水平線は禁止領域の上端 (y = 76) より上
+        // 出口 (100→120) は A の右の境界 (104) を、入口 (-20→0) は左の境界 (-4) を越えている。上の水平線は
+        // 禁止領域の上端 (y = 76) より上
         assertTrue(RouteConstraints.check(loop, route("100,110 120,110 120,70 -20,70 -20,110 0,110"), areas)
                 .isEmpty());
-        // 帯の中 (100 < x < 104、76 < y < 144) で折れ返す区間がある
+        // 帯の中 (100 < x < 104、76 < y < 144) で折れ返る区間がある
         RouteConstraints.Violations reentry = RouteConstraints.check(loop,
                 route("100,110 120,110 120,100 102,100 -20,100 -20,110 0,110"), areas);
         assertEquals(List.of("A"), reentry.crossedIds());
@@ -190,6 +191,8 @@ class RouteConstraintsTest {
         RouteRequest edge = new RouteRequest(new EdgeId("F1"), A_EAST,
                 new Endpoint(new NodeId("B"), new Point(102, 110), Side.WEST));
 
+        // どちらの走査も相手のポートで終わり、自分の禁止領域の境界 (A は 104、B は 98) には達しない。
+        // 異なるノードの直接接続には境界への到達を要求しない (ADR-0006 決定8)
         RouteConstraints.Violations found = RouteConstraints.check(edge, route("100,110 102,110"),
                 RouteConstraints.forbiddenAreas(List.of(A4, bNear)));
 
@@ -284,12 +287,101 @@ class RouteConstraintsTest {
                 new Point(0, 0), new Point(1, 1)), List.of()));
     }
 
-    // ---- 07a 有効な区間がない経路 (docs/plans/07a-route-constraints-fix.md §1、§2 の 07a-1) ----
+    // ---- 07a 自己ループの折り返しと、有効な区間がない経路 (docs/plans/07a-route-constraints-fix.md §1、§2) ----
     // 始点・終点とも A の EAST ポート (100, 110)。余白 4 の禁止領域 [-4, 76, 108, 68] の右端は 104。
-    // 期待値は計画の表から固定し、本番判定からは生成しない。
+    // 表の X 座標の列はすべて Y = 110。期待値は計画の表から固定し、本番判定からは生成しない。
+    // 実プロセスがこの形を返すことは前提にしない。
 
-    /** 始点・終点とも A の EAST (100, 110) に戻る自己ループ。 */
-    private static final RouteRequest SELF_LOOP = new RouteRequest(new EdgeId("loop"), A_EAST, A_EAST);
+    @Test
+    void 自己ループが禁止領域を抜ける前に折り返すとAの侵入になる() {
+        // (100,110) → (102,110) → (100,110)。帯 (100 < x < 104) の中での折り返し
+        RouteConstraints.Violations found = selfLoop(A4, "100,110 102,110 100,110");
+
+        assertEquals(List.of("A"), found.crossedIds());
+        assertEquals(List.of(), found.directions(), "出るのは EAST、入るのは WEST なので両端の向きは正しい");
+        assertFalse(found.noEffectiveSegment());
+        assertFalse(found.isEmpty());
+    }
+
+    @Test
+    void 自己ループの折り返しに重複点を挟んでも同じくAの侵入になる() {
+        // (100,110) → (102,110) → (102,110) → (100,110)
+        RouteConstraints.Violations found = selfLoop(A4, "100,110 102,110 102,110 100,110");
+
+        assertEquals(List.of("A"), found.crossedIds());
+        assertEquals(List.of(), found.directions());
+        assertFalse(found.noEffectiveSegment());
+    }
+
+    @Test
+    void 自己ループが境界に達してから折り返すのは許容する() {
+        // (100,110) → (104,110) → (100,110)。禁止領域の右端 104 に達している
+        assertTrue(selfLoop(A4, "100,110 104,110 100,110").isEmpty());
+    }
+
+    @Test
+    void 自己ループが同一直線上の中間点を挟んで境界に達するのは許容する() {
+        // (100,110) → (102,110) → (104,110) → (102,110) → (100,110)
+        assertTrue(selfLoop(A4, "100,110 102,110 104,110 102,110 100,110").isEmpty());
+    }
+
+    @Test
+    void 自己ループが禁止領域の外で折り返すのは許容する() {
+        // (100,110) → (110,110) → (100,110)
+        assertTrue(selfLoop(A4, "100,110 110,110 100,110").isEmpty());
+    }
+
+    @Test
+    void 余白0では本体の境界が禁止領域の境界なので帯への折り返しは起きない() {
+        // 余白 0 の禁止領域は本体 [0, 80, 100, 60]。ポート (100, 110) は既に境界上で、(102, 110) は境界の外
+        assertTrue(selfLoop(A0, "100,110 102,110 100,110").isEmpty());
+        assertTrue(selfLoop(A0, "100,110 " + Math.nextUp(100.0) + ",110 100,110").isEmpty());
+    }
+
+    @Test
+    void 四方向で境界上または境界の外で折り返す自己ループは許容する() {
+        for (Side side : Side.values()) {
+            Endpoint port = portOn(side);
+            double boundary = boundaryOf(side);
+            for (double along : new double[] {boundary, boundary + signOf(side) * 6}) {
+                String label = side + " で " + along + " まで進んで折り返す";
+
+                assertTrue(selfLoop(port, A4, foldAt(port, side, along)).isEmpty(), label);
+            }
+        }
+    }
+
+    @Test
+    void 四方向で境界の手前で折り返す自己ループはAの侵入になる() {
+        // 境界の 1 ULP 手前 (EAST では Math.nextDown(104.0)) も境界直前として扱う。両端の向きは正しいので侵入だけ
+        for (Side side : Side.values()) {
+            Endpoint port = portOn(side);
+            double boundary = boundaryOf(side);
+            double justBefore = signOf(side) > 0 ? Math.nextDown(boundary) : Math.nextUp(boundary);
+            for (double along : new double[] {justBefore, boundary - signOf(side)}) {
+                RouteConstraints.Violations found = selfLoop(port, A4, foldAt(port, side, along));
+                String label = side + " で " + along + " まで進んで折り返す";
+
+                assertEquals(List.of("A"), found.crossedIds(), label);
+                assertEquals(List.of(), found.directions(), label);
+                assertFalse(found.noEffectiveSegment(), label);
+            }
+        }
+    }
+
+    @Test
+    void 同じノードの別ポートに戻る自己ループでも出口が境界に達しなければAを検出する() {
+        // A の EAST (100,110) から出て A の SOUTH (50,140) に戻る。出口は帯の中 (x = 102) で折れて境界 (104) に達しない。
+        // 入口 (50,150) → (50,140) は SOUTH に直進して境界 (144) を越えている
+        Endpoint aSouth = new Endpoint(new NodeId("A"), new Point(50, 140), Side.SOUTH);
+        RouteRequest loop = new RouteRequest(new EdgeId("loop"), A_EAST, aSouth);
+
+        RouteConstraints.Violations found = RouteConstraints.check(loop,
+                route("100,110 102,110 102,150 50,150 50,140"), RouteConstraints.forbiddenAreas(List.of(A4)));
+
+        assertEquals(List.of("A"), found.crossedIds());
+        assertEquals(List.of(), found.directions());
+    }
 
     @Test
     void 有効な区間がない自己ループは違反になり架空の向きや侵入IDは作らない() {
@@ -336,7 +428,49 @@ class RouteConstraintsTest {
 
     /** 始点・終点とも A の EAST (100, 110) の自己ループを、図形 {@code a} だけで検証した結果。 */
     private static RouteConstraints.Violations selfLoop(Node a, String points) {
-        return RouteConstraints.check(SELF_LOOP, route(points), RouteConstraints.forbiddenAreas(List.of(a)));
+        return selfLoop(A_EAST, a, points);
+    }
+
+    /** 始点・終点とも {@code port} に戻る自己ループを、図形 {@code a} だけで検証した結果。 */
+    private static RouteConstraints.Violations selfLoop(Endpoint port, Node a, String points) {
+        return RouteConstraints.check(new RouteRequest(new EdgeId("loop"), port, port), route(points),
+                RouteConstraints.forbiddenAreas(List.of(a)));
+    }
+
+    /** A の本体 [0, 80, 100, 60] の {@code side} 側の辺の中央にある接続点。 */
+    private static Endpoint portOn(Side side) {
+        return switch (side) {
+            case NORTH -> new Endpoint(new NodeId("A"), new Point(50, 80), Side.NORTH);
+            case EAST -> A_EAST;
+            case SOUTH -> new Endpoint(new NodeId("A"), new Point(50, 140), Side.SOUTH);
+            case WEST -> new Endpoint(new NodeId("A"), new Point(0, 110), Side.WEST);
+        };
+    }
+
+    /** 余白 4 の A の禁止領域 [-4, 76, 108, 68] の {@code side} 側の境界の座標 (外向きの軸)。 */
+    private static double boundaryOf(Side side) {
+        return switch (side) {
+            case NORTH -> 76;
+            case EAST -> 104;
+            case SOUTH -> 144;
+            case WEST -> -4;
+        };
+    }
+
+    /** {@code side} の外向きに進むときの座標の符号。EAST・SOUTH は正、WEST・NORTH は負。 */
+    private static int signOf(Side side) {
+        return switch (side) {
+            case NORTH, WEST -> -1;
+            case EAST, SOUTH -> 1;
+        };
+    }
+
+    /** {@code port} から {@code side} の外向きに、外向きの軸の座標が {@code along} になるまで進み、戻る点列。 */
+    private static String foldAt(Endpoint port, Side side, double along) {
+        Point p = port.position();
+        boolean vertical = side == Side.NORTH || side == Side.SOUTH;
+        String q = vertical ? p.x() + "," + along : along + "," + p.y();
+        return p.x() + "," + p.y() + " " + q + " " + p.x() + "," + p.y();
     }
 
     // ---- helpers ----

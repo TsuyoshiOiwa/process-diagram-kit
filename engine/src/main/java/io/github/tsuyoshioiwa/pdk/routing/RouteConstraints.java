@@ -30,7 +30,9 @@ import java.util.Optional;
  *       境界に触れるだけ、境界上を走るだけなら違反にしない。</li>
  *   <li><b>出口規則。</b> 自分の接続ノードの禁止領域に限り、接続点から指定方向へ直進してその領域を抜けるまでの
  *       連続した区間だけを許容する。接続元については点列を先頭から、接続先については末尾から (逆向きに) 読む。
- *       抜ける前の折れ・逆行、抜けたあとの再侵入は違反。他の図形は常に検査する。</li>
+ *       抜ける前の折れ・逆行、抜けたあとの再侵入は違反。他の図形は常に検査する。接続元と接続先が同じノード
+ *       (自己ループ) なら、禁止領域の境界に達した走査だけを許容する。異なるノードの直接接続 (余白の重なり) では
+ *       到達を要求しない。</li>
  *   <li><b>長さ 0 の区間は読み飛ばす。</b> 出口の走査では長さ 0 の区間を許容する。返却点列は正規化せず、
  *       点を削除・並べ替えしない (VIA など意味のある点を保つ)。長さ 0 かどうかは両端の座標の一致で判定し、
  *       微小な正の長さを許容値で切り捨てない。</li>
@@ -138,8 +140,8 @@ public final class RouteConstraints {
         Objects.requireNonNull(areas, "areas");
         // 線分は経路ごとに 1 回だけ作り、全図形で使い回す (Polyline.segments() は呼ぶたびに全線分を作る)
         List<Segment> segments = route.segments();
-        BitSet fromSource = exitSegments(segments, edge.source(), areas, true);
-        BitSet fromTarget = exitSegments(segments, edge.target(), areas, false);
+        ExitScan fromSource = exitSegments(segments, edge.source(), areas, true);
+        ExitScan fromTarget = exitSegments(segments, edge.target(), areas, false);
 
         List<DirectionViolation> directions = new ArrayList<>(2);
         // 最初と最後の長さ 0 でない区間の有無は同じなので、接続元で判定できれば接続先でも判定できる。
@@ -176,21 +178,22 @@ public final class RouteConstraints {
     }
 
     /**
-     * 出口規則で許容される区間。接続元 ({@code forward}) なら先頭から、接続先なら末尾から逆向きに読み、
-     * 接続点の指定方向に直進している間の区間を許容する。許容した区間の先端が禁止領域の境界に達するか越えたら
-     * 読むのをやめ、境界に達する前に方向転換したらその区間から検査する (どちらも以降は許容しない)。
+     * 出口規則の走査。接続元 ({@code forward}) なら先頭から、接続先なら末尾から逆向きに読み、接続点の指定方向に
+     * 直進している間の区間を許容する。直進の先端が禁止領域の境界に達したら {@link ExitScan#reached()} にして
+     * 止まる。境界に達する前に方向転換したら、その区間からは許容せずに止まる ({@code reached} は false)。
      * 長さ 0 の区間は読み飛ばす (許容する)。該当する図形が {@code areas} になければ何も許容しない。
+     * 到達したかどうかは、両端が同じノードのときにだけ使う ({@link #ownAreaAllows})。
      */
-    private static BitSet exitSegments(List<Segment> segments, Endpoint endpoint, List<ForbiddenArea> areas,
+    private static ExitScan exitSegments(List<Segment> segments, Endpoint endpoint, List<ForbiddenArea> areas,
             boolean forward) {
         BitSet allowed = new BitSet(segments.size());
+        BitSet straight = new BitSet(segments.size());
         Rect forbidden = ownForbidden(endpoint, areas);
         if (forbidden == null) {
-            return allowed;
+            return new ExitScan(allowed, straight, false);
         }
         Side outward = endpoint.side();
-        boolean exited = false;
-        for (int step = 0; step < segments.size() && !exited; step++) {
+        for (int step = 0; step < segments.size(); step++) {
             int index = forward ? step : segments.size() - 1 - step;
             Segment segment = segments.get(index);
             // 逆向きに読むときは、区間の終点を始点として進む
@@ -200,14 +203,27 @@ public final class RouteConstraints {
                 allowed.set(index);
                 continue;
             }
-            if (direction(from, to) == outward) {
-                allowed.set(index);
-                exited = reachesBoundary(to, outward, forbidden);
-            } else {
-                exited = true;
+            if (direction(from, to) != outward) {
+                // 折れ・逆行。この区間からは許容しない
+                break;
+            }
+            straight.set(index);
+            allowed.set(index);
+            if (reachesBoundary(to, outward, forbidden)) {
+                return new ExitScan(allowed, straight, true);
             }
         }
-        return allowed;
+        return new ExitScan(allowed, straight, false);
+    }
+
+    /**
+     * 出口規則の走査結果。
+     *
+     * @param allowed  走査で許容した全区間 ({@code straight} と長さ 0 の区間)
+     * @param straight 許容した区間のうち、接続点から指定方向へ直進した長さ 0 でない区間
+     * @param reached  直進の先端が禁止領域の境界に達したか。折れる・逆行するか、点列の端に達んで止まれば false
+     */
+    private record ExitScan(BitSet allowed, BitSet straight, boolean reached) {
     }
 
     /** 接続点が属する図形の禁止領域。{@code areas} になければ空 (null)。 */
@@ -222,9 +238,19 @@ public final class RouteConstraints {
 
     /**
      * {@code area} の図形が辺の接続元または接続先のノードなら、出口規則で許容された区間。そうでなければ null
-     * (許容なし)。接続元と接続先が同じノード (自己ループ) なら両端の許容を合わせて使う。途中の再侵入は検出される。
+     * (許容なし)。途中の再侵入は検出される。
+     *
+     * <p>接続元と接続先が異なるノードなら、それぞれの走査の許容をそのまま使う。直進が境界に達しないまま
+     * 相手のポートで終わる直接接続 (余白の重なり。ADR-0006 決定8) を許すためで、異なるノードの直接接続に
+     * 境界への到達は要求しない。
+     *
+     * <p>接続元と接続先が同じノード (自己ループ) なら、境界に達した走査の直進区間だけを許容する。両端の許容を
+     * そのまま合わせると、折り返しの区間が逆向きの走査では「接続点から指定方向への直進」に見えるので、どちらの
+     * 走査も境界まで進んでいないのに全区間が許容される (例: (100,110) → (102,110) → (100,110)。余白 4 で
+     * 禁止領域の右端は 104)。未到達の走査の直進区間は検査に戻す。長さ 0 の区間は走査の成否に関係なく許容した
+     * ままにする (区間がないことは {@link Violations#noEffectiveSegment()} で別に返す)。
      */
-    private static BitSet ownAreaAllows(ForbiddenArea area, RouteRequest edge, BitSet fromSource, BitSet fromTarget) {
+    private static BitSet ownAreaAllows(ForbiddenArea area, RouteRequest edge, ExitScan fromSource, ExitScan fromTarget) {
         if (!(area.shape() instanceof Node node)) {
             return null;
         }
@@ -235,10 +261,18 @@ public final class RouteConstraints {
         }
         BitSet allowed = new BitSet();
         if (source) {
-            allowed.or(fromSource);
+            allowed.or(fromSource.allowed());
         }
         if (target) {
-            allowed.or(fromTarget);
+            allowed.or(fromTarget.allowed());
+        }
+        if (source && target) {
+            if (!fromSource.reached()) {
+                allowed.andNot(fromSource.straight());
+            }
+            if (!fromTarget.reached()) {
+                allowed.andNot(fromTarget.straight());
+            }
         }
         return allowed;
     }
