@@ -581,41 +581,42 @@ final class ViaCandidateA {
 
     /**
      * 既知の経路 ({@code baseline}) 上にある必須点でのポート方向。その点を通る区間の向きから決める。
-     * 経路を知ったうえでの指定になり、入力だけからは決まらない (計画 09-3)。
+     * 経路を知ったうえでの指定になり、入力だけからは決まらない (計画 09-3)。判定器と同じ照合
+     * ({@link ViaOrderChecker#alongOn}) を使い、共通頂点では前の区間の終点として数え、出発側は次の長さ 0 でない
+     * 区間の向きにする。始点・終点との一致は方向が定まらないので例外。
      */
     static PortSides sidesFromBaselineRoute(Polyline baseline, Point via) {
         List<io.github.tsuyoshioiwa.pdk.geometry.Segment> segments = baseline.segments();
         for (int i = 0; i < segments.size(); i++) {
-            var segment = segments.get(i);
-            Double t = onSegment(segment, via);
-            if (t == null) {
-                continue;
+            io.github.tsuyoshioiwa.pdk.geometry.Segment segment = segments.get(i);
+            if (ViaOrderChecker.alongOn(segment, via) == null) {
+                continue; // 長さ 0 の区間、または点が区間上にない
             }
             Side forward = direction(segment);
-            if (t == 0 && i > 0) {
-                // 頂点。入ってくる区間と出ていく区間で向きが違うかもしれない
-                Side incoming = direction(segments.get(i - 1));
-                return new PortSides(opposite(incoming), forward);
+            if (samePoint(via, segment.to())) {
+                Side outgoing = directionOfNext(segments, i);
+                if (outgoing == null) {
+                    throw new IllegalArgumentException("必須点 " + via + " は経路の終点と一致するので出発方向がない");
+                }
+                return new PortSides(opposite(forward), outgoing);
+            }
+            if (samePoint(via, segment.from())) {
+                throw new IllegalArgumentException("必須点 " + via + " は経路の始点と一致するので到着方向がない");
             }
             return new PortSides(opposite(forward), forward);
         }
         throw new IllegalArgumentException("必須点 " + via + " は経路上にない");
     }
 
-    private static Double onSegment(io.github.tsuyoshioiwa.pdk.geometry.Segment segment, Point via) {
-        double ax = segment.to().x() - segment.from().x();
-        double ay = segment.to().y() - segment.from().y();
-        double bx = via.x() - segment.from().x();
-        double by = via.y() - segment.from().y();
-        if (ax * by - ay * bx != 0) {
-            return null;
+    /** {@code index} の次の長さ 0 でない区間の向き。なければ空 (null)。 */
+    private static Side directionOfNext(List<io.github.tsuyoshioiwa.pdk.geometry.Segment> segments, int index) {
+        for (int j = index + 1; j < segments.size(); j++) {
+            io.github.tsuyoshioiwa.pdk.geometry.Segment next = segments.get(j);
+            if (!samePoint(next.from(), next.to())) {
+                return direction(next);
+            }
         }
-        double dot = ax * bx + ay * by;
-        double len2 = ax * ax + ay * ay;
-        if (dot < 0 || dot > len2 || len2 == 0) {
-            return null;
-        }
-        return dot / len2;
+        return null;
     }
 
     private static Side direction(io.github.tsuyoshioiwa.pdk.geometry.Segment segment) {

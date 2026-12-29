@@ -6,10 +6,12 @@ import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaOrderChecker.HitKind;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaOrderChecker.Verdict;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -148,8 +150,10 @@ class ViaOrderCheckerTest {
 
         assertTrue(samePass.samePass());
         assertEquals(List.of(HitKind.VERTEX, HitKind.VERTEX), samePass.hits().stream().map(h -> h.kind()).toList(),
-                "同じ通過で済ませる規則では、頂点は 2 つの区間 (道のり 150 と 150) に属すので成立する");
+                "同じ通過で済ませる規則では、同じ位置 (前の区間の終点) をもう一度使えるので成立する");
         assertTrue(samePass.passed());
+        assertEquals(List.of(0, 0), samePass.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "共通頂点は 2 つの区間のどちらでもなく、前の区間の終点として一度だけ数える");
     }
 
     @Test
@@ -250,5 +254,302 @@ class ViaOrderCheckerTest {
         assertEquals(HitKind.MID_SEGMENT, back.hits().get(0).kind(), "c は通過する");
         assertEquals(List.of(1, 2), back.missing(), "a は c より前にあるので未通過。b は照合しない");
         assertFalse(check(route, a, c, b).passed(), "a → c のあと b は前にある");
+    }
+
+    // ---- 09a-2 誤受理 (C01) と挿入位置 (C02) の修正 ----
+
+    /** C01。経路 9000 → 100、指定点 99.9999999999999。終点の 1 ULP 程度内側ではなく外側。 */
+    @Test
+    void C01_終点の外側にわずかに離れた点は頂点として受理しない() {
+        Polyline route = Polyline.of(p(9000, 0), p(100, 0));
+        Point via = p(99.9999999999999, 0);
+        // 手書きの期待値。100 − 99.9999999999999 を倍精度で計算すると 9.947598300641403E-14 (100 の ULP 程度)
+        double expectedDeviation = 9.947598300641403E-14;
+
+        Verdict verdict = check(route, via);
+
+        // 09 の実測 (修正前): VERTEX、距離 0、通過成功。via.x − 9000 が −8900.0 に丸まり、内積が len2 と一致したため
+        assertFalse(verdict.passed(), "終点の外。通過にしてはいけない");
+        assertEquals(HitKind.NOT_FOUND, verdict.hits().get(0).kind());
+        assertEquals(-1, verdict.hits().get(0).segmentIndex());
+        assertTrue(Double.isNaN(verdict.hits().get(0).arcPosition()));
+        assertEquals(expectedDeviation, verdict.hits().get(0).deviation(), 0, "最短距離は正の生の値。丸めない");
+    }
+
+    @Test
+    void C01の逆向き_始点の外側にわずかに離れた点は受理しない() {
+        Polyline route = Polyline.of(p(100, 0), p(9000, 0));
+
+        Verdict verdict = check(route, p(99.9999999999999, 0));
+
+        assertFalse(verdict.passed());
+        assertEquals(HitKind.NOT_FOUND, verdict.hits().get(0).kind());
+        assertEquals(9.947598300641403E-14, verdict.hits().get(0).deviation(), 0);
+    }
+
+    @Test
+    void C01の縦向き_終点の外側は受理しない() {
+        Polyline route = Polyline.of(p(0, 9000), p(0, 100));
+
+        Verdict verdict = check(route, p(0, 99.9999999999999));
+
+        assertFalse(verdict.passed());
+        assertEquals(HitKind.NOT_FOUND, verdict.hits().get(0).kind());
+        assertEquals(9.947598300641403E-14, verdict.hits().get(0).deviation(), 0);
+    }
+
+    @Test
+    void 端点ちょうどは頂点として通過する() {
+        Polyline route = Polyline.of(p(9000, 0), p(100, 0));
+
+        Verdict verdict = check(route, p(100, 0));
+
+        assertTrue(verdict.passed());
+        assertEquals(HitKind.VERTEX, verdict.hits().get(0).kind());
+        assertEquals(0, verdict.hits().get(0).segmentIndex());
+        assertEquals(8900, verdict.hits().get(0).arcPosition(), 0, "道のり 8900");
+        assertEquals(0, verdict.hits().get(0).deviation(), 0);
+    }
+
+    @Test
+    void 端点の1ULP内側は線分途中_1ULP外側は未通過() {
+        Polyline route = Polyline.of(p(9000, 0), p(100, 0));
+        Point inside = p(100.00000000000001, 0); // Math.nextUp(100.0)
+        Point outside = p(99.99999999999999, 0); // Math.nextDown(100.0)
+        assertEquals(100.0 + Math.ulp(100.0), inside.x(), 0, "手書きの値の確認");
+        assertEquals(100.0 - Math.ulp(64.0), outside.x(), 0, "手書きの値の確認 (100 の下側の ULP は 2^-46)");
+
+        Verdict in = check(route, inside);
+        assertTrue(in.passed());
+        assertEquals(HitKind.MID_SEGMENT, in.hits().get(0).kind(), "端点そのものではないので線分途中");
+        assertEquals(0, in.hits().get(0).segmentIndex());
+        // 道のりは 9000 − 100.00000000000001 = 8900 に丸まる。報告値であり、順序の判定には使わない
+        assertEquals(8900.0, in.hits().get(0).arcPosition(), 0);
+
+        Verdict out = check(route, outside);
+        assertFalse(out.passed());
+        assertEquals(HitKind.NOT_FOUND, out.hits().get(0).kind());
+        assertEquals(1.4210854715202004E-14, out.hits().get(0).deviation(), 0, "100 − 99.99999999999999");
+    }
+
+    @Test
+    void 道のりが同じに丸まる別の位置も元の座標で前後を判定する() {
+        // 端点 1 ULP 内側 (道のり 8900 に丸まる) のあとに、端点そのもの (道のり 8900) を指定する。前者が先
+        Polyline route = Polyline.of(p(9000, 0), p(100, 0));
+        Point inside = p(100.00000000000001, 0);
+        Point end = p(100, 0);
+
+        Verdict forward = check(route, inside, end);
+        assertTrue(forward.passed(), "1 ULP 内側 → 端点 の順は成立");
+        assertEquals(List.of(HitKind.MID_SEGMENT, HitKind.VERTEX), forward.hits().stream().map(h -> h.kind()).toList());
+        assertEquals(forward.hits().get(0).arcPosition(), forward.hits().get(1).arcPosition(), "道のりは同じに丸まる");
+
+        Verdict reversed = check(route, end, inside);
+        assertFalse(reversed.passed(), "端点 → 1 ULP 内側 は戻るので未通過");
+        assertEquals(List.of(1), reversed.missing());
+    }
+
+    /** C02。経路 0 → 10 → 0、指定点 8 → 3。8 は往路、3 は復路。 */
+    @Test
+    void C02_同じ線分を往復する経路では照合した通過に挿入する() {
+        Polyline route = Polyline.of(p(0, 0), p(10, 0), p(0, 0));
+
+        Verdict before = check(route, p(8, 0), p(3, 0));
+        assertEquals(List.of(HitKind.MID_SEGMENT, HitKind.MID_SEGMENT), before.hits().stream().map(h -> h.kind()).toList());
+        assertEquals(List.of(0, 1), before.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "8 は往路 (区間 0)、3 は復路 (区間 1)");
+        assertEquals(8, before.hits().get(0).arcPosition(), 0);
+        assertEquals(17, before.hits().get(1).arcPosition(), 0, "10 + 7");
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(p(8, 0), p(3, 0)));
+
+        // 09 の実測 (修正前): 0 → 3 → 8 → 10 → 0。3 が最初の区間 (0 → 8) に挿入され、復路ではない通過になった
+        assertEquals(Polyline.of(p(0, 0), p(8, 0), p(10, 0), p(3, 0), p(0, 0)), kept);
+        Verdict after = check(kept, p(8, 0), p(3, 0));
+        assertEquals(List.of(HitKind.VERTEX, HitKind.VERTEX), after.hits().stream().map(h -> h.kind()).toList(),
+                "再判定で両方とも頂点");
+        assertEquals(List.of(0, 2), after.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "8 は区間 (0 → 8) の終点、3 は区間 (10 → 3) の終点");
+        assertEquals(8, after.hits().get(0).arcPosition(), 0, "道のりは同じ");
+        assertEquals(17, after.hits().get(1).arcPosition(), 0, "道のりは同じ");
+        assertOriginalPointsKept(route, kept, p(8, 0), p(3, 0));
+        assertEquals(20, ViaCandidateA.length(kept), 0, "長さは変わらない");
+    }
+
+    @Test
+    void C02の逆向き_指定順を逆にすると両方が往路になる() {
+        Polyline route = Polyline.of(p(0, 0), p(10, 0), p(0, 0));
+
+        Verdict verdict = check(route, p(3, 0), p(8, 0));
+        assertTrue(verdict.passed(), "3 も 8 も往路。指定順どおり");
+        assertEquals(List.of(0, 0), verdict.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList());
+        assertEquals(List.of(3.0, 8.0), verdict.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList());
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(p(3, 0), p(8, 0)));
+        assertEquals(Polyline.of(p(0, 0), p(3, 0), p(8, 0), p(10, 0), p(0, 0)), kept, "同じ区間では進行順に並べる");
+        assertOriginalPointsKept(route, kept, p(3, 0), p(8, 0));
+    }
+
+    @Test
+    void C02の逆向き_経路を逆にした場合も往路と復路を区別する() {
+        // 経路 10 → 0 → 10。往路は X の降順。8 は往路 (道のり 2)、3 は往路 (道のり 7) と復路 (道のり 13) を通る
+        Polyline route = Polyline.of(p(10, 0), p(0, 0), p(10, 0));
+
+        Verdict bothOutbound = check(route, p(8, 0), p(3, 0));
+        assertTrue(bothOutbound.passed(), "8 も 3 も往路。指定順どおり");
+        assertEquals(List.of(0, 0), bothOutbound.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList());
+        assertEquals(List.of(2.0, 7.0), bothOutbound.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList());
+        Polyline keptOutbound = ViaOrderChecker.insertOnRoute(route, List.of(p(8, 0), p(3, 0)));
+        assertEquals(Polyline.of(p(10, 0), p(8, 0), p(3, 0), p(0, 0), p(10, 0)), keptOutbound);
+        assertOriginalPointsKept(route, keptOutbound, p(8, 0), p(3, 0));
+
+        // 3 → 8 は、3 が往路で 8 が復路
+        Verdict outAndBack = check(route, p(3, 0), p(8, 0));
+        assertTrue(outAndBack.passed());
+        assertEquals(List.of(0, 1), outAndBack.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "3 は往路 (区間 0)、8 は復路 (区間 1)");
+        assertEquals(List.of(7.0, 18.0), outAndBack.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList(),
+                "3 は往路で 10 − 3、8 は復路で 10 + 8");
+        Polyline keptOutAndBack = ViaOrderChecker.insertOnRoute(route, List.of(p(3, 0), p(8, 0)));
+        assertEquals(Polyline.of(p(10, 0), p(3, 0), p(0, 0), p(8, 0), p(10, 0)), keptOutAndBack, "8 は復路に挿入する");
+        assertOriginalPointsKept(route, keptOutAndBack, p(3, 0), p(8, 0));
+    }
+
+    @Test
+    void 同一線分上の複数点を進行順に一括で挿入する() {
+        Polyline route = Polyline.of(p(0, 0), p(10, 0));
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(p(2, 0), p(5, 0), p(8, 0)));
+        assertEquals(Polyline.of(p(0, 0), p(2, 0), p(5, 0), p(8, 0), p(10, 0)), kept);
+        assertEquals(List.of(0, 1, 2), check(kept, p(2, 0), p(5, 0), p(8, 0)).explicitVertices());
+        assertOriginalPointsKept(route, kept, p(2, 0), p(5, 0), p(8, 0));
+
+        // 進行順でない指定は 2 番目で未通過。一部だけ挿入した点列を返さない
+        List<Point> outOfOrder = List.of(p(5, 0), p(2, 0), p(8, 0));
+        assertEquals(List.of(1, 2), ViaOrderChecker.check(route, outOfOrder).missing());
+        assertThrows(IllegalArgumentException.class, () -> ViaOrderChecker.insertOnRoute(route, outOfOrder));
+    }
+
+    @Test
+    void 同一地点の再訪は通過ごとに別の位置へ挿入する() {
+        // 経路 0 → 10 → 0。(8,0) は往路 (道のり 8) と復路 (道のり 12) の 2 回
+        Polyline route = Polyline.of(p(0, 0), p(10, 0), p(0, 0));
+
+        Verdict verdict = check(route, p(8, 0), p(8, 0));
+        assertTrue(verdict.passed());
+        assertEquals(List.of(0, 1), verdict.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList());
+        assertEquals(List.of(8.0, 12.0), verdict.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList());
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(p(8, 0), p(8, 0)));
+        assertEquals(Polyline.of(p(0, 0), p(8, 0), p(10, 0), p(8, 0), p(0, 0)), kept, "両方の通過に頂点を作る");
+        Verdict after = check(kept, p(8, 0), p(8, 0));
+        assertEquals(List.of(HitKind.VERTEX, HitKind.VERTEX), after.hits().stream().map(h -> h.kind()).toList());
+        assertEquals(List.of(8.0, 12.0), after.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList());
+        assertOriginalPointsKept(route, kept, p(8, 0), p(8, 0));
+    }
+
+    @Test
+    void 元の点列の重複頂点は削除せず保つ() {
+        // (5,0) の重複頂点 (長さ 0 の区間) が途中にある
+        Polyline route = Polyline.of(p(0, 0), p(5, 0), p(5, 0), p(10, 0));
+
+        Verdict verdict = check(route, p(3, 0), p(7, 0));
+        assertTrue(verdict.passed());
+        assertEquals(List.of(0, 2), verdict.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "長さ 0 の区間は読み飛ばす");
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(p(3, 0), p(7, 0)));
+        assertEquals(Polyline.of(p(0, 0), p(3, 0), p(5, 0), p(5, 0), p(7, 0), p(10, 0)), kept, "重複頂点 (5,0) はそのまま");
+        assertOriginalPointsKept(route, kept, p(3, 0), p(7, 0));
+    }
+
+    @Test
+    void 途中の欠落がある場合は一括挿入しない() {
+        Polyline route = Polyline.of(p(0, 0), p(10, 0));
+        List<Point> vias = List.of(p(2, 0), p(11, 0), p(8, 0));
+
+        Verdict verdict = ViaOrderChecker.check(route, vias);
+        assertEquals(List.of(1, 2), verdict.missing());
+        assertEquals(1, verdict.hits().get(1).deviation(), 0, "11 は終点の外。距離 1");
+        assertEquals(0, verdict.hits().get(2).deviation(), 0, "8 は経路上にあるが照合しない");
+
+        assertThrows(IllegalArgumentException.class, () -> ViaOrderChecker.insertOnRoute(route, vias),
+                "2 だけを挿入した点列を成功として返さない");
+    }
+
+    @Test
+    void 全区間が長さ0の経路には挿入しない() {
+        Polyline degenerate = Polyline.of(p(3, 0), p(3, 0));
+
+        assertEquals(HitKind.NOT_FOUND, check(degenerate, p(3, 0)).hits().get(0).kind());
+        assertThrows(IllegalArgumentException.class, () -> ViaOrderChecker.insertOnRoute(degenerate, List.of(p(3, 0))));
+    }
+
+    @Test
+    void 道のりが丸まって同じ値になる別の通過も区別する() {
+        // 1e16 の ULP は 2 なので、cum + 0.4 は 1e16 に丸まる。上りと下りの 2 回の通過は道のりが同じに見える
+        Polyline route = Polyline.of(p(0, 0), p(1e16, 0), p(1e16, 1), p(1e16, 0));
+        Point via = p(1e16, 0.4);
+
+        Verdict twice = check(route, via, via);
+        // 修正前: 2 回目は「道のりが前進しない」として未通過になった
+        assertTrue(twice.passed(), "上り (区間 1) と下り (区間 2) の別の通過");
+        assertEquals(List.of(1, 2), twice.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList());
+        assertEquals(twice.hits().get(0).arcPosition(), twice.hits().get(1).arcPosition(), "道のりは同じに丸まる (報告値)");
+
+        Verdict thrice = check(route, via, via, via);
+        assertFalse(thrice.passed(), "3 回目はない");
+        assertEquals(List.of(2), thrice.missing());
+    }
+
+    @Test
+    void 隣接する区間の共通頂点は一度だけ数える() {
+        Polyline route = Polyline.of(p(100, 110), p(250, 110), p(250, 60), p(400, 60));
+
+        Verdict bend = check(route, p(250, 110), p(250, 60));
+        assertTrue(bend.passed());
+        assertEquals(List.of(0, 1), bend.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList(),
+                "共通頂点 (250,110) は前の区間の終点として数える");
+        assertEquals(List.of(150.0, 200.0), bend.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList());
+
+        // 途中に長さ 0 の区間があっても同じ
+        Polyline withDuplicate = Polyline.of(p(100, 110), p(250, 110), p(250, 110), p(250, 60), p(400, 60));
+        Verdict duplicate = check(withDuplicate, p(250, 110), p(250, 110));
+        assertFalse(duplicate.passed(), "厳密な前進では 2 回目はない");
+        assertEquals(List.of(1), duplicate.missing());
+        assertEquals(0, duplicate.hits().get(0).segmentIndex());
+    }
+
+    @Test
+    void 直交許容値内の微小な斜線は線上へ投影しない() {
+        // Polyline.isOrthogonal() は許容する傾き。判定器は座標の完全一致で判定し、許容値を使わない
+        Polyline tilted = Polyline.of(p(0, 0), p(10, 1e-9));
+        assertTrue(tilted.isOrthogonal(), "前提: 直交許容値 (1e-6) の内側");
+
+        Verdict onIdealLine = check(tilted, p(5, 0));
+        assertEquals(HitKind.NOT_FOUND, onIdealLine.hits().get(0).kind(), "理想の水平線上の点は斜線上にない");
+        assertEquals(5e-10, onIdealLine.hits().get(0).deviation(), 0, "傾き 1e-9 の線分までの距離");
+
+        Verdict onTilted = check(tilted, p(5, 5e-10));
+        assertEquals(HitKind.MID_SEGMENT, onTilted.hits().get(0).kind(), "斜線そのものの上の点は通過する");
+    }
+
+    /** {@code kept} は、元の点列を先頭から一度たどった順で保ち、指定点は元の区間上にだけ現れる。 */
+    private static void assertOriginalPointsKept(Polyline original, Polyline kept, Point... inserted) {
+        List<Point> expected = original.points();
+        List<Point> remaining = new ArrayList<>(List.of(inserted));
+        int next = 0;
+        for (Point point : kept.points()) {
+            if (next < expected.size() && expected.get(next).equals(point)) {
+                next++;
+            } else {
+                assertTrue(remaining.remove(point), "元の点でも挿入された指定点でもない点がある: " + point);
+            }
+        }
+        assertEquals(expected.size(), next, "元の点列は先頭から一度たどった順で保たれる");
+        assertTrue(remaining.isEmpty(), "挿入されなかった指定点がある: " + remaining);
+        assertEquals(expected.size() + inserted.length, kept.points().size());
+        assertEquals(ViaCandidateA.length(original), ViaCandidateA.length(kept), 0, "長さは変わらない");
+        assertEquals(original.isOrthogonal(), kept.isOrthogonal());
     }
 }
