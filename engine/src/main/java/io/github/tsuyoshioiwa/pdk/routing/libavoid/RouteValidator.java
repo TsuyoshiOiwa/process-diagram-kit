@@ -2,6 +2,7 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
+import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 
@@ -18,8 +19,10 @@ import java.util.Optional;
  *
  * <p>判定のうち、禁止領域 (本体 + 余白) の内部を通らないこと、出口規則 (接続点から指定方向へ直進して抜けるまでの
  * 区間だけを自分の接続ノードについて許容する)、接続方向の一致は {@link RouteConstraints} に置く
- * (ADR-0006 決定4・5)。FIXED の固定経路の検査も同じ判定を使う。このクラスは端点の不一致と、判定結果を
- * エッジ単位の失敗の理由の文言に組み立てることを担う。
+ * (ADR-0006 決定4・5)。FIXED の固定経路の検査 (validation) は、禁止領域の計算と内部交差の判定、辺上の判定
+ * ({@link Endpoint#isOnEdge})、接続点との一致の比較 ({@link Endpoint#matches}) を共有するが、直交を前提とする
+ * 向きと出口の走査は使わず、斜線を許容する走査を validation に置く (ADR-0009)。このクラスは端点の不一致と、
+ * 判定結果をエッジ単位の失敗の理由の文言に組み立てることを担う。
  *
  * <p>境界への接触は違反としない (許容接触を業務上の規則で判断するのは validation の責務)。
  *
@@ -27,6 +30,7 @@ import java.util.Optional;
  * (例: {@code 100.1 + 1000 - 1000} は {@code 100.09999999999991})。そのまま検証すると、接続点に
  * 一致している始点・終点が接続元・接続先の内部に入ったと判定される。検証の前に {@link #snapEndpoints} で
  * 許容誤差内の端点を接続点の座標に合わせる。矩形の縮小や座標の丸めは行わず、内部判定は厳密なまま使う。
+ * この補正は ELK の応答のためだけのもので、利用者が指定した FIXED の固定経路には適用しない。
  */
 final class RouteValidator {
 
@@ -47,14 +51,14 @@ final class RouteValidator {
      */
     static Polyline snapEndpoints(RouteRequest edge, Polyline route) {
         List<Point> points = new ArrayList<>(route.points());
-        points.set(0, aligned(route.start(), edge.source().position()));
-        points.set(points.size() - 1, aligned(route.end(), edge.target().position()));
+        points.set(0, aligned(route.start(), edge.source()));
+        points.set(points.size() - 1, aligned(route.end(), edge.target()));
         return new Polyline(points);
     }
 
-    /** {@code actual} が {@code requested} に一致 (許容誤差内) なら {@code requested}、そうでなければ {@code actual}。 */
-    private static Point aligned(Point actual, Point requested) {
-        return samePoint(actual, requested) ? requested : actual;
+    /** {@code actual} が接続点 {@code requested} に一致 (許容誤差内) なら要求の座標、そうでなければ {@code actual}。 */
+    private static Point aligned(Point actual, Endpoint requested) {
+        return requested.matches(actual) ? requested.position() : actual;
     }
 
     /**
@@ -69,10 +73,10 @@ final class RouteValidator {
      */
     static Optional<String> validate(RouteRequest edge, Polyline route, List<RouteConstraints.ForbiddenArea> areas) {
         List<String> violations = new ArrayList<>(4);
-        if (!samePoint(route.start(), edge.source().position())) {
+        if (!edge.source().matches(route.start())) {
             violations.add("始点 " + route.start() + " が接続元 " + edge.source().position() + " に一致しない");
         }
-        if (!samePoint(route.end(), edge.target().position())) {
+        if (!edge.target().matches(route.end())) {
             violations.add("終点 " + route.end() + " が接続先 " + edge.target().position() + " に一致しない");
         }
         RouteConstraints.Violations found = RouteConstraints.check(edge, route, areas);
@@ -96,10 +100,5 @@ final class RouteValidator {
             case TARGET -> "接続先 " + edge.target().nodeId().value() + " の " + direction.expected()
                     + " 辺から入っていない (最後の区間の向き: " + direction.actual() + ")";
         };
-    }
-
-    private static boolean samePoint(Point a, Point b) {
-        return Math.abs(a.x() - b.x()) <= EndpointValidator.TOLERANCE
-                && Math.abs(a.y() - b.y()) <= EndpointValidator.TOLERANCE;
     }
 }

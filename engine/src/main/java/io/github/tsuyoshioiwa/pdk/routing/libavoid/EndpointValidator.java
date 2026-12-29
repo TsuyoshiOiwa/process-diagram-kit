@@ -2,7 +2,6 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Rect;
-import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
@@ -26,18 +25,19 @@ import java.util.Optional;
  *
  * <p>接続点はノードの本体 ({@code Node.body()}) の辺上になければならない (ADR-0006 決定2)。余白は本体に
  * 含めない。余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる。
+ * 判定は {@link Endpoint#isOnEdge(Rect)} に置き、FIXED の固定経路の検査 (validation) と同じ規則を使う。
  */
 final class EndpointValidator {
 
-    /** 座標比較の許容誤差 (px)。 */
-    static final double TOLERANCE = 1e-6;
+    /** 座標比較の許容誤差 (px)。規則は {@link Endpoint#TOLERANCE} に置き、AUTO と FIXED で共通に使う。 */
+    static final double TOLERANCE = Endpoint.TOLERANCE;
 
     private EndpointValidator() {
     }
 
     /**
      * 接続点を検証する。ノードが見つかれば、接続点がそのノードの本体の {@link Endpoint#side()} の辺上にあるかを
-     * 確認する (許容誤差 {@link #TOLERANCE})。
+     * 確認する ({@link Endpoint#isOnEdge(Rect)}。許容誤差 {@link #TOLERANCE})。
      *
      * @param endpoint  検証する接続点
      * @param nodesById 接続点を持てる図形を ID で引いたもの ({@code RoutingRequest.nodesById()})
@@ -54,21 +54,10 @@ final class EndpointValidator {
         }
         // 接続点は本体の辺上に置く。余白の外周 (forbidden()) ではない
         Rect body = node.body();
-        Point position = endpoint.position();
-        Side side = endpoint.side();
-        boolean onEdge = switch (side) {
-            case NORTH -> Math.abs(position.y() - body.y()) <= TOLERANCE
-                    && position.x() >= body.x() - TOLERANCE && position.x() <= body.right() + TOLERANCE;
-            case EAST -> Math.abs(position.x() - body.right()) <= TOLERANCE
-                    && position.y() >= body.y() - TOLERANCE && position.y() <= body.bottom() + TOLERANCE;
-            case SOUTH -> Math.abs(position.y() - body.bottom()) <= TOLERANCE
-                    && position.x() >= body.x() - TOLERANCE && position.x() <= body.right() + TOLERANCE;
-            case WEST -> Math.abs(position.x() - body.x()) <= TOLERANCE
-                    && position.y() >= body.y() - TOLERANCE && position.y() <= body.bottom() + TOLERANCE;
-        };
-        if (!onEdge) {
+        if (!endpoint.isOnEdge(body)) {
+            Point position = endpoint.position();
             return Optional.of("接続点 (" + position.x() + ", " + position.y() + ") がノード " + nodeId.value()
-                    + " " + body + " の " + side + " 辺上にない");
+                    + " " + body + " の " + endpoint.side() + " 辺上にない");
         }
         return Optional.empty();
     }

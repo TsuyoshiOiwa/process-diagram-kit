@@ -1,6 +1,7 @@
 package io.github.tsuyoshioiwa.pdk.routing;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Side;
 
 import java.util.Objects;
@@ -18,15 +19,60 @@ import java.util.Objects;
  * 見出しのような接続できない禁止領域 ({@link Obstacle}) の ID は、文字列が一致しても解決せず、
  * そのエッジは {@link RouteFailureKind#INVALID_ENDPOINT INVALID_ENDPOINT} になる。
  *
+ * <p>接続点がノードの本体の指定辺上にあるかの判定 ({@link #isOnEdge(Rect)}) は AUTO の配線前検証と
+ * FIXED の固定経路の検査 (validation) が同じ規則で行う。規則と許容値はこの型に 1 箇所で置く
+ * (ADR-0009)。
+ *
  * @param nodeId   接続点が属するノードのID。{@link RoutingRequest#shapes()} 内の {@link Node} のIDと一致させる
  * @param position 接続点の座標。ノードの本体の辺上になければならない。図全体の座標系
  * @param side     接続点がノードの本体のどの辺にあるか。経路はここから外向きに出る
  */
 public record Endpoint(NodeId nodeId, Point position, Side side) {
 
+    /** 座標比較の許容誤差 (px)。辺上の判定と、経路の始点・終点と接続点の一致の比較で使う。 */
+    public static final double TOLERANCE = 1e-6;
+
     public Endpoint {
         Objects.requireNonNull(nodeId, "nodeId");
         Objects.requireNonNull(position, "position");
         Objects.requireNonNull(side, "side");
+    }
+
+    /**
+     * 接続点が矩形 {@code body} の {@link #side()} 側の辺上にあるか。許容誤差は {@link #TOLERANCE}。
+     * 余白は含めない。余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる。
+     * 角の点は隣接するどちらの辺にも属するので、指定された {@code side} を優先する。
+     *
+     * @param body ノードの本体 ({@link Node#body()})。余白を加算しない
+     * @return 辺上にあれば {@code true}
+     * @throws NullPointerException {@code body} が null の場合
+     */
+    public boolean isOnEdge(Rect body) {
+        Objects.requireNonNull(body, "body");
+        Point p = position;
+        return switch (side) {
+            case NORTH -> Math.abs(p.y() - body.y()) <= TOLERANCE
+                    && p.x() >= body.x() - TOLERANCE && p.x() <= body.right() + TOLERANCE;
+            case EAST -> Math.abs(p.x() - body.right()) <= TOLERANCE
+                    && p.y() >= body.y() - TOLERANCE && p.y() <= body.bottom() + TOLERANCE;
+            case SOUTH -> Math.abs(p.y() - body.bottom()) <= TOLERANCE
+                    && p.x() >= body.x() - TOLERANCE && p.x() <= body.right() + TOLERANCE;
+            case WEST -> Math.abs(p.x() - body.x()) <= TOLERANCE
+                    && p.y() >= body.y() - TOLERANCE && p.y() <= body.bottom() + TOLERANCE;
+        };
+    }
+
+    /**
+     * この接続点と {@code point} が X・Y ともに許容誤差 {@link #TOLERANCE} 内で一致するか。
+     * 経路の始点・終点が接続点に一致するかの比較に使う。座標を丸めたり置き換えたりはしない。
+     *
+     * @param point 比べる座標
+     * @return 一致すれば {@code true}
+     * @throws NullPointerException {@code point} が null の場合
+     */
+    public boolean matches(Point point) {
+        Objects.requireNonNull(point, "point");
+        return Math.abs(position.x() - point.x()) <= TOLERANCE
+                && Math.abs(position.y() - point.y()) <= TOLERANCE;
     }
 }
