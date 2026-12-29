@@ -336,6 +336,55 @@ class ViaVerificationSpikeTest {
                 + " fixed=" + request.fixedRoutes().size();
     }
 
+    // ---- 09a-6 自己重複の検出と扱い ----
+
+    /** 09 の 3 条件 (V03 の逆順、V04、V09 の往復) を実プロセスで再現し、「通過順」と「自己重複」を別々に記録する。 */
+    @Test
+    void 実測経路の自己重複を分類する_通過順とは別集計() {
+        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4));
+        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
+        Map<String, String> rows = new LinkedHashMap<>();
+
+        ViaEdge v3Reversed = via("V3", A_EAST, B_WEST, p(350, 60), p(150, 60));
+        ViaEdge v4 = via("V4", A_EAST, B_WEST, p(300, 60), p(200, 160));
+        ViaEdge v4Manual = v4; // 同じ点列に手動の方向 (E>W, W>E) を指定する
+        ViaEdge v9 = via("V9", A_EAST, B_WEST, p(250, 110), p(300, 110), p(250, 110));
+
+        record Case(String id, List<RoutingShape> shapes, ViaSpec spec, int expectedOverlaps, boolean expectedClean) {
+        }
+        List<Case> cases = List.of(
+                new Case("V03 reversed (heuristic W>E, W>E)", labeled, new ViaSpec(v3Reversed, ViaCandidateA.heuristicSides(v3Reversed)), 3, false),
+                new Case("V04 heuristic (W>W, E>E)", plain, new ViaSpec(v4, ViaCandidateA.heuristicSides(v4)), 2, false),
+                new Case("V04 manual (E>W, W>E)", plain, spec(DummyShape.VERTICAL_LINE, v4Manual,
+                        new PortSides(Side.EAST, Side.WEST), THROUGH_RIGHT), 1, false),
+                new Case("V09 round trip (W>E, W>W, E>E)", plain, spec(DummyShape.VERTICAL_LINE, v9,
+                        THROUGH_RIGHT, new PortSides(Side.WEST, Side.WEST), new PortSides(Side.EAST, Side.EAST)), 3, false));
+
+        for (Case item : cases) {
+            RunResult run = ViaCandidateA.run(item.shapes(), List.of(item.spec()), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            EdgeReport report = run.viaEdges().get(0);
+            SelfOverlapAnalyzer.Report overlaps = report.joined() == null ? null : SelfOverlapAnalyzer.analyze(report.joined());
+            rows.put(item.id(), (report.ok() ? "OK" : report.outcome().status() + " " + report.outcome().detail())
+                    + " | order passed=" + (report.order() != null && report.order().passed())
+                    + " vertices=" + (report.order() == null ? "-" : report.order().explicitVertices())
+                    + " | self-overlap " + (overlaps == null ? "-" : overlaps.summary())
+                    + " | route=" + ViaCandidateA.describePoints(report.joined()));
+            if (overlaps != null) {
+                rows.put(item.id() + " findings", overlaps.findings().stream()
+                        .map(f -> f.kind() + " " + f.segmentA() + "-" + f.segmentB() + " len=" + f.length() + " " + f.position()).toList().toString());
+            }
+            // 必須点は指定順に通過する (成功) が、描画上は自分自身と重なる。2 つの事実を別々に返す
+            assertEquals(Status.OK, report.outcome().status(), item.id());
+            assertTrue(report.order().passed(), item.id() + " は指定順に通過する");
+            assertEquals(item.spec().edge().viaPoints().size(), report.order().explicitVertices().size());
+            assertEquals(item.expectedOverlaps, overlaps.overlaps(), item.id() + " の正の長さの重複の件数");
+            assertEquals(item.expectedClean, overlaps.clean(), item.id() + " の重複の有無");
+            // 再検証 (元の図形・出口規則・接続方向) は満たしている。重複は現行の検証では検出されない
+            assertTrue(report.reverify().isEmpty());
+        }
+        print("09a-6 self-overlap on measured routes", rows);
+    }
+
     // ---- 記録用 ----
 
     /** 経路の折れ数 (進行方向が変わった頂点の数)。長さ 0 の区間は読み飛ばす。 */
