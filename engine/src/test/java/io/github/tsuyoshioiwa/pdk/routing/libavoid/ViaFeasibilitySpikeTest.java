@@ -209,7 +209,7 @@ class ViaFeasibilitySpikeTest {
         }
         // 縦線: 有限な 4 通り (W/E × W/E) はすべて通過する (3 通りは迂回を伴う)。N/S を含む 12 通りは異常終了
         assertEquals(Map.of(Status.OK, 4, Status.MISSING_RAW, 12), lineCounts);
-        // 1×1: 同じ辺を両側に使う 4 通りは端口が一致するが中心を通らず、残る 12 通りは接合が合わない
+        // 1×1: 同じ辺を両側に使う 4 通りはポートが一致するが中心を通らず、残る 12 通りは接合が合わない
         assertEquals(Map.of(Status.JOINT_MISMATCH, 12, Status.VIA_ORDER_FAILED, 4), unitCounts);
         print("V01b (16 combos, 0x1 NaN rows counted without running except N>S)", rows);
     }

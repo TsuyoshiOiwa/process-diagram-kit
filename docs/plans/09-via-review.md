@@ -10,7 +10,7 @@
 |---|---|---|
 | `ViaEdge` | 試験用の入力。元の辺 ID、両端の `Endpoint`、順序付きの必須通過点 (図全体の座標系)。公開 API には追加しない | — |
 | `ViaOrderChecker` | 通過順の判定器。経路の始点から前進しながら各指定点を道のりで照合する。許容値なし | `ViaOrderCheckerTest` (単体 16 件、プロセスなし) |
-| `ViaCandidateA` | 候補 A の試作。仮想要素の形状・端口方向・モードを変えられる。現行の `LibavoidEdgeRouter.route()` をそのまま呼ぶ | `ViaFeasibilitySpikeTest` (結合 15 件、V01〜V12) |
+| `ViaCandidateA` | 候補 A の試作。仮想要素の形状・ポート方向・モードを変えられる。現行の `LibavoidEdgeRouter.route()` をそのまま呼ぶ | `ViaFeasibilitySpikeTest` (結合 15 件、V01〜V12) |
 
 再実行コマンドはリポジトリルートで次のとおり。タイムアウトはすべてプロセス期限 10 秒。
 

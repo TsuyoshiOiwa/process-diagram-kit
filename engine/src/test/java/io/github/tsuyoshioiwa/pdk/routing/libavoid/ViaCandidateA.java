@@ -580,7 +580,7 @@ final class ViaCandidateA {
     }
 
     /**
-     * 既知の経路 ({@code baseline}) 上にある必須点での端口方向。その点を通る区間の向きから決める。
+     * 既知の経路 ({@code baseline}) 上にある必須点でのポート方向。その点を通る区間の向きから決める。
      * 経路を知ったうえでの指定になり、入力だけからは決まらない (計画 09-3)。
      */
     static PortSides sidesFromBaselineRoute(Polyline baseline, Point via) {
