@@ -334,10 +334,16 @@ final class ViaCandidateA {
 
         Plan {
             dummies = List.copyOf(dummies);
-            segmentsByEdge = Map.copyOf(segmentsByEdge);
-            segmentIds = Map.copyOf(segmentIds);
-            dummyIds = Map.copyOf(dummyIds);
+            // Map.copyOf は走査順を保持しない (JVM 起動ごとに変わる。09b の clean verify で試験が捉えた)。
+            // 対応表は入力順にたどれるように、順序を保つ不変写像にする
+            segmentsByEdge = ordered(segmentsByEdge);
+            segmentIds = ordered(segmentIds);
+            dummyIds = ordered(dummyIds);
             renamed = List.copyOf(renamed);
+        }
+
+        private static <K, V> Map<K, V> ordered(Map<K, V> source) {
+            return Collections.unmodifiableMap(new LinkedHashMap<>(source));
         }
     }
 
