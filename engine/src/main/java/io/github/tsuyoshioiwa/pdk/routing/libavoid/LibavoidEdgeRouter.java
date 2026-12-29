@@ -50,9 +50,9 @@ import java.util.Optional;
  *   <li><b>マイクロレイアウトを省く。</b> 既定では ELK がポート位置を書き換えるため
  *       {@code omitNodeMicroLayout} を指定し、配線の前後でノードとポートの位置・寸法が変わらないことを検証する。</li>
  *   <li><b>返った経路を検証する。</b> libavoid は経路を見つけられないとき、失敗を返さず障害物を横切る
- *       直線を返す。接続点への一致、禁止領域 (本体 + 余白) の非通過、接続方向の一致を {@link RouteValidator} と
- *       {@link io.github.tsuyoshioiwa.pdk.routing.RouteConstraints} で確認し、
- *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする。始点・終点は、
+ *       直線を返す。接続点への一致、長さ 0 でない区間があること、禁止領域 (本体 + 余白) の非通過、接続方向の一致を
+ *       {@link RouteValidator} と {@link io.github.tsuyoshioiwa.pdk.routing.RouteConstraints} で確認し、
+ *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする (その辺だけ)。始点・終点は、
  *       平行移動から戻したときの丸め誤差 (例: {@code 100.1 + 1000 - 1000}) を許容誤差内だけ接続点に
  *       合わせてから検証する ({@link RouteValidator#snapEndpoints})。補正で非直交の応答を隠さないよう、
  *       補正の前後で直交性を検査する。</li>
