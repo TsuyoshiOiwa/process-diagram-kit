@@ -15,9 +15,14 @@ import java.util.Optional;
 
 /**
  * 経路が配線の制約を満たしているかを判定する (ADR-0006 決定4・5)。配線エンジンに依存しないので、
- * {@code routing.libavoid} の検証 (エッジ単位の {@code UNSATISFIABLE_CONSTRAINT}) と、FIXED の固定経路の検査
- * (診断) が同じ判定を使う。違反を見つけたあとの扱い (失敗にするか診断として報告するか) は呼び出し側の責務。
- * 線分と矩形の交差と矩形の拡張は geometry のままで、ここでは呼ぶだけである。
+ * {@code routing.libavoid} の検証 (エッジ単位の {@code UNSATISFIABLE_CONSTRAINT}) が使う。違反を見つけたあとの
+ * 扱い (失敗にするか診断として報告するか) は呼び出し側の責務。線分と矩形の交差と矩形の拡張は geometry のままで、
+ * ここでは呼ぶだけである。
+ *
+ * <p>この判定は AUTO の返却経路を前提とし、区間の向きを成分の大きい方の軸で決める (直交していない応答は
+ * 検証の前に {@code PROTOCOL_ERROR} になる)。斜線と任意の角度の折れを許容する FIXED の固定経路の検査
+ * (validation) は、このクラスの {@link #forbiddenAreas} (禁止領域の計算) と geometry の内部交差の判定を
+ * 再利用するが、{@link #check} の向きと出口の走査は使わない (ADR-0009)。
  *
  * <p>判定は次のとおり。
  * <ol>
