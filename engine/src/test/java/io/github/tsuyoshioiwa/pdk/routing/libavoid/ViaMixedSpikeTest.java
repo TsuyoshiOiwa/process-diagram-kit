@@ -16,12 +16,16 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.AutoInput;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Input;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ItemResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Options;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.PortSides;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.RunResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Status;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaInput;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaSpec;
 import org.eclipse.elk.alg.libavoid.server.LibavoidServerException;
 import org.eclipse.elk.graph.ElkEdge;
@@ -36,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.outcome;
 import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.print;
@@ -76,8 +81,9 @@ class ViaMixedSpikeTest {
     @Test
     void 混在_AUTO_正常VIA_通過不能VIA_FIXED_入力順を交互に() {
         Map<String, String> rows = new LinkedHashMap<>();
-        // 元の入力順を V2 → F1 → V3 (VIA → AUTO → VIA) とし、逆も試す。run は VIA と AUTO を別々に受け、
-        // それぞれ入力順を保つ。結果は元の辺ごとに 1 件
+        // 元の入力順を V2 → F1 → V3 (VIA → AUTO → VIA) とし、逆も試す。この 09a の入口は VIA と AUTO を別々に受け、
+        // それぞれ入力順を保つ。表示の「[V2, F1, V3]」は呼び出し元からは渡されていない (交互順は 09b-3 の B06〜B08 で
+        // runOrdered により確認)。結果は元の辺ごとに 1 件
         for (boolean badFirst : new boolean[] {false, true}) {
             List<ViaSpec> vias = badFirst ? List.of(V3_BAD, V2) : List.of(V2, V3_BAD);
             // 起動前検査あり (既定)。通過不能な V3 は仮想要素ごとグラフから除外され、残りを配線する
@@ -151,9 +157,231 @@ class ViaMixedSpikeTest {
         return run.viaEdges().stream().filter(e -> e.spec().edge().edgeId().value().equals("V2")).findFirst().orElseThrow();
     }
 
+    // ---- 09b-3 AUTO と VIA の入力順を一つの列で検証する ----
+
+    /** (250,140)。ラベルの余白 (下端 130) の外で、A・B の直線 (y=110) より 30px 下。もう一つの正常な VIA。 */
+    private static final ViaSpec V5 = spec(DummyShape.VERTICAL_LINE, via("V5", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
+
+    /** 結果の列を「ID:状態」に並べる。返った列のまま比べ、試験側で並べ替えない。 */
+    private static List<String> described(RunResult run) {
+        return run.results().stream().map(ItemResult::describe).toList();
+    }
+
+    /** 正常な VIA は OK、事前拒否の VIA は起動前の INPUT_CONTRADICTION、AUTO は Routed か。 */
+    private static void assertItem(ItemResult item, Status viaStatus, boolean beforeLaunch, boolean autoRouted) {
+        if (viaStatus != null) {
+            assertEquals(viaStatus, item.via().outcome().status(), item.describe());
+            assertEquals(beforeLaunch, item.via().outcome().beforeLaunch());
+            assertEquals(beforeLaunch, item.via().segments().isEmpty(), "起動前拒否なら区間がない");
+        } else {
+            assertEquals(autoRouted, item.auto() instanceof RouteResult.Routed, item.describe());
+        }
+    }
+
+    /** B06〜B08。AUTO と VIA を交互に並べた元の順序で、各辺に 1 件の結果を返す。実プロセス。 */
+    @Test
+    void B06_B08_AUTO_とVIA_を交互に並べた入力順で各辺に1件の結果を返す() {
+        record Order(String id, List<Input> inputs, List<String> expected) {
+        }
+        List<Order> orders = List.of(
+                new Order("B06", List.of(new ViaInput(V2), new AutoInput(F1), new ViaInput(V3_BAD)),
+                        List.of("V2:OK", "F1=Routed", "V3:INPUT_CONTRADICTION")),
+                new Order("B07", List.of(new ViaInput(V3_BAD), new AutoInput(F1), new ViaInput(V2)),
+                        List.of("V3:INPUT_CONTRADICTION", "F1=Routed", "V2:OK")),
+                new Order("B08", List.of(new AutoInput(F1), new ViaInput(V2), new ViaInput(V3_BAD)),
+                        List.of("F1=Routed", "V2:OK", "V3:INPUT_CONTRADICTION")));
+        Map<String, String> rows = new LinkedHashMap<>();
+        List<Polyline> routes = new ArrayList<>();
+        for (Order order : orders) {
+            RunResult run = ViaCandidateA.runOrdered(LABELED, order.inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            rows.put(order.id() + " " + run.describeResults(), ViaVerificationSpikeTest.describeRequest(run) + " | " + summary(run));
+
+            // 元の入力ごとに 1 件、入力順。VIA の区間化・事前除外・分類順が変わっても、最後に元の列をたどって組み立てる
+            assertEquals(order.expected(), described(run), order.id());
+            assertEquals(order.inputs(), run.results().stream().map(ItemResult::input).toList(), "各結果は元の入力を指す");
+            assertEquals(order.inputs(), run.inputs());
+            assertEquals(3, run.viaEdges().size() + run.autoResults().size(), "調査用の報告は VIA 2 + AUTO 1");
+            assertEquals(order.inputs().stream().filter(ViaInput.class::isInstance).map(Input::edgeId).toList(),
+                    run.viaEdges().stream().map(e -> e.spec().edge().edgeId()).toList(), "調査用の VIA 報告も入力順");
+            assertEquals(List.of(new EdgeId("F1")), run.autoResults().stream().map(RouteResult::edgeId).toList());
+
+            // V2 は成功。V3 は起動前に拒否され、区間がない。F1 は配線される
+            assertItem(run.results().get(order.inputs().indexOf(new ViaInput(V2))), Status.OK, false, false);
+            assertItem(run.results().get(order.inputs().indexOf(new ViaInput(V3_BAD))), Status.INPUT_CONTRADICTION, true, false);
+            assertItem(run.results().get(order.inputs().indexOf(new AutoInput(F1))), null, false, true);
+            EdgeReport v3 = run.results().get(order.inputs().indexOf(new ViaInput(V3_BAD))).via();
+            assertTrue(v3.outcome().detail().contains("GTW-001002.label"));
+
+            // 実際に送った要求。V3 の仮想要素と区間はグラフにない。FIXED は要求に含まれ、点列は変わらない。起動は 1 回
+            assertEquals(1, run.processStarts(), "残りの辺を 1 グラフで配線 (起動 1 回)");
+            assertEquals(1, run.requests().size());
+            RoutingRequest request = run.requests().get(0);
+            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), request.shapes().stream().map(RoutingShape::diagnosticId).toList(),
+                    "V3 の仮想要素は送られない");
+            assertEquals(List.of("F1", "V2#0", "V2#1"), request.edges().stream().map(e -> e.edgeId().value()).toList(),
+                    "V3 の区間は送られない。仮の区間 ID は要求にだけ現れる");
+            assertEquals(List.of(F4), request.fixedRoutes());
+            assertEquals(FIXED_ROUTE, request.fixedRoutes().get(0).route());
+            assertEquals(6, request.fixedRoutes().get(0).route().points().size());
+            assertEquals(List.of(F4), run.fixedRoutes());
+            assertFalse(run.graphFailed());
+            // 経路は入力順によらない (同じ 3 辺を別の順で渡しても同じ点列)
+            routes.add(run.results().get(order.inputs().indexOf(new ViaInput(V2))).via().joined());
+            routes.add(((RouteResult.Routed) run.results().get(order.inputs().indexOf(new AutoInput(F1))).auto()).route());
+        }
+        assertEquals(routes.get(0), routes.get(2), "V2 の点列は入力順によらない");
+        assertEquals(routes.get(1), routes.get(3), "F1 の点列は入力順によらない");
+
+        // 結果の組み立ては写像の順序に依存しない。写像を逆順にして組み立て直しても同じ列になる
+        RunResult b06 = ViaCandidateA.runOrdered(LABELED, orders.get(0).inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        Map<EdgeId, EdgeReport> viaReports = new LinkedHashMap<>();
+        Map<EdgeId, RouteResult> autoById = new LinkedHashMap<>();
+        for (ItemResult item : Lists.reverse(b06.results())) {
+            if (item.via() != null) {
+                viaReports.put(item.edgeId(), item.via());
+            } else {
+                autoById.put(item.edgeId(), item.auto());
+            }
+        }
+        assertEquals(b06.results(), ViaCandidateA.assemble(orders.get(0).inputs(), viaReports, autoById));
+        assertEquals(List.of("V2:OK", "F1=Routed", "V3:INPUT_CONTRADICTION"),
+                ViaCandidateA.assemble(orders.get(0).inputs(), viaReports, autoById).stream().map(ItemResult::describe).toList());
+        print("09b-3 B06-B08 mixed order", rows);
+    }
+
+    /** テスト側のユーティリティ。リストを逆順にする。 */
+    private static final class Lists {
+        static <T> List<T> reverse(List<T> list) {
+            List<T> copy = new ArrayList<>(list);
+            java.util.Collections.reverse(copy);
+            return copy;
+        }
+    }
+
+    /** B09。正常 VIA → 正常 AUTO → 別の正常 VIA。模擬応答で ELK グラフの辺 (生の経路) の返却順を逆転させても元の順序。 */
+    @Test
+    void B09_正常なVIA_AUTO_VIA_はすべて成功し_返却順を逆転させても元の順序() {
+        List<Input> inputs = List.of(new ViaInput(V2), new AutoInput(F1), new ViaInput(V5));
+        // 配線のあとに ELK グラフの辺の並びを逆転させる。生の経路の読み取り順 (readRawRoutes) が逆になる
+        UnaryOperator<ElkLayoutInvoker> reversedResponse = inner -> root -> {
+            inner.layout(root);
+            List<ElkEdge> reversed = new ArrayList<>(root.getContainedEdges());
+            java.util.Collections.reverse(reversed);
+            root.getContainedEdges().clear();
+            root.getContainedEdges().addAll(reversed);
+        };
+        RunResult plain = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult reversed = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT, reversedResponse);
+        Map<String, String> rows = new LinkedHashMap<>();
+        rows.put("plain", plain.describeResults() + " | " + summary(plain));
+        rows.put("reversed response", reversed.describeResults() + " | " + summary(reversed));
+        rows.put("plain V2 / V5", ViaCandidateA.describePoints(plain.results().get(0).via().joined()) + " | "
+                + ViaCandidateA.describePoints(plain.results().get(2).via().joined()));
+        rows.put("reversed V2 / V5", ViaCandidateA.describePoints(reversed.results().get(0).via().joined()) + " | "
+                + ViaCandidateA.describePoints(reversed.results().get(2).via().joined()));
+        rows.put("request edge order", ViaVerificationSpikeTest.describeRequest(plain));
+
+        for (RunResult run : List.of(plain, reversed)) {
+            assertEquals(List.of("V2:OK", "F1=Routed", "V5:OK"), described(run));
+            assertEquals(List.of(new EdgeId("V2"), new EdgeId("F1"), new EdgeId("V5")), run.results().stream().map(ItemResult::edgeId).toList());
+            assertTrue(run.results().stream().allMatch(ItemResult::ok), run.describeResults());
+            assertEquals(1, run.processStarts());
+            assertFalse(run.graphFailed());
+        }
+        // 返却順を逆転させても、各辺の点列と結果の順序は同じ
+        for (int i = 0; i < inputs.size(); i++) {
+            ItemResult a = plain.results().get(i);
+            ItemResult b = reversed.results().get(i);
+            assertEquals(a.edgeId(), b.edgeId());
+            if (a.via() != null) {
+                assertEquals(a.via().joined(), b.via().joined());
+                assertEquals(a.via().segments().size(), b.via().segments().size());
+                assertEquals(a.via().segments().stream().map(s -> s.raw()).toList(), b.via().segments().stream().map(s -> s.raw()).toList(),
+                        "生の経路も同じ");
+            } else {
+                assertEquals(((RouteResult.Routed) a.auto()).route(), ((RouteResult.Routed) b.auto()).route());
+            }
+        }
+        print("09b-3 B09 reversed response", rows);
+    }
+
+    /** B10。事前拒否 VIA → AUTO → 正常 VIA でグラフ失敗を模擬。全体の失敗だけを返す。 */
+    @Test
+    void B10_事前拒否とグラフ失敗が同時に起きたら全体の失敗だけを返す() {
+        List<Input> inputs = List.of(new ViaInput(V3_BAD), new AutoInput(F1), new ViaInput(V2));
+        Map<String, String> rows = new LinkedHashMap<>();
+        record Mock(String id, UnaryOperator<ElkLayoutInvoker> decorator, RoutingFailureKind kind, Duration timeout) {
+        }
+        List<Mock> mocks = List.of(
+                new Mock("abnormal exit", inner -> root -> {
+                    throw new LibavoidServerException("Libavoid error: libavoid-server: orthogonal.cpp:1561: Assertion 'result.second' failed. "
+                            + "Process terminated with exit value 134");
+                }, RoutingFailureKind.ABNORMAL_EXIT, TIMEOUT),
+                new Mock("timeout", inner -> root -> {
+                    try {
+                        Thread.sleep(250); // 期限 100ms を超えてから「No output」の例外
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new LibavoidServerException("No output from the Libavoid process. The process might have crashed.");
+                }, RoutingFailureKind.TIMEOUT, Duration.ofMillis(100)),
+                new Mock("protocol error (segment dropped)", inner -> root -> {
+                    inner.layout(root);
+                    for (ElkEdge edge : root.getContainedEdges()) {
+                        if ("V2#1".equals(edge.getIdentifier())) {
+                            edge.getSections().clear();
+                        }
+                    }
+                }, RoutingFailureKind.PROTOCOL_ERROR, TIMEOUT));
+        for (Mock mock : mocks) {
+            RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), mock.timeout(),
+                    mock.decorator());
+            rows.put(mock.id(), "graph=" + ((RoutingResult.Failed) run.graphResult()).kind() + " | results=" + run.describeResults()
+                    + " | via=[" + run.viaEdges().stream().map(e -> e.spec().edge().edgeId().value() + ":" + e.outcome().status()).toList()
+                    + "] auto=" + run.autoResults().size() + " | notes=" + run.notes());
+            // グラフ単位の分類を保持し、公開を想定した個別結果 (成功も「結果なし」も) は返さない
+            assertEquals(mock.kind(), ((RoutingResult.Failed) run.graphResult()).kind());
+            assertTrue(run.graphFailed());
+            assertTrue(run.results().isEmpty(), "全体の失敗だけを返す");
+            assertTrue(run.autoResults().isEmpty());
+            // 調査用の報告には、事前拒否 (INPUT_CONTRADICTION、区間なし) とグラフ失敗 (GRAPH_FAILED) が残る
+            assertEquals(List.of(Status.INPUT_CONTRADICTION, Status.GRAPH_FAILED),
+                    run.viaEdges().stream().map(e -> e.outcome().status()).toList());
+            assertTrue(run.viaEdges().get(0).outcome().beforeLaunch());
+            assertTrue(run.viaEdges().get(0).segments().isEmpty());
+            assertTrue(run.viaEdges().get(1).outcome().detail().startsWith(mock.kind().name()));
+            assertTrue(run.viaEdges().get(1).segments().isEmpty());
+            assertTrue(run.notes().stream().anyMatch(n -> n.contains("V3") && n.contains("同時")), "事前拒否と同時に起きたことを記録");
+            assertEquals(List.of(F4), run.fixedRoutes());
+        }
+        // 模擬応答のうちプロセスを起動するもの (区間欠落) は起動 1 回。例外を投げるものは起動しない
+        print("09b-3 B10 pre-rejection + graph failure", rows);
+    }
+
+    /** 処理対象がすべて事前拒否なら起動 0 回で完了し、各失敗を入力順で返す。固定経路を含む場合も内容は不変。 */
+    @Test
+    void すべて事前拒否のときは起動0回で失敗を入力順に返す_固定経路を含む() {
+        ViaSpec v3Second = spec(DummyShape.VERTICAL_LINE, via("V6", A_EAST, B_WEST, p(300, 110)), THROUGH_RIGHT);
+        List<Input> inputs = List.of(new ViaInput(v3Second), new ViaInput(V3_BAD));
+        RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+
+        assertEquals(List.of("V6:INPUT_CONTRADICTION", "V3:INPUT_CONTRADICTION"), described(run), "各失敗を入力順で");
+        assertEquals(0, run.processStarts(), "起動 0 回");
+        assertTrue(run.requests().isEmpty(), "ルーターに要求を渡さない");
+        assertFalse(run.graphFailed(), "制約違反・方式未対応と、グラフ全体の失敗は別");
+        assertEquals(RoutingResult.Completed.class, run.graphResult().getClass());
+        // 固定経路を含む場合も、FIXED の ID・点列は不変で結果には含まれない
+        assertEquals(List.of(F4), run.fixedRoutes());
+        assertEquals(FIXED_ROUTE, run.fixedRoutes().get(0).route());
+        assertEquals(2, run.results().size());
+        assertTrue(run.results().stream().noneMatch(ItemResult::ok));
+        System.out.println("via 09b-3 all rejected: " + run.describeResults() + " starts=" + run.processStarts());
+    }
+
     static String summary(RunResult run) {
         StringBuilder sb = new StringBuilder();
         sb.append("starts=").append(run.processStarts());
+        sb.append(" results=[").append(run.describeResults()).append(']');
         sb.append(" via=[");
         run.viaEdges().forEach(e -> sb.append(e.spec().edge().edgeId().value()).append(':').append(e.outcome().status()).append(' '));
         sb.append("] auto=[");
@@ -286,6 +514,7 @@ class ViaMixedSpikeTest {
         assertTrue(missingReport.outcome().detail().startsWith("PROTOCOL_ERROR"));
         assertTrue(missingReport.segments().isEmpty(), "個別の区間結果は作らない");
         assertTrue(missing.autoResults().isEmpty(), "他の AUTO の個別の成功も作らない");
+        assertTrue(missing.results().isEmpty(), "09b-3: 公開を想定した個別結果も返さない");
 
         // 2. プロセス異常。ELK が LibavoidServerException を投げたことにする (終了コード 134 = abort)
         RunResult abnormal = ViaCandidateA.run(List.of(NODE_A, NODE_B), List.of(v), List.of(F1), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT,
@@ -300,6 +529,7 @@ class ViaMixedSpikeTest {
         assertTrue(abnormalReport.outcome().detail().startsWith("ABNORMAL_EXIT"));
         assertTrue(abnormalReport.segments().isEmpty());
         assertTrue(abnormal.autoResults().isEmpty(), "個別の結果を作らない (「結果なし」の UNSATISFIABLE_CONSTRAINT も)");
+        assertTrue(abnormal.results().isEmpty(), "09b-3");
 
         // 3. タイムアウト。期限 100ms に対し 250ms 待ってから「No output」の例外
         RunResult timeout = ViaCandidateA.run(List.of(NODE_A, NODE_B), List.of(v), List.of(F1), List.of(), Options.graph(DummyShape.VERTICAL_LINE),
@@ -317,6 +547,7 @@ class ViaMixedSpikeTest {
         assertEquals(Status.GRAPH_FAILED, timeoutReport.outcome().status());
         assertTrue(timeoutReport.outcome().detail().startsWith("TIMEOUT"));
         assertTrue(timeout.autoResults().isEmpty());
+        assertTrue(timeout.results().isEmpty(), "09b-3");
         print("09a-7 mocked responses", rows);
     }
 
@@ -398,6 +629,9 @@ class ViaMixedSpikeTest {
                                 + " | baseline=" + outcome(baselineById.get(report.spec().edge().edgeId())));
                     }
                     // 不変条件 (全反復・全辺)
+                    List<EdgeId> expectedIds = new ArrayList<>();
+                    specs.forEach(s -> expectedIds.add(s.edge().edgeId()));
+                    rest.forEach(e -> expectedIds.add(e.edgeId()));
                     for (RunResult run : runs) {
                         assertEquals(specs.size(), run.viaEdges().size(), "元の VIA の辺ごとに 1 件");
                         assertEquals(rest.size(), run.autoResults().size(), "残りの AUTO の辺ごとに 1 件");
@@ -405,6 +639,10 @@ class ViaMixedSpikeTest {
                                 run.viaEdges().stream().map(e -> e.spec().edge().edgeId()).toList(), "ID は入力順");
                         assertEquals(rest.stream().map(RouteRequest::edgeId).toList(), run.autoResults().stream().map(RouteResult::edgeId).toList());
                         assertEquals(specs.size() + rest.size(), grid.edges().size());
+                        // 09b-3。1 辺 1 結果の列でも、全 119 辺の ID と順序が入力 (VIA の列 + 残りの AUTO の列) と同じ
+                        assertEquals(expectedIds, run.results().stream().map(ItemResult::edgeId).toList(), "結果の列は元の 119 辺、入力順");
+                        assertEquals(grid.edges().size(), run.results().size());
+                        assertTrue(run.results().stream().allMatch(ItemResult::ok), "すべて成功: " + run.describeResults());
                         assertEquals(1, run.processStarts(), "1 グラフ = 1 起動");
                         assertEquals(ElkGraphMapper.shapeBufferDistance(grid.shapes()), run.buffer());
                         assertFalse(run.graphFailed(), "グラフ全体の失敗はない");
@@ -423,11 +661,13 @@ class ViaMixedSpikeTest {
         }
     }
 
-    /** 辺 ID ごとの「状態 + 点列」の署名。全辺 (VIA と AUTO) を入力順に並べる。 */
+    /** 辺 ID ごとの「状態 + 点列」の署名。1 辺 1 結果の列 (09b-3) と、調査用の VIA・AUTO の列 (全辺、入力順) を並べる。 */
     private static String signature(RunResult run) {
         StringBuilder sb = new StringBuilder();
+        sb.append("results=").append(run.describeResults()).append("; via ");
         run.viaEdges().forEach(e -> sb.append(e.spec().edge().edgeId().value()).append('=').append(e.outcome().status()).append(' ')
                 .append(ViaCandidateA.describePoints(e.joined())).append(';'));
+        sb.append(" auto ");
         run.autoResults().forEach(r -> sb.append(r.edgeId().value()).append('=').append(outcome(r)).append(';'));
         return sb.toString();
     }

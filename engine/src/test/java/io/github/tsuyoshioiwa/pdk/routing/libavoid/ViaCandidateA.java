@@ -47,10 +47,87 @@ import java.util.function.UnaryOperator;
  *
  * <p>区間の連結では、前の区間の終点と次の区間の始点が完全に一致したときだけ重複をまとめる。離れた区間を線で
  * 補完しない。一致しなければ {@link Status#JOINT_MISMATCH} にしてずれ (生の値) を返す。
+ *
+ * <p><b>結果は元の入力の列をたどって組み立てる</b> (09b-3)。試験用の入口は AUTO と VIA を混在させた順序付きの
+ * 入力列 ({@link Input}) を受け、グラフが完了した場合は元の AUTO・VIA ごとに 1 件の結果 ({@link RunResult#results()})
+ * を入力順で返す。事前拒否された辺も元の位置に戻す。仮の区間や FIXED は結果に含めない。グラフ全体の失敗では
+ * 個別の結果を返さず、分類を {@link RunResult#graphResult()} に置く。VIA の区間化、事前除外、ルーターの返却順、
+ * 結論の分類順が変わっても、結果の順序は入力列だけで決まる。
  */
 final class ViaCandidateA {
 
     private ViaCandidateA() {
+    }
+
+    /**
+     * 試作への入力 1 件 (09b-3)。AUTO と VIA を混在させた元の順序を保つ。FIXED は配線に渡さないので
+     * {@code fixedRoutes} に別途渡す。元の辺 ID は入力内で一意 ({@link #plan} が重複を拒否する)。
+     */
+    sealed interface Input permits AutoInput, ViaInput {
+
+        /** 元の辺 ID。 */
+        EdgeId edgeId();
+    }
+
+    /** 自動配線 (AUTO) の辺。 */
+    record AutoInput(RouteRequest request) implements Input {
+
+        AutoInput {
+            Objects.requireNonNull(request, "request");
+        }
+
+        @Override
+        public EdgeId edgeId() {
+            return request.edgeId();
+        }
+    }
+
+    /** 必須通過点 (VIA) の辺。 */
+    record ViaInput(ViaSpec spec) implements Input {
+
+        ViaInput {
+            Objects.requireNonNull(spec, "spec");
+        }
+
+        @Override
+        public EdgeId edgeId() {
+            return spec.edge().edgeId();
+        }
+    }
+
+    /**
+     * 元の入力 1 件ごとの結果 (09b-3)。VIA なら {@code via}、AUTO なら {@code auto} に値が入る。公開を想定した
+     * 1 辺 1 結果の形で、{@link RunResult#results()} に入力順で並ぶ。グラフ全体の失敗では作らない。
+     *
+     * @param input 元の入力
+     * @param via   VIA の結果。AUTO なら空 (null)
+     * @param auto  AUTO の結果。VIA なら空 (null)
+     */
+    record ItemResult(Input input, EdgeReport via, RouteResult auto) {
+
+        ItemResult {
+            Objects.requireNonNull(input, "input");
+            if ((via == null) == (auto == null)) {
+                throw new IllegalArgumentException("exactly one of via / auto must be set: " + input);
+            }
+        }
+
+        EdgeId edgeId() {
+            return input.edgeId();
+        }
+
+        /** 成功したか。VIA は {@link Status#OK}、AUTO は経路が返った場合。 */
+        boolean ok() {
+            return via != null ? via.ok() : auto instanceof RouteResult.Routed;
+        }
+
+        /** 記録用。「ID:状態」。 */
+        String describe() {
+            if (via != null) {
+                return input.edgeId().value() + ':' + via.outcome().status();
+            }
+            return input.edgeId().value() + '=' + (ok() ? "Routed" : "Failed");
+        }
     }
 
     /** 仮想要素の本体の寸法。中心を必須点に置く。 */
@@ -230,14 +307,17 @@ final class ViaCandidateA {
     /**
      * 実行結果。
      *
-     * @param viaEdges   元の VIA の辺ごとの結果。入力順
+     * @param viaEdges   元の VIA の辺ごとの詳細な報告。入力順。グラフ単位の失敗では {@link Status#GRAPH_FAILED} を置く
+     *                   (調査用)。公開を想定した 1 辺 1 結果は {@code results}
      * @param autoResults 他の AUTO の辺の結果。入力順。グラフ単位の失敗では空 (個別の結果はない)
+     * @param results    元の AUTO・VIA ごとに 1 件の結果。入力順 (09b-3)。グラフが完了したときだけ作り、グラフ単位の
+     *                   失敗では空。事前拒否された辺も元の位置に返る。仮の区間や FIXED は含まない
      * @param requests   ルーターに渡した要求。仮想要素と区間を含む内部のグラフ (09a-7 の確認用)
      */
-    record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
-            List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, List<EdgeReport> viaEdges,
-            List<RouteResult> autoResults, RoutingResult graphResult, int processStarts, double buffer, long nanos,
-            List<String> notes, List<RoutingRequest> requests) {
+    record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<Input> inputs,
+            List<ViaSpec> viaSpecs, List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, List<EdgeReport> viaEdges,
+            List<RouteResult> autoResults, List<ItemResult> results, RoutingResult graphResult, int processStarts,
+            double buffer, long nanos, List<String> notes, List<RoutingRequest> requests) {
 
         /** 元の図形だけから計算した探索用バッファ。仮想要素が B を変えたかの比較用。 */
         double bufferOfOriginalShapes() {
@@ -255,6 +335,11 @@ final class ViaCandidateA {
         boolean graphFailed() {
             return graphResult instanceof RoutingResult.Failed;
         }
+
+        /** {@code results} を入力順に並べた記録用の文字列 (「V2:OK F1=Routed V3:INPUT_CONTRADICTION」)。 */
+        String describeResults() {
+            return results.stream().map(ItemResult::describe).collect(java.util.stream.Collectors.joining(" "));
+        }
     }
 
     /** ELK の呼び出しを数え、渡されたグラフを取っておく。配線は本物のプロセスで行う。 */
@@ -270,9 +355,9 @@ final class ViaCandidateA {
     }
 
     /**
-     * 候補 A を実行する。固定経路は渡さない。
+     * 候補 A を実行する。固定経路は渡さない。VIA を先頭に、AUTO を後に並べた入力列として扱う (09 の形式)。
      *
-     * @see #run(List, List, List, List, Options, Duration)
+     * @see #runOrdered(List, List, List, Options, Duration)
      */
     static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, Options options, Duration timeout) {
@@ -280,7 +365,8 @@ final class ViaCandidateA {
     }
 
     /**
-     * 候補 A を実行する。
+     * 候補 A を実行する。VIA を先頭に、AUTO を後に並べた入力列として扱う (09・09a の形式)。AUTO と VIA を
+     * 交互に並べた元の順序を確かめるときは {@link #runOrdered} を使う。
      *
      * @param originalShapes 元の図形 (仮想要素を含まない)。再検証と B の比較に使う
      * @param viaSpecs       VIA の辺と、必須点ごとのポート方向・仮想要素
@@ -291,23 +377,66 @@ final class ViaCandidateA {
      */
     static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout) {
-        return run(originalShapes, viaSpecs, autoEdges, fixedRoutes, options, timeout, UnaryOperator.identity());
+        return runOrdered(originalShapes, toInputs(viaSpecs, autoEdges), fixedRoutes, options, timeout);
     }
 
     /**
-     * 候補 A を実行する。{@code decorator} で ELK の呼び出しを挟む (09a-7 の模擬応答。区間の欠落、プロセス異常、
-     * タイムアウト)。引数は ELK のグラフを取っておく記録用の invoker で、戻り値の invoker がルーターに渡される。
+     * 候補 A を実行する。VIA を先頭に、AUTO を後に並べた入力列として扱う。{@code decorator} で ELK の呼び出しを
+     * 挟む (09a-7 の模擬応答。区間の欠落、プロセス異常、タイムアウト)。
      */
     static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout,
             UnaryOperator<ElkLayoutInvoker> decorator) {
+        return runOrdered(originalShapes, toInputs(viaSpecs, autoEdges), fixedRoutes, options, timeout, decorator);
+    }
+
+    /** VIA を先頭に、AUTO を後に並べた入力列。 */
+    private static List<Input> toInputs(List<ViaSpec> viaSpecs, List<RouteRequest> autoEdges) {
+        List<Input> inputs = new ArrayList<>(viaSpecs.size() + autoEdges.size());
+        for (ViaSpec spec : viaSpecs) {
+            inputs.add(new ViaInput(spec));
+        }
+        for (RouteRequest auto : autoEdges) {
+            inputs.add(new AutoInput(auto));
+        }
+        return List.copyOf(inputs);
+    }
+
+    /**
+     * 候補 A を実行する (09b-3)。AUTO と VIA を混在させた順序付きの入力列を受け、結果を入力順で 1 件ずつ返す。
+     *
+     * @param originalShapes 元の図形 (仮想要素を含まない)。再検証と B の比較に使う
+     * @param inputs         元の辺の列。AUTO と VIA の混在。この順序で結果を返す
+     * @param fixedRoutes    固定経路 (FIXED)。配線には使われないが、要求にはそのまま渡す (ADR-0003 決定7)
+     * @param options        仮想要素の形状・余白・モード・起動前検査
+     * @param timeout        プロセス期限
+     */
+    static RunResult runOrdered(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+            Options options, Duration timeout) {
+        return runOrdered(originalShapes, inputs, fixedRoutes, options, timeout, UnaryOperator.identity());
+    }
+
+    /**
+     * 候補 A を実行する (09b-3)。{@code decorator} で ELK の呼び出しを挟む (09a-7 の模擬応答。区間の欠落、
+     * プロセス異常、タイムアウト)。引数は ELK のグラフを取っておく記録用の invoker で、戻り値の invoker が
+     * ルーターに渡される。
+     */
+    static RunResult runOrdered(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+            Options options, Duration timeout, UnaryOperator<ElkLayoutInvoker> decorator) {
+        return run(originalShapes, inputs, fixedRoutes, options, timeout, decorator);
+    }
+
+    private static RunResult run(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+            Options options, Duration timeout, UnaryOperator<ElkLayoutInvoker> decorator) {
         Objects.requireNonNull(originalShapes, "originalShapes");
         Objects.requireNonNull(decorator, "decorator");
-        Objects.requireNonNull(viaSpecs, "viaSpecs");
-        Objects.requireNonNull(autoEdges, "autoEdges");
+        Objects.requireNonNull(inputs, "inputs");
         Objects.requireNonNull(fixedRoutes, "fixedRoutes");
         Objects.requireNonNull(options, "options");
         List<String> notes = new ArrayList<>();
+        // 元の辺 ID と入力位置は、分割 (区間化) の前に確定する
+        List<ViaSpec> viaSpecs = inputs.stream().filter(ViaInput.class::isInstance).map(i -> ((ViaInput) i).spec()).toList();
+        List<RouteRequest> autoEdges = inputs.stream().filter(AutoInput.class::isInstance).map(i -> ((AutoInput) i).request()).toList();
 
         // 1. 起動前検査。方式未対応の仮想要素とピンの組合せ、第三者の禁止領域の内部にある必須点を、
         //    プロセスを起動する前に辺単位で拒否し、仮想要素ごとグラフから除外する (09a)。実ノードの規則は変えない
@@ -373,8 +502,8 @@ final class ViaCandidateA {
                 reports.add(new EdgeReport(spec, List.of(), new Outcome(Status.ID_COLLISION, String.join(", ", collisions)),
                         null, null, null, null, null, List.of(), 0));
             }
-            return new RunResult(options, originalShapes, viaSpecs, autoEdges, fixedRoutes, reports, List.of(), null, 0,
-                    ElkGraphMapper.shapeBufferDistance(originalShapes), 0, notes, List.of());
+            return new RunResult(options, originalShapes, inputs, viaSpecs, autoEdges, fixedRoutes, reports, List.of(), List.of(),
+                    null, 0, ElkGraphMapper.shapeBufferDistance(originalShapes), 0, notes, List.of());
         }
 
         List<RoutingShape> shapes = new ArrayList<>(originalShapes);
@@ -433,28 +562,79 @@ final class ViaCandidateA {
         // 4. 生の経路 (端点補正の前) を ELK のグラフから読む。補正が何を隠すかを記録するため
         Map<String, RawRoute> raws = readRawRoutes(recorder);
 
-        // 5. 辺ごとに連結・再検証・通過順の判定。結果は元の辺ごとに 1 件、入力順
+        // 5. 辺ごとに連結・再検証・通過順の判定。元の辺 ID で引ける写像に置く (順序はここでは決めない)
         List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(originalShapes);
-        List<EdgeReport> reports = new ArrayList<>();
+        Map<EdgeId, EdgeReport> viaReports = new LinkedHashMap<>();
         for (ViaSpec spec : viaSpecs) {
             Outcome rejection = rejected.get(spec.edge().edgeId());
             if (rejection != null) {
-                reports.add(new EdgeReport(spec, List.of(), rejection, null, null, null, null, null, List.of(), 0));
+                viaReports.put(spec.edge().edgeId(), new EdgeReport(spec, List.of(), rejection, null, null, null, null, null, List.of(), 0));
             } else {
-                reports.add(joinAndVerify(spec, segmentsByEdge.get(spec.edge().edgeId()), results, raws, areas, graphFailure,
-                        edgeFailures));
+                viaReports.put(spec.edge().edgeId(), joinAndVerify(spec, segmentsByEdge.get(spec.edge().edgeId()), results, raws, areas,
+                        graphFailure, edgeFailures));
             }
         }
         // AUTO の結果。グラフ単位の失敗では個別の結果を返さず、「結果なし」を理由にした制約違反も作らない (ADR-0002 決定5)
-        List<RouteResult> autoResults = new ArrayList<>();
+        Map<EdgeId, RouteResult> autoById = new LinkedHashMap<>();
         for (RouteRequest auto : autoEdges) {
             RouteResult result = results.get(auto.edgeId());
             if (result != null) {
-                autoResults.add(result);
+                autoById.put(auto.edgeId(), result);
             }
         }
-        return new RunResult(options, originalShapes, viaSpecs, autoEdges, fixedRoutes, reports, List.copyOf(autoResults),
-                graphResult, recorder.roots.size(), buffer, nanos, List.copyOf(notes), List.copyOf(recorder.requests));
+        List<EdgeReport> viaEdges = viaSpecs.stream().map(spec -> viaReports.get(spec.edge().edgeId())).toList();
+        List<RouteResult> autoResults = autoEdges.stream().map(auto -> autoById.get(auto.edgeId())).filter(Objects::nonNull).toList();
+
+        // 6. 元の列をたどって結果を組み立てる。グラフ全体の失敗、または結果のない辺があるときは個別の結果を返さない
+        //    (ADR-0002 決定5)。事前拒否とプロセス失敗が同時に起きたときも、全体の失敗だけを返す
+        boolean complete = graphFailure == null && allInputsHaveResults(inputs, viaReports, autoById);
+        List<ItemResult> itemResults = complete ? assemble(inputs, viaReports, autoById) : List.of();
+        if (!complete && graphFailure != null && !rejected.isEmpty()) {
+            notes.add("起動前拒否 " + rejected.keySet().stream().map(EdgeId::value).toList() + " とグラフ全体の失敗が同時に起きた。個別の結果は返さない");
+        }
+        return new RunResult(options, originalShapes, inputs, viaSpecs, autoEdges, fixedRoutes, viaEdges, List.copyOf(autoResults),
+                List.copyOf(itemResults), graphResult, recorder.roots.size(), buffer, nanos, List.copyOf(notes),
+                List.copyOf(recorder.requests));
+    }
+
+    /** 元の入力のすべてに結果があるか (VIA は報告、AUTO はルーターの結果)。 */
+    private static boolean allInputsHaveResults(List<Input> inputs, Map<EdgeId, EdgeReport> viaReports,
+            Map<EdgeId, RouteResult> autoById) {
+        for (Input input : inputs) {
+            if (input instanceof ViaInput via && !viaReports.containsKey(via.edgeId())) {
+                return false;
+            }
+            if (input instanceof AutoInput auto && !autoById.containsKey(auto.edgeId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 元の入力の列をたどって 1 辺 1 結果を組み立てる (09b-3)。写像の順序 (ルーターの返却順、VIA の区間化・事前除外の
+     * 順、報告の分類順) には依存しない。仮の区間や FIXED は含まない。結果のない入力があるときは例外。
+     */
+    static List<ItemResult> assemble(List<Input> inputs, Map<EdgeId, EdgeReport> viaReports,
+            Map<EdgeId, RouteResult> autoById) {
+        List<ItemResult> results = new ArrayList<>(inputs.size());
+        for (Input input : inputs) {
+            if (input instanceof ViaInput via) {
+                EdgeReport report = viaReports.get(via.edgeId());
+                if (report == null) {
+                    throw new IllegalArgumentException("VIA " + via.edgeId().value() + " の結果がない");
+                }
+                results.add(new ItemResult(input, report, null));
+            } else {
+                AutoInput auto = (AutoInput) input;
+                RouteResult result = autoById.get(auto.edgeId());
+                if (result == null) {
+                    throw new IllegalArgumentException("AUTO " + auto.edgeId().value() + " の結果がない");
+                }
+                results.add(new ItemResult(input, null, result));
+            }
+        }
+        return List.copyOf(results);
     }
 
     /**
