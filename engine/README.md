@@ -139,7 +139,7 @@ flowchart TD
 
 ## 6. 現在の実装状況 (2026-12-28)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。VIA (必須通過点) の実現性は 2026-12-29 に実プロセスで調査した (設計は未採用。試作はテスト用の範囲。下記「VIA の実現性の調査 (09)」、結果書 `docs/plans/09-via-review.md`)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
@@ -352,7 +352,7 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 
 ### 試験結果 (2026-12-29)
 
-`mvn -f engine/pom.xml clean verify` は BUILD SUCCESS。試験 272 件、失敗 0、スキップ 0 (うち単体試験 251、結合試験クラス `LibavoidEdgeRouterIntegrationTest` 21 件)。08a の実装後 (2026-12-29、基準は 08 完了の `1a47504`、OpenJDK 21.0.2 / GraalVM Community、Linux x86_64 WSL2) に確認した。08 の実装後 (2026-12-29、基準は 07a 完了の `fece30c`) は 247 件 (単体 226 / 結合 21)。07a の実装後 (2026-12-29、`fece30c`) は 205 件 (単体 184 / 結合 21)、07 の実装後 (2026-12-28、`7a34ece`) は 188 件 (単体 167 / 結合 21)、07 の着手時点 `3a1bcbf` は 116 件 (単体 102 / 結合 14) で、同じく失敗・スキップ 0 件だった。コミット `f3e6da3` (05b まで) は 113 件 (単体 99、結合 14) で、同じく失敗・スキップ 0 件だった。05 の実配線検証時点 (レビュー基準 `1be1b14`) の記録は全 105 件 (単体 92 件、結合試験クラス 13 件) で、失敗・スキップは 0 件だった。以後 05a で単体試験が 7 件、05b で結合試験が 1 件、05d で単体試験が 3 件、07 で単体 65 件と結合 7 件、07a で単体 17 件 (`RouteConstraintsTest` +12、`LibavoidEdgeRouterTest` +5)、08 で単体 42 件 (`FixedRouteValidatorTest` 37、`EndpointTest` 5)、08a で単体 25 件 (`FixedRouteValidatorTest` +5、`FixedRouteResultTest` 7、`FixedRouteCollinearityEvaluationTest` 8、`DiagnosticTest` 5) が増えた。
+`mvn -f engine/pom.xml clean verify` は BUILD SUCCESS。試験 303 件、失敗 0、スキップ 0 (うち単体試験 267、結合試験クラス `LibavoidEdgeRouterIntegrationTest` 21 件と `ViaFeasibilitySpikeTest` 15 件)。09 の調査 (2026-12-29、基準は 08a 完了の `c1afecf`、OpenJDK 21.0.2 / GraalVM Community、Linux x86_64 WSL2) で、試作の試験 `ViaOrderCheckerTest` (単体 16 件) と `ViaFeasibilitySpikeTest` (結合 15 件) が増えた。本番のコードは変わっていない。08a の実装後 (2026-12-29、基準は 08 完了の `1a47504`、OpenJDK 21.0.2 / GraalVM Community、Linux x86_64 WSL2) は 272 件 (単体 251 / 結合 21) に確認した。08 の実装後 (2026-12-29、基準は 07a 完了の `fece30c`) は 247 件 (単体 226 / 結合 21)。07a の実装後 (2026-12-29、`fece30c`) は 205 件 (単体 184 / 結合 21)、07 の実装後 (2026-12-28、`7a34ece`) は 188 件 (単体 167 / 結合 21)、07 の着手時点 `3a1bcbf` は 116 件 (単体 102 / 結合 14) で、同じく失敗・スキップ 0 件だった。コミット `f3e6da3` (05b まで) は 113 件 (単体 99、結合 14) で、同じく失敗・スキップ 0 件だった。05 の実配線検証時点 (レビュー基準 `1be1b14`) の記録は全 105 件 (単体 92 件、結合試験クラス 13 件) で、失敗・スキップは 0 件だった。以後 05a で単体試験が 7 件、05b で結合試験が 1 件、05d で単体試験が 3 件、07 で単体 65 件と結合 7 件、07a で単体 17 件 (`RouteConstraintsTest` +12、`LibavoidEdgeRouterTest` +5)、08 で単体 42 件 (`FixedRouteValidatorTest` 37、`EndpointTest` 5)、08a で単体 25 件 (`FixedRouteValidatorTest` +5、`FixedRouteResultTest` 7、`FixedRouteCollinearityEvaluationTest` 8、`DiagnosticTest` 5) が増えた。
 
 **結合試験クラスの件数はプロセスの起動件数ではない。** 21 件のうち 2 件はプロセスを起動しない。固定経路のみと空のグラフで呼び出し回数 0 を検査する試験と、JAR 内の実行ファイルをリソースとして読む試験である。残り 19 件は実プロセスを起動する。反復の試験 (1 辺、10×10、性能測定) は 1 件の中で複数回配線する (下表)。レポート (`engine/target/surefire-reports/TEST-...IntegrationTest.xml`) には各ケースの経路 (`control:`、`label:` など)、複数辺の反復 (`repeatability:`) と性能測定 (`performance:`) の出力が残る。
 
@@ -369,6 +369,8 @@ PDK の内部モデルと server プロトコルでは、矩形と ID の表現�
 | `LibavoidEdgeRouterTest` | 55 | 偽のレイアウト呼び出しで経路を差し込む。結果の順序、応答欠落、横切る経路、斜めの経路、非有限座標、ノード移動、`INVALID_ENDPOINT` (ラベルを接続先にした場合の 4 件を含む)、プロセスを起動しない場合 (空、固定経路のみ、障害物のみ)、小数座標の端点補正 (始点・終点、X・Y 方向、許容誤差外、途中の障害物、補正による非直交の隠蔽なし)、複数障害物への侵入 (ID は入力順で各 1 回、経路上の順序には従わない、下辺に触れるだけの障害物なら同じ経路を成功として返す)、余白と出口規則 (余白 4 のノードの受理、帯だけを通る経路、帯の中での折れ、境界に沿う経路の向き違反、第三者の辺、端点のずれた応答)、同じポートに戻る自己ループ (長さ 0 の応答、端点補正後に全点が一致する応答、帯の中での折り返し、境界での折り返し。不正 2 系統と正常辺の混在で辺ごとの種別・理由・結果順と正常辺の点列を固定)、探索用バッファの設定値 |
 | `LibavoidFailureClassifierTest` | 9 | ELK の例外文言と種別の対応。プロセスなし |
 | `LibavoidEdgeRouterIntegrationTest` | 21 | 結合試験クラス。実プロセスを起動する 19 件のほか、プロセスを起動しない 2 件 (起動しない条件の検査、JAR 内の実行ファイルの確認) を含む。下表 |
+| `ViaOrderCheckerTest` | 16 | 09 で新設。必須通過点の通過順の判定器 (`ViaOrderChecker`、テスト用の範囲)。直線上の点、折れ点、逆順、欠落、同じ線分の複数回通過、連続する同一地点、始点・終点と一致する点、長さ 0 の区間だけの経路、1e-9 のずれ (許容値なし)、斜めの区間、線分途中の点を点列に保持する。プロセスなし |
+| `ViaFeasibilitySpikeTest` | 15 | 09 で新設。結合試験クラス。候補 A (必須点を仮想要素に置き、元の辺を区間に分けて現行ルーターで配線する) の試作 `ViaCandidateA` を V01〜V12 で実プロセスに渡す (下記「VIA の実現性の調査 (09)」)。0 サイズの仮想要素や退化した軸側のピンで server を異常終了させる試験を 4 回含む (1 回約 0.5〜0.7 秒)。結果は `docs/plans/09-via-review.md` |
 
 結合試験のケースと結果。「プロセス」はその試験がネイティブ実行ファイルを起動するかどうか。
 
@@ -610,6 +612,16 @@ A の本体 [0, 80, 100, 60]、B は [400, 80, 100, 60]、余白 4。終点 Q = 
 
 **試験コマンド。** `mvn -f engine/pom.xml -Dtest=FixedRouteValidatorTest,FixedRouteResultTest,FixedRouteCollinearityEvaluationTest,DiagnosticTest,EndpointTest,RouteConstraintsTest test` は 105 件、失敗 0。`mvn -f engine/pom.xml clean verify` は 272 件、失敗 0、スキップ 0。`git diff --check` は指摘なし。
 
+### VIA の実現性の調査 (09、2026-12-29)
+
+VIA の必須通過点を現行の ELK Libavoid (0.12.2、libavoid-server v0.3.1) で扱えるかを、計画 `docs/plans/09-via-feasibility.md` に従って実プロセスで調べた。結果書は `docs/plans/09-via-review.md` (入力・実点列・分類・提案・未検証の一覧)。設計は採用していない。試作 (`ViaEdge`、`ViaOrderChecker`、`ViaCandidateA`) は `src/test` に隔離し、本番の `RouteRequest`・配線 API・依存版・プロセス管理は変えていない。application が VIA を `UNSUPPORTED_CONSTRAINT` とする契約は維持する。
+
+- **ADR-0002 の候補 (幅・高さ 0 のダミーノードとポート) は使えない。** server が `orthogonal.cpp` の assertion で異常終了する (`ABNORMAL_EXIT`、6 回とも)。server の `addPort` はピン位置を「ポート中心 ÷ ノードの幅/高さ」の比率で置くため、0 サイズでは 0/0 = NaN になる (ソースから確認し、実測で裏付けた)。微小な正寸法 (0.01×0.01、1×1) はポートが中心から離れて必須点を通らない (接合の隔たり = 寸法)。
+- **退化した線 (幅 0 × 高さ 1、または幅 1 × 高さ 0) と対向する辺のピンなら、直進する必須点を正確に通る。** 生の接合ずれ 0.0、必須点は頂点として残る、同一 JVM の 10 回で 1 種類、B は不変 (仮想要素の余白 0)、10×10 の 111 辺の経路は不変 (V12、余白 0 と 4、経路上の点と経路外の点)。折れ (直交する辺のピン) は表せない (退化した軸側のピンは NaN)。ポート方向は 16^n 通りあり、有限な組み合わせはすべて「成立」して大半が迂回・折返しになるので、PDK が方向を決める規則が必要。
+- **server のテキスト出力は 6 桁。** 平行移動 (+1000) 後の座標で丸まり (1060.125 → 1060.12)、VIA の必須点も AUTO の端点も 1e-6 の補正を超えてずれる。整数座標や 1〜2 桁の小数なら影響しない。layout の座標仕様と ELK の本採用を決めるときに扱う。
+- 区間単位の検査は鵜呑みにできない (V07。連結後に元の辺・元の図形で再検証する)。失敗は元の辺単位で局所化され (V11)、ID の衝突はプロセスを起動する前に拒否する。
+- 提案は「条件付きで進む」。対象外の入力 (第三者の禁止領域の内部の点、始点・終点と一致する点と連続する同一地点、6 桁で保持できない座標) を明示的に拒否する範囲と、実装前に決める 3 点 (方向規則、桁数、自己重複) は結果書 §5 に示した。設計を採用する場合は後続の ADR に記録する。
+
 ### 未検証
 
 - macOS / Windows での起動。実行ファイルの欠落、起動失敗、異常終了の実プロセスでの再現 (分類規則は単体試験で固定済み)。
@@ -624,10 +636,11 @@ A の本体 [0, 80, 100, 60]、B は [400, 80, 100, 60]、余白 4。終点 Q = 
 - 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする)。diagram の RoutingSpec から `FixedEnd` を作る処理 (明示の有無、layout が最初と最後の変位から向きを決める処理) は application が未実装。08a で `FixedEnd` は明示方向と解決済みの辺が違っても拒否しなくなったので、角の接続点では layout の解決結果と利用者の明示をそのまま渡せる (検査が不整合を返す)。SemanticValidator、GeometryValidator は未着手。
 - `COLLINEARITY_TOLERANCE` (1e-9) がツール生成の小数座標で適切か。08a で座標差の誤差伝播に基づく方式と比較した (上記「同一直線判定の比較」)。現行は変位 < ulp(座標) / 1e-9 (≈ 座標 × 1〜2e-7) の短い区間があると丸め誤差を折れと誤る。座標 1e7 では変位 2 px 程度から、通常の座標 (始点 X = 9000) では 1e-4 px 程度の区間で WARNING になることをレビューで確認した。2e-9 px 程度の意図的なずれは比較版だけが折れとして検出する。採否は未判断で、layout が小数座標を自動生成する状況 (そのような短い区間が実図に出るか) と、実図でツールから 1e-9 rad 以下のずれが出るかを見てから決める。
 - 実プロセスが自己ループ (同じポートに戻る辺、同じノードの別ポートに戻る辺) に返す経路。07a の入力は模擬応答だけで、libavoid-server が長さ 0 の点列や帯の中での折り返しを返すかは確認していない (上記「出口規則の訂正」)。
-- VIA と余白 (経由点が帯の中にある場合)。VIA の実装方法を決めるとき。
+- VIA と余白 (経由点が帯の中にある場合)。09 では A の余白 4 の帯の中の直進 (V07 (102,110)) と、帯の中で折れが必要な点 (V07 (102,112)、再検証で拒否) だけを測った。仮想要素に余白を付けた場合 (B が変わる) は未実施。VIA の実装方法を決めるとき。
 - 5×5・10×10 以外の規模、別マシン・別ビルド間の再現性 (ADR-0005 から引き継ぎ)。
 - Maven Wrapper の要否。
-- VIA のダミーノード変換の可否 (対象外)。
+- VIA のダミーノード変換の可否。09 で調査した (上記「VIA の実現性の調査 (09)」)。幅・高さ 0 は異常終了、正寸法は中心を通らず、退化した線 + 対向ピンは直進する点で成立。残る未検証 (macOS / Windows 版での 0 サイズの挙動、ポートなしの辺、線の高さ、3 点以上の全組み合わせ、折れを含む点列の方向規則、6 桁の丸めが座標 10000 以上で及ぼす影響) は `docs/plans/09-via-review.md` §6。
+- server のテキスト出力の 6 桁により、平行移動後に 6 桁で表せない小数座標のポートは AUTO でも端点がずれて `UNSATISFIABLE_CONSTRAINT` になる (09 の V08 で確認、x = −99.8765433 で 4.57e-4)。layout が生成する座標の桁数の規則は未決定。
 - 固定経路の「極力回避」の表現 (指令がない。「固定経路」参照)。
 - 配線後の座標丸めによる制約違反。
 - プロセス再利用時の非再現性の原因。スパイクではプール再利用で 10×10 が 10 回中 10 種類になったが、現行のアダプターでプール破棄を無効にしても再現しなかった (「再現性」参照)。測定条件の違いと原因は特定できていない。10×10 の新規プロセスでの反復は結合試験で固定済み。7×7 の新規プロセスでの反復は未測定、その他の規模と別マシン・別ビルド間の一致は未検証 (ADR-0005)。
