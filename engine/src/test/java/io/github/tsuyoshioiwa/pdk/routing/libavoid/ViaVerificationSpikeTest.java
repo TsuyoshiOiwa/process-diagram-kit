@@ -10,6 +10,7 @@ import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
+import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
@@ -24,6 +25,7 @@ import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.RunResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Status;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaSpec;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaOrderChecker.HitKind;
+import org.eclipse.elk.graph.ElkNode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +42,7 @@ import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTes
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.outcome;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -648,6 +651,121 @@ class ViaVerificationSpikeTest {
             points.add(p(Double.parseDouble(xy[0]), Double.parseDouble(xy[1])));
         }
         return new Polyline(points);
+    }
+
+    // ---- 09a-5 AUTO と VIA の座標精度 ----
+
+    /** ELK のグラフを取っておく invoker。生の経路 (端点補正の前) を読むため。 */
+    private static final class Capture implements ElkLayoutInvoker {
+        ElkNode root;
+
+        @Override
+        public void layout(ElkNode root) {
+            this.root = root;
+            ElkLayoutInvoker.DEFAULT.layout(root);
+        }
+    }
+
+    /** 1 つの座標について、VIA と AUTO で読み取った生の値と模擬を比べる。 */
+    record PrecisionProbe(String what, double original, boolean expectKept) {
+    }
+
+    @Test
+    void 座標精度_6有効桁で保たれる座標と失われる座標を実プロセスで確認する() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        // VIA。A の EAST (100,110) から B の WEST への直線上の必須点 x。B は十分右に置く
+        List<PrecisionProbe> viaProbes = List.of(
+                new PrecisionProbe("250.25 (09 V08)", 250.25, true),
+                new PrecisionProbe("250.125 (正確に半分)", 250.125, false),
+                new PrecisionProbe("-99.875 (09 の制御)", -99.875, true),
+                new PrecisionProbe("-99.8765433 (09 の AUTO のポート)", -99.8765433, false),
+                new PrecisionProbe("0.125 (09 V08 原点)", 0.125, false),
+                new PrecisionProbe("-0.99 (帯 [100,1000) の 0.001)", -0.99, true),
+                new PrecisionProbe("0.001 (帯 [1000,10000) は 0.01)", 0.001, false),
+                new PrecisionProbe("0.01", 0.01, true),
+                new PrecisionProbe("9000.1 (帯 [10000,100000) は 0.1)", 9000.1, true),
+                new PrecisionProbe("9000.01", 9000.01, false),
+                new PrecisionProbe("99001 (帯 [100000,1e6) は 1)", 99001, true),
+                new PrecisionProbe("99000.5 (正確に半分は偶数へ)", 99000.5, false));
+        for (PrecisionProbe probe : viaProbes) {
+            double bx = Math.max(400, Math.ceil(probe.original()) + 100);
+            List<RoutingShape> shapes = List.of(
+                    new Node(new NodeId("L"), new Rect(-400, 80, 100, 60), 0), new Node(new NodeId("R"), new Rect(bx, 80, 100, 60), 0));
+            Endpoint from = new Endpoint(new NodeId("L"), new Point(-300, 110), Side.EAST);
+            Endpoint to = new Endpoint(new NodeId("R"), new Point(bx, 110), Side.WEST);
+            RunResult run = ViaCandidateA.run(shapes, List.of(spec(DummyShape.VERTICAL_LINE, via("V", from, to, p(probe.original(), 110)), THROUGH_RIGHT)),
+                    List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            EdgeReport report = run.viaEdges().get(0);
+            CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
+            String actual = report.segments().isEmpty() ? "区間なし"
+                    : "生の接合 x=" + report.segments().get(0).raw().end().x() + " dev=" + report.segments().get(0).rawEndDeviation();
+            rows.put("VIA x=" + probe.original(), simulated.describe() + " | 実測 " + actual + " | " + report.outcome().status());
+            assertEquals(simulated.kept(), probe.expectKept(), "模擬と手書きの期待: " + simulated.describe());
+            if (!report.segments().isEmpty()) {
+                assertEquals(simulated.restored(), report.segments().get(0).raw().end().x(), 0,
+                        "読み取った生の値は模擬と一致 (文字列は推定、読み取り値は実測)");
+                assertEquals(simulated.error(), report.segments().get(0).rawEndDeviation(), 1e-12, "生のずれは模擬と一致");
+            }
+            if (probe.expectKept()) {
+                assertEquals(Status.OK, report.outcome().status(), () -> "保たれる座標: " + report.outcome().detail());
+                assertEquals(0, report.joints().get(0).rawJointGap(), 0, "生の隔たり 0");
+            } else {
+                assertEquals(Status.ENDPOINT_MISMATCH, report.outcome().status(), () -> "失われる座標: " + report.outcome().detail());
+                assertFalse(report.ok());
+            }
+        }
+
+        // AUTO。L [-200,-30,w,60] の EAST (−200+w, 0) から R [100,-30,100,60] の WEST (100,0)。幅でポート x を変える
+        for (PrecisionProbe probe : List.of(
+                new PrecisionProbe("100.1 → ポート −99.9", -99.9, true),
+                new PrecisionProbe("100.125 → ポート −99.875", -99.875, true),
+                new PrecisionProbe("100.01 → ポート −99.99", -99.99, true),
+                new PrecisionProbe("100.1234567 → ポート −99.8765433", -99.8765433, false))) {
+            // 幅 = ポート x + 200。L の EAST ポートが probe.original() になる
+            Node l = new Node(new NodeId("L"), new Rect(-200, -30, probe.original() + 200, 60), 0);
+            Endpoint from = new Endpoint(new NodeId("L"), new Point(probe.original(), 0), Side.EAST);
+            Endpoint to = new Endpoint(new NodeId("R"), new Point(100, 0), Side.WEST);
+            Capture capture = new Capture();
+            RoutingResult result = new LibavoidEdgeRouter(capture, TIMEOUT)
+                    .route(new RoutingRequest(List.of(l, new Node(new NodeId("R"), new Rect(100, -30, 100, 60), 0)),
+                            List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
+            CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
+            double rawStart = capture.root == null ? Double.NaN
+                    : ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET).orElseThrow().start().x();
+            rows.put("AUTO " + probe.what(), simulated.describe() + " | 実測 生の始点 x=" + rawStart + " | " + outcome(first(result)));
+            assertEquals(simulated.kept(), probe.expectKept());
+            assertEquals(simulated.restored(), rawStart, 0, "読み取った生の始点は模擬と一致");
+            if (probe.expectKept()) {
+                assertInstanceOf(RouteResult.Routed.class, first(result), "端点補正の内側なら AUTO は成功");
+            } else {
+                assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, ((RouteResult.Failed) first(result)).kind(),
+                        "1e-6 を超えるずれは AUTO でも失敗になる (利用者の座標を丸めて通さない)");
+            }
+        }
+
+        // 中心ポート。幅の半分が 0.05 刻み (保たれる) と 0.0625 刻み (失われる)
+        for (PrecisionProbe probe : List.of(new PrecisionProbe("幅 100.1 → 中心 1050.05", 1050.05, true),
+                new PrecisionProbe("幅 100.125 → 中心 1050.0625", 1050.0625, false))) {
+            Node top = new Node(new NodeId("T"), new Rect(1000, -30, probe.original() - 1000, 60), 0);
+            Endpoint from = new Endpoint(new NodeId("T"), new Point(probe.original(), 30), Side.SOUTH);
+            Endpoint to = new Endpoint(new NodeId("U"), new Point(probe.original(), 400), Side.NORTH);
+            Capture capture = new Capture();
+            RoutingResult result = new LibavoidEdgeRouter(capture, TIMEOUT).route(new RoutingRequest(
+                    List.of(top, new Node(new NodeId("U"), new Rect(1000, 400, 100, 60), 0)),
+                    List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
+            CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
+            double rawStart = ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET).orElseThrow().start().x();
+            rows.put("AUTO center " + probe.what(), simulated.describe() + " | 実測 生の始点 x=" + rawStart + " | " + outcome(first(result)));
+            assertEquals(simulated.kept(), probe.expectKept());
+            assertEquals(simulated.restored(), rawStart, 0);
+            assertEquals(probe.expectKept(), first(result) instanceof RouteResult.Routed);
+        }
+        print("09a-5 coordinate precision", rows);
+    }
+
+    /** 1 辺の要求の結果。グラフ単位の失敗なら例外 (この試験では起きない)。 */
+    private static RouteResult first(RoutingResult result) {
+        return assertInstanceOf(RoutingResult.Completed.class, result).results().get(0);
     }
 
     // ---- 記録用 ----
