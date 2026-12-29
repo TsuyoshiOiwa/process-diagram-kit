@@ -31,6 +31,10 @@ import java.util.Objects;
  *   <li>一致は座標の完全一致で判定し、許容値を置かない。端点補正の 1e-6 を必須点に自動適用しない。
  *       {@link Polyline#ORTHOGONAL_TOLERANCE} 内の微小な傾きも斜線として扱い、理想の水平・垂直線上の点を
  *       線上へ投影しない。一致しなかった指定点には、経路までの最短距離 (生の値) を添える。</li>
+ *   <li><b>符号付きゼロ (−0.0 と +0.0) は同じ座標として扱う</b> (09b-2)。座標の一致、同じ線分上の前後
+ *       (進行位置が数値として等しければ同じ位置)、挿入時の並べ替え、{@link SelfOverlapAnalyzer} の再訪判定で
+ *       意味を揃える。{@link Double#compare} は −0.0 と +0.0 を順序づけるので前後の判定には使わない。
+ *       点の値そのもの (元の点列、利用者の指定値) は書き換えない。正の微小な移動は 0 とみなさない。</li>
  * </ul>
  *
  * <p>試験用。本番の {@code RouteConstraints} からは独立した判定で、併用する (計画 §4)。
@@ -196,7 +200,17 @@ final class ViaOrderChecker {
             if (segmentA != segmentB) {
                 return Integer.compare(segmentA, segmentB);
             }
+            // 同じ線分上では数値として等しければ同じ位置 (09b-2)。Double.compare は -0.0 と +0.0 を順序づけるので、
+            // 同じ地点を 2 回通ったことにしてしまう。別の線分での再訪は上で区別される
+            if (alongA == alongB) {
+                return 0;
+            }
             return Double.compare(alongA, alongB);
+        }
+
+        /** {@link #compare} と同じ前後関係での並べ替え (挿入時の進行順)。 */
+        static Comparator<ViaHit> order() {
+            return (a, b) -> compare(a.segmentIndex(), a.along(), b.segmentIndex(), b.along());
         }
     }
 
@@ -263,7 +277,7 @@ final class ViaOrderChecker {
         for (int s = 0; s < segments.size(); s++) {
             List<ViaHit> inside = perSegment.get(s);
             if (inside.size() > 1) {
-                inside.sort(Comparator.comparingDouble(ViaHit::along));
+                inside.sort(Position.order()); // 順序判定と同じ前後関係。数値として同じ位置は並べ替えない
             }
             for (ViaHit hit : inside) {
                 points.add(hit.via());

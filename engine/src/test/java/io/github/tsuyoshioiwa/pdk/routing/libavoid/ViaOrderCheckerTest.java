@@ -534,6 +534,134 @@ class ViaOrderCheckerTest {
         assertEquals(HitKind.MID_SEGMENT, onTilted.hits().get(0).kind(), "斜線そのものの上の点は通過する");
     }
 
+    // ---- 09b-2 符号付きゼロで通過回数が増えないようにする ----
+
+    private static final Point MINUS_ZERO_X = new Point(-0.0, 0.0);
+    private static final Point PLUS_ZERO_X = new Point(0.0, 0.0);
+
+    /** B03 (計画 09b §3)。(-1,0) → (1,0)、指定点 (-0.0,0) → (+0.0,0)。数値として同じ位置は 1 回しか通らない。 */
+    @Test
+    void B03_符号付きゼロだけが違う2点は同じ通過にする() {
+        Polyline route = Polyline.of(p(-1, 0), p(1, 0));
+        assertEquals("-0.0", Double.toString(MINUS_ZERO_X.x()), "手書きの値の確認");
+        assertEquals("0.0", Double.toString(PLUS_ZERO_X.x()), "手書きの値の確認");
+        assertEquals(-1, Double.compare(-0.0, 0.0), "前提: Double.compare は符号付きゼロを順序づける");
+
+        Verdict strict = check(route, MINUS_ZERO_X, PLUS_ZERO_X);
+
+        // 修正前の実測: 2 点とも MID_SEGMENT、道のり 1.0 のまま 2 点とも成功
+        assertFalse(strict.passed(), "同じ位置を 2 回通ったことにしない");
+        assertEquals(List.of(HitKind.MID_SEGMENT, HitKind.NOT_FOUND), kinds(strict));
+        assertEquals(List.of(1), strict.missing(), "2 点目は未通過");
+        assertEquals(1.0, strict.hits().get(0).arcPosition(), 0, "1 点目は道のり 1");
+        assertEquals(0, strict.hits().get(1).deviation(), 0, "点は経路上にあるが前進がない");
+
+        // samePass=true では同じ通過での一致を許容する
+        Verdict samePass = ViaOrderChecker.check(route, List.of(MINUS_ZERO_X, PLUS_ZERO_X), true);
+        assertTrue(samePass.passed());
+        assertEquals(List.of(HitKind.MID_SEGMENT, HitKind.MID_SEGMENT), kinds(samePass));
+        assertEquals(List.of(1.0, 1.0), arcs(samePass), "同じ通過");
+    }
+
+    /** B04 (計画 09b §3)。(-1,0) → (1,0) → (-1,0)。2 点目は戻りの区間で通る。 */
+    @Test
+    void B04_往復する経路では戻りの区間で2回目を通過する() {
+        Polyline route = Polyline.of(p(-1, 0), p(1, 0), p(-1, 0));
+
+        Verdict verdict = check(route, MINUS_ZERO_X, PLUS_ZERO_X);
+
+        assertTrue(verdict.passed());
+        assertEquals(List.of(HitKind.MID_SEGMENT, HitKind.MID_SEGMENT), kinds(verdict));
+        assertEquals(List.of(0, 1), segmentIndices(verdict), "戻りの区間を使う");
+        assertEquals(List.of(1.0, 3.0), arcs(verdict), "道のり 1 と 3");
+
+        Polyline kept = ViaOrderChecker.insertOnRoute(route, List.of(MINUS_ZERO_X, PLUS_ZERO_X));
+        assertEquals(List.of(p(-1, 0), MINUS_ZERO_X, p(1, 0), PLUS_ZERO_X, p(-1, 0)), kept.points(),
+                "利用者の指定値 (-0.0 と +0.0) は書き換えない");
+        assertEquals("-0.0", Double.toString(kept.points().get(1).x()), "手書きの値の確認");
+        Verdict after = check(kept, MINUS_ZERO_X, PLUS_ZERO_X);
+        assertEquals(List.of(HitKind.VERTEX, HitKind.VERTEX), kinds(after));
+        assertEquals(List.of(1.0, 3.0), arcs(after), "道のりは同じ");
+    }
+
+    /** B05 (計画 09b §3)。(-1,0) → (0,0) → (1,0)。共通頂点を二重に数えない。 */
+    @Test
+    void B05_共通頂点を符号付きゼロで二重に数えない() {
+        Polyline route = Polyline.of(p(-1, 0), p(0, 0), p(1, 0));
+
+        Verdict strict = check(route, MINUS_ZERO_X, PLUS_ZERO_X);
+
+        // 修正前の実測: 2 点とも VERTEX (区間 0 の終点)、道のり 1.0 で 2 点とも成功
+        assertFalse(strict.passed());
+        assertEquals(List.of(HitKind.VERTEX, HitKind.NOT_FOUND), kinds(strict));
+        assertEquals(List.of(1), strict.missing());
+        assertEquals(0, strict.hits().get(0).segmentIndex(), "1 点目は前の区間の終点として数える");
+        assertEquals(1.0, strict.hits().get(0).arcPosition(), 0);
+
+        Verdict samePass = ViaOrderChecker.check(route, List.of(MINUS_ZERO_X, PLUS_ZERO_X), true);
+        assertTrue(samePass.passed());
+        assertEquals(List.of(HitKind.VERTEX, HitKind.VERTEX), kinds(samePass));
+        assertEquals(List.of(0, 0), segmentIndices(samePass), "共通頂点は前の区間の終点として一度だけ数える");
+    }
+
+    /** 符号の順序の交換、水平・垂直の正逆方向。 */
+    @Test
+    void 符号付きゼロは符号の順序と水平_垂直の正逆でも同じ規則になる() {
+        Point minusZeroY = new Point(0, -0.0);
+        Point plusZeroY = new Point(0, 0.0);
+        // 符号の順序を交換
+        assertFalse(check(Polyline.of(p(-1, 0), p(1, 0)), PLUS_ZERO_X, MINUS_ZERO_X).passed());
+        // 水平の逆向き (X の降順)
+        assertFalse(check(Polyline.of(p(1, 0), p(-1, 0)), PLUS_ZERO_X, MINUS_ZERO_X).passed());
+        assertFalse(check(Polyline.of(p(1, 0), p(-1, 0)), MINUS_ZERO_X, PLUS_ZERO_X).passed());
+        // 垂直 (下向き・上向き)
+        assertFalse(check(Polyline.of(p(0, -1), p(0, 1)), minusZeroY, plusZeroY).passed());
+        assertFalse(check(Polyline.of(p(0, 1), p(0, -1)), plusZeroY, minusZeroY).passed());
+        assertFalse(check(Polyline.of(p(0, 1), p(0, -1)), minusZeroY, plusZeroY).passed());
+        // 1 点だけ、または samePass=true なら成立する
+        assertTrue(check(Polyline.of(p(1, 0), p(-1, 0)), PLUS_ZERO_X).passed());
+        assertTrue(ViaOrderChecker.check(Polyline.of(p(0, -1), p(0, 1)), List.of(minusZeroY, plusZeroY), true).passed());
+        assertTrue(ViaOrderChecker.check(Polyline.of(p(0, 1), p(0, -1)), List.of(plusZeroY, minusZeroY), true).passed());
+    }
+
+    /** 厳密前進で未通過のときは一括挿入も成功させない。 */
+    @Test
+    void 符号付きゼロで未通過の指定は一括挿入もしない() {
+        Polyline route = Polyline.of(p(-1, 0), p(1, 0));
+        List<Point> vias = List.of(MINUS_ZERO_X, PLUS_ZERO_X);
+
+        assertEquals(List.of(1), ViaOrderChecker.check(route, vias).missing());
+        assertThrows(IllegalArgumentException.class, () -> ViaOrderChecker.insertOnRoute(route, vias),
+                "1 点だけ挿入した点列を返さない");
+    }
+
+    /** 正の微小な移動は 0 とみなさない。許容値は追加しない。 */
+    @Test
+    void 正の微小な前進は別の通過として数える() {
+        Polyline route = Polyline.of(p(-1, 0), p(1, 0));
+        double minPositive = Double.MIN_VALUE; // 4.9E-324
+
+        assertTrue(check(route, new Point(0, 0), new Point(1e-300, 0)).passed(), "1e-300 の前進は 0 ではない");
+        assertTrue(check(route, new Point(0, 0), new Point(minPositive, 0)).passed(), "最小の正の倍精度浮動小数点数も 0 ではない");
+        assertTrue(check(route, MINUS_ZERO_X, new Point(minPositive, 0)).passed(), "-0.0 → +4.9E-324 は前進");
+        assertTrue(check(route, new Point(-minPositive, 0), new Point(0, 0)).passed(), "-4.9E-324 → +0.0 は前進");
+        assertEquals(List.of(1), check(route, new Point(0, 0), new Point(-0.0, 0)).missing(), "+0.0 → -0.0 は前進しない");
+        assertEquals(List.of(2), check(route, new Point(0, 0), new Point(minPositive, 0), new Point(0, 0)).missing(),
+                "戻る位置は通過しない");
+    }
+
+    private static List<HitKind> kinds(Verdict verdict) {
+        return verdict.hits().stream().map(ViaOrderChecker.ViaHit::kind).toList();
+    }
+
+    private static List<Integer> segmentIndices(Verdict verdict) {
+        return verdict.hits().stream().map(ViaOrderChecker.ViaHit::segmentIndex).toList();
+    }
+
+    private static List<Double> arcs(Verdict verdict) {
+        return verdict.hits().stream().map(ViaOrderChecker.ViaHit::arcPosition).toList();
+    }
+
     /** {@code kept} は、元の点列を先頭から一度たどった順で保ち、指定点は元の区間上にだけ現れる。 */
     private static void assertOriginalPointsKept(Polyline original, Polyline kept, Point... inserted) {
         List<Point> expected = original.points();

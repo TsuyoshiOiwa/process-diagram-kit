@@ -124,11 +124,13 @@ final class SelfOverlapAnalyzer {
             }
         }
 
-        // 同じ頂点の再訪。隣接する頂点 (同じ位置の連続) は再訪としない
-        Set<String> seen = new HashSet<>();
+        // 同じ頂点の再訪。隣接する頂点 (同じ位置の連続) は再訪としない。
+        // キーは符号付きゼロを正規化した座標 (-0.0 + 0.0 = +0.0)。Point の等価は Double.equals なので、
+        // 正規化しないと (0,0) と (-0.0,0) が別の頂点になる (09b-2)
+        Set<Point> seen = new HashSet<>();
         for (int v = 0; v < points.size(); v++) {
             Point point = points.get(v);
-            String key = point.x() + "," + point.y();
+            Point key = new Point(point.x() + 0.0, point.y() + 0.0);
             boolean adjacentDuplicate = v > 0 && same(points.get(v - 1), point);
             if (!seen.add(key) && !adjacentDuplicate) {
                 findings.add(new Finding(Kind.REVISIT, Math.max(0, v - 1), -1, 0, point.toString()));

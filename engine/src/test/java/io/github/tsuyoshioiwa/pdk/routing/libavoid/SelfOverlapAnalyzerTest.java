@@ -401,4 +401,27 @@ class SelfOverlapAnalyzerTest {
     private static Finding reportAt(Report report, int index) {
         return report.findings().get(index);
     }
+
+    // ---- 09b-2 符号付きゼロ ----
+
+    /** 再訪の判定で符号付きゼロは同じ座標として扱う。(0,0) と (-0.0,0) は座標として等しい (-0.0 == 0.0)。 */
+    @Test
+    void 再訪の判定で符号付きゼロは同じ座標として扱う() {
+        Point minusZero = p(-0.0, 0);
+        assertEquals("-0.0", Double.toString(minusZero.x()), "手書きの値の確認");
+        assertTrue(p(0, 0).equals(p(0, 0)) && !p(0, 0).equals(minusZero), "前提: Point の等価 (Double.equals) は符号付きゼロを区別する");
+
+        // 09a の実測 (修正前): 文字列のキー "0.0,0.0" と "-0.0,0.0" が違い、REVERSAL だけになった
+        Report report = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, -0.0, 0));
+
+        assertEquals(List.of("REVERSAL 0-1 len=10.0", "REVISIT 1--1 len=0.0"), findings(report));
+        assertEquals(1, report.count(Kind.REVISIT));
+        // 逆の順序でも同じ
+        assertEquals(1, SelfOverlapAnalyzer.analyze(route(-0.0, 0, 10, 0, 0, 0)).count(Kind.REVISIT));
+        // Y の符号付きゼロ
+        assertEquals(1, SelfOverlapAnalyzer.analyze(route(0, 0, 0, 10, 0, -0.0)).count(Kind.REVISIT));
+        // 長さ 0 の区間の判定も同じ意味 (-0.0 と 0.0 は一致)。 (0,0) → (-0.0,0) は長さ 0 の区間
+        assertEquals(List.of("DUPLICATE_VERTEX 0--1 len=0.0"),
+                findings(SelfOverlapAnalyzer.analyze(route(0, 0, -0.0, 0, 10, 0))));
+    }
 }
