@@ -11,9 +11,15 @@ import java.util.Optional;
  * 指定の有無は分からない。検査にはこの型で、ノード・確定した接続位置・解決済みの辺・利用者が明示した方向の
  * 有無と値を渡す (ADR-0009)。
  *
- * <p>明示した方向があるときは、それが layout の解決結果 ({@link Endpoint#side()}) と一致しなければならない
- * (角の接続点でも明示された辺を優先する。ADR-0002 決定9)。未指定なら layout が固定経路の最初 (最後) の変位から
- * 決めた辺が {@code endpoint.side()} に入り、検査は方向の矛盾を報告しない。
+ * <p>明示した方向と解決済みの辺 ({@link Endpoint#side()}) は一致しなくてもよい (ADR-0010)。角の接続点は隣接する
+ * 2 つの辺のどちらにも属すが、この型を生成する時点では本体矩形が分からず、正当な角の指定と辺上にない指定を
+ * 区別できない。方向の不一致だけでは生成を拒否しない。検査時 ({@link FixedRouteValidator}) にノードを解決してから、
+ * 解決済みの辺と明示方向の両方で接続点が本体の辺上にあることを確認する。両方なら明示方向を優先し、どちらかで
+ * なければ {@code FIXED_END_OFF_EDGE} (ERROR) にする。明示方向で元の配置の不整合を隠さない。
+ * 未指定なら layout が決めた辺をそのまま使う。
+ *
+ * <p>明示方向と経路の整合の検査と、接続ノードの余白からの退出の走査では、同じ方向 ({@link #effectiveSide()}) を
+ * 使う。元の {@link Endpoint} は書き換えない。
  *
  * <p>固定点列から期待座標を作ったり、最寄りノードを推定したりしない。期待される接続点はこの型で明示される。
  *
@@ -25,13 +31,9 @@ public record FixedEnd(Endpoint endpoint, Optional<Side> explicitDirection) {
     public FixedEnd {
         Objects.requireNonNull(endpoint, "endpoint");
         explicitDirection = Objects.requireNonNull(explicitDirection, "explicitDirection");
-        if (explicitDirection.isPresent() && explicitDirection.get() != endpoint.side()) {
-            throw new IllegalArgumentException("explicit direction " + explicitDirection.get()
-                    + " must match the resolved side " + endpoint.side());
-        }
     }
 
-    /** 接続方向を明示した端を作る。明示した方向が解決済みの辺になる。 */
+    /** 接続方向を明示した端を作る。明示した方向は解決済みの辺 ({@code endpoint.side()}) と違ってもよい (角の指定)。 */
     public static FixedEnd explicit(Endpoint endpoint, Side direction) {
         return new FixedEnd(endpoint, Optional.of(direction));
     }
@@ -44,5 +46,16 @@ public record FixedEnd(Endpoint endpoint, Optional<Side> explicitDirection) {
     /** 利用者がこの端の接続方向を明示したか。 */
     public boolean isDirectionExplicit() {
         return explicitDirection.isPresent();
+    }
+
+    /**
+     * 検査に使う接続方向。明示があればそれ、なければ解決済みの辺 ({@link Endpoint#side()})。
+     * 明示方向と経路の最初 (最後) の変位との整合の検査と、接続ノードの余白からの退出の走査で同じ値を使う
+     * (ADR-0010)。角の接続点で EAST と解決されても NORTH が明示されていれば NORTH で走査する。
+     *
+     * @return 明示方向。未指定なら {@code endpoint.side()}
+     */
+    public Side effectiveSide() {
+        return explicitDirection.orElse(endpoint.side());
     }
 }

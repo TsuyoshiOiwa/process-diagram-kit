@@ -28,13 +28,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link FixedRouteValidator} の回帰試験 (docs/plans/08-fixed-route-validation-v2.md §3)。幾何だけで、配線エンジン
- * (ELK) は起動しない。
+ * {@link FixedRouteValidator} の回帰試験 (docs/plans/08-fixed-route-validation-v2.md §3、
+ * docs/plans/08a-fixed-route-refinement.md §3)。幾何だけで、配線エンジン (ELK) は起動しない。
  *
  * <p>基準図は A = [0, 80, 100, 60]、B = [400, 80, 100, 60]、両方の余白 4。矩形は [x, y, 幅, 高さ]。余白 4 の禁止領域は
  * A が [-4, 76, 108, 68] (右端 104)、B が [396, 76, 108, 68] (左端 396)。P = (100, 110) は A の EAST、
  * Q = (400, 110) は B の WEST。各ケースは独立させ、記載がなければ他の図形は置かない。期待値は手書きの点列・
  * 重大度・対象 ID で、本番判定から生成していない。
+ *
+ * <p>08a では角のポートと明示方向の扱い (A01〜A07、四隅、逆方向、片端だけの明示) を加えた。辺ごとの結果と集計は
+ * {@code FixedRouteResultTest}、重大度の一元化は {@code DiagnosticTest}、同一直線判定の比較は
+ * {@code FixedRouteCollinearityEvaluationTest}。
  */
 class FixedRouteValidatorTest {
 
@@ -310,7 +314,9 @@ class FixedRouteValidatorTest {
         assertEquals(List.of(
                 Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.TARGET),
                 Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "B")), summarize(result));
-        assertTrue(result.diagnostics().get(0).message().contains("(0.0, 40.0)"), "終点の一つ前の有効な点 − 終点");
+        String message = result.diagnostics().get(0).message();
+        assertTrue(message.contains("(0.0, 40.0)"), "終点から直前の点への変位を報告する: " + message);
+        assertTrue(message.contains("終点から直前の点へ"), "説明の向きは表示する変位と一致させる: " + message);
     }
 
     @Test
@@ -331,6 +337,256 @@ class FixedRouteValidatorTest {
         List<Expect> north = summarize(validate(List.of(A, B),
                 explicit(F2, "100,80 110,80 110,70 400,110", cornerNorth, Q)));
         assertEquals(Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE), north.get(0));
+    }
+
+    // ---- 08a-1 角のポートと入力不整合 (docs/plans/08a-fixed-route-refinement.md §3、ADR-0010) ----
+
+    /** A の北東の角 (100, 80)。NORTH にも EAST にも属す。 */
+    private static final Endpoint C_NORTH = new Endpoint(new NodeId("A"), new Point(100, 80), Side.NORTH);
+    private static final Endpoint C_EAST = new Endpoint(new NodeId("A"), new Point(100, 80), Side.EAST);
+
+    @Test
+    void A01_A07_角のポートでは明示方向を優先し辺上にない指定はOFF_EDGEで他の検査は続ける() {
+        // A の本体 [0, 80, 100, 60]、B は [400, 80, 100, 60]、余白は各 4。終点 Q = (400, 110)、WEST。
+        // 「解決済み / 明示」。明示なしは Optional.empty()。期待値は計画の表から固定した
+        record Case(String id, Endpoint source, Optional<Side> sourceDir, String points, List<Expect> expected) {
+        }
+        List<Case> cases = List.of(
+                // 角から真右へ。診断なし。余白退出にも EAST を使用
+                new Case("A01", C_NORTH, Optional.of(Side.EAST), "100,80 120,80 400,110", List.of()),
+                // 角から真上へ。診断なし。余白退出にも NORTH を使用 (解決済みの EAST で走査すると誤警告になる)
+                new Case("A02", C_EAST, Optional.of(Side.NORTH), "100,80 100,60 300,60 400,110", List.of()),
+                // 右辺中央は北辺にないため OFF_EDGE。方向不一致 (dy < 0 で NORTH に整合) はそもそも立たない
+                new Case("A03", P, Optional.of(Side.NORTH), "100,110 100,60 300,60 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"))),
+                // 右上角は西辺にないため OFF_EDGE。同じ原因の方向不一致 (dx = 20 は WEST でない) は重ねない。
+                // 退出の走査は明示した WEST で行うので、帯を東へ横切る区間は警告になる
+                new Case("A04", C_EAST, Optional.of(Side.WEST), "100,80 120,80 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"),
+                                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                // 明示した EAST 辺上にあるが dx = 0。方向 ERROR と A の侵入 WARNING
+                new Case("A05", C_NORTH, Optional.of(Side.EAST), "100,80 100,60 300,60 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
+                                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                // 明示なし。A の WARNING のみ。描画可能
+                new Case("A06", P, Optional.empty(), "100,110 100,60 300,60 400,110",
+                        List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                // 元の解決済みの辺 (NORTH) が不正。明示方向 (EAST) で元の配置不整合を隠さない
+                new Case("A07", new Endpoint(new NodeId("A"), new Point(100, 110), Side.NORTH), Optional.of(Side.EAST),
+                        "100,110 400,110", List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"))));
+
+        for (Case c : cases) {
+            FixedEdge edge = new FixedEdge(F1, route(c.points()), new FixedEnd(c.source(), c.sourceDir()),
+                    FixedEnd.explicit(Q, Side.WEST));
+            FixedRouteValidator.Result result = validate(List.of(A, B), edge);
+
+            assertEquals(c.expected(), summarize(result), c.id());
+            assertEquals(c.expected().stream().noneMatch(e -> e.severity() == Severity.ERROR), result.drawable().size() == 1,
+                    c.id() + " 描画可否は ERROR の有無で決まる");
+            assertEquals(c.expected().stream().anyMatch(e -> e.severity() == Severity.ERROR), result.hasErrors(), c.id());
+        }
+
+        // OFF_EDGE の文言は対象の端・ノード ID・座標・解決済みの辺・明示方向と不成立の辺を含む
+        Diagnostic a03 = validate(List.of(A, B), new FixedEdge(F1, route("100,110 100,60 300,60 400,110"),
+                FixedEnd.explicit(P, Side.NORTH), FixedEnd.explicit(Q, Side.WEST))).diagnostics().get(0);
+        assertEquals(EdgeEnd.SOURCE, a03.end().orElseThrow());
+        assertEquals(List.of("A"), a03.subjectIds());
+        String m03 = a03.message();
+        assertTrue(m03.contains("(100.0, 110.0)") && m03.contains("ノード A") && m03.contains("解決済みの辺 EAST")
+                && m03.contains("明示方向 NORTH") && m03.contains("NORTH 辺上にない"), m03);
+        assertFalse(m03.contains("EAST 辺上にない"), "成立した解決済みの辺を不成立として報告しない: " + m03);
+
+        Diagnostic a07 = validate(List.of(A, B), new FixedEdge(F1, route("100,110 400,110"),
+                FixedEnd.explicit(new Endpoint(new NodeId("A"), new Point(100, 110), Side.NORTH), Side.EAST),
+                FixedEnd.explicit(Q, Side.WEST))).diagnostics().get(0);
+        assertTrue(a07.message().contains("NORTH 辺上にない") && a07.message().contains("解決済みの辺 NORTH")
+                && a07.message().contains("明示方向 EAST"), a07.message());
+
+        // 明示なしで解決済みの辺が不正なら「明示なし」
+        Diagnostic plain = validate(List.of(A, B), new FixedEdge(F1, route("100,60 400,110"),
+                FixedEnd.unspecified(new Endpoint(new NodeId("A"), new Point(100, 60), Side.EAST)),
+                FixedEnd.explicit(Q, Side.WEST))).diagnostics().get(0);
+        assertTrue(plain.message().contains("明示なし") && plain.message().contains("EAST 辺上にない"), plain.message());
+
+        // 明示が解決済みの辺と同じなら両方を表示する (explicit() ヘルパーは明示付きで作る)
+        Diagnostic same = validate(List.of(A, B), explicit(F1, "100,60 400,110",
+                new Endpoint(new NodeId("A"), new Point(100, 60), Side.EAST), Q)).diagnostics().get(0);
+        assertTrue(same.message().contains("解決済みの辺 EAST、明示方向 EAST"), same.message());
+
+        // 両方の辺に属さない指定 (右辺の外側の点を EAST / WEST で明示) は 2 つの辺を不成立として報告する
+        FixedEdge neither = new FixedEdge(F1, route("104,110 400,110"),
+                FixedEnd.explicit(new Endpoint(new NodeId("A"), new Point(104, 110), Side.EAST), Side.WEST),
+                FixedEnd.explicit(Q, Side.WEST));
+        FixedRouteValidator.Result neitherResult = validate(List.of(A, B), neither);
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A")), summarize(neitherResult));
+        assertTrue(neitherResult.diagnostics().get(0).message().contains("EAST、WEST 辺上にない"),
+                neitherResult.diagnostics().get(0).message());
+    }
+
+    @Test
+    void A01_A07_を逆方向にすると終点側で同じ判定になる() {
+        // 経路を逆順にし、両端の接続情報と明示を入れ替える。期待値の端を SOURCE ↔ TARGET で反転する
+        record Case(String id, Endpoint corner, Optional<Side> cornerDir, String points, List<Expect> expected) {
+            Case reversed() {
+                List<String> pts = List.of(points.split("\\s+"));
+                List<String> rev = new ArrayList<>(pts);
+                java.util.Collections.reverse(rev);
+                List<Expect> flipped = expected.stream().map(e -> new Expect(e.code(), e.severity(),
+                        e.end().map(end -> end == EdgeEnd.SOURCE ? EdgeEnd.TARGET : EdgeEnd.SOURCE), e.subjects())).toList();
+                return new Case(id, corner, cornerDir, String.join(" ", rev), flipped);
+            }
+        }
+        List<Case> cases = List.of(
+                new Case("A01", C_NORTH, Optional.of(Side.EAST), "100,80 120,80 400,110", List.of()),
+                new Case("A02", C_EAST, Optional.of(Side.NORTH), "100,80 100,60 300,60 400,110", List.of()),
+                new Case("A03", P, Optional.of(Side.NORTH), "100,110 100,60 300,60 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"))),
+                new Case("A04", C_EAST, Optional.of(Side.WEST), "100,80 120,80 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"),
+                                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                new Case("A05", C_NORTH, Optional.of(Side.EAST), "100,80 100,60 300,60 400,110",
+                        List.of(Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
+                                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                new Case("A06", P, Optional.empty(), "100,110 100,60 300,60 400,110",
+                        List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"))),
+                new Case("A07", new Endpoint(new NodeId("A"), new Point(100, 110), Side.NORTH), Optional.of(Side.EAST),
+                        "100,110 400,110", List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"))));
+
+        for (Case c : cases) {
+            Case r = c.reversed();
+            // 接続元は B の Q (WEST 明示)。接続先が角
+            FixedEdge edge = new FixedEdge(F1, route(r.points()), FixedEnd.explicit(Q, Side.WEST),
+                    new FixedEnd(r.corner(), r.cornerDir()));
+            FixedRouteValidator.Result result = validate(List.of(A, B), edge);
+
+            assertEquals(r.expected(), summarize(result), r.id() + " (逆方向)");
+        }
+
+        // 終点側の OFF_EDGE の文言は「接続先」
+        Diagnostic reversedA03 = validate(List.of(A, B), new FixedEdge(F1, route("400,110 300,60 100,60 100,110"),
+                FixedEnd.explicit(Q, Side.WEST), FixedEnd.explicit(P, Side.NORTH))).diagnostics().get(0);
+        assertEquals(EdgeEnd.TARGET, reversedA03.end().orElseThrow());
+        assertTrue(reversedA03.message().contains("接続先"), reversedA03.message());
+    }
+
+    @Test
+    void 四隅の角で明示方向を採用し明示方向に沿わない退出は両端で矛盾する() {
+        // A の本体 [0, 80, 100, 60] の四隅。解決済みの辺 s1、明示 s2 (隣接する辺)。両端とも同じ角に戻る自己ループ
+        record Corner(Point point, Side northOrSouth, Side eastOrWest) {
+        }
+        List<Corner> corners = List.of(
+                new Corner(new Point(100, 80), Side.NORTH, Side.EAST),
+                new Corner(new Point(0, 80), Side.NORTH, Side.WEST),
+                new Corner(new Point(100, 140), Side.SOUTH, Side.EAST),
+                new Corner(new Point(0, 140), Side.SOUTH, Side.WEST));
+
+        for (Corner c : corners) {
+            // 明示するのは隣接する 2 辺のそれぞれ。もう一方を解決済みの辺にする
+            for (Side explicitSide : List.of(c.northOrSouth(), c.eastOrWest())) {
+                Side resolved = explicitSide == c.northOrSouth() ? c.eastOrWest() : c.northOrSouth();
+                Endpoint corner = new Endpoint(new NodeId("A"), c.point(), resolved);
+                String label = c.point() + " 解決済み " + resolved + " / 明示 " + explicitSide;
+
+                // 明示方向へ 20px 出て戻る。診断なし (余白 4 を抜ける)
+                Polyline outward = Polyline.of(c.point(), step(c.point(), explicitSide, 20), c.point());
+                FixedRouteValidator.Result ok = validate(List.of(A), new FixedEdge(F1, outward,
+                        FixedEnd.explicit(corner, explicitSide), FixedEnd.explicit(corner, explicitSide)));
+                assertEquals(List.of(), summarize(ok), label + " 明示方向への退出");
+
+                // 解決済みの辺に沿って 20px 出て戻る。明示方向には辺に沿う移動として両端で矛盾し、帯の中なので警告
+                Polyline tangent = Polyline.of(c.point(), step(c.point(), resolved, 20), c.point());
+                FixedRouteValidator.Result bad = validate(List.of(A), new FixedEdge(F1, tangent,
+                        FixedEnd.explicit(corner, explicitSide), FixedEnd.explicit(corner, explicitSide)));
+                assertEquals(List.of(
+                        Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
+                        Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.TARGET),
+                        Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(bad), label + " 辺に沿う退出");
+            }
+        }
+    }
+
+    @Test
+    void 片端だけ明示した場合は明示した端だけ方向を検査し未指定の端は解決済みの辺で退出を走査する() {
+        // 北東の角 (100, 80)。解決済み NORTH、明示 EAST は接続元だけ。接続先は未指定 (解決済みの NORTH)
+        Polyline loop = Polyline.of(C_EAST.position(), new Point(120, 80), C_EAST.position());
+
+        // 接続元が EAST へ出るのは整合する。接続先は未指定なので方向は報告しない。
+        // 退出の走査は接続元が EAST (明示)、接続先が NORTH (解決済み)。EAST から戻る区間は NORTH の退出ではないので警告
+        FixedRouteValidator.Result sourceOnly = validate(List.of(A), new FixedEdge(F1, loop,
+                FixedEnd.explicit(C_NORTH, Side.EAST), FixedEnd.unspecified(C_NORTH)));
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(sourceOnly));
+
+        // 逆に接続先だけ EAST を明示すると、接続元は NORTH で走査して最初の区間が許容されない
+        FixedRouteValidator.Result targetOnly = validate(List.of(A), new FixedEdge(F1, loop,
+                FixedEnd.unspecified(C_NORTH), FixedEnd.explicit(C_NORTH, Side.EAST)));
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(targetOnly));
+
+        // 未指定の端が辺に沿う方向へ進んでも方向の ERROR にはならない (報告するのは明示した端だけ)。
+        // ただし接続先は未指定なので解決済みの EAST で退出を走査し、北から戻る区間は EAST の退出ではないので警告
+        Polyline north = Polyline.of(C_EAST.position(), new Point(100, 60), C_EAST.position());
+        FixedRouteValidator.Result unspecifiedAlong = validate(List.of(A), new FixedEdge(F1, north,
+                FixedEnd.explicit(C_EAST, Side.NORTH), FixedEnd.unspecified(C_EAST)));
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(unspecifiedAlong),
+                "方向の ERROR はない。未指定の端は解決済みの EAST で走査するので再進入は警告");
+
+        // 両端を NORTH で明示すれば両端とも NORTH で走査し、診断なし
+        FixedRouteValidator.Result bothNorth = validate(List.of(A), new FixedEdge(F1, north,
+                FixedEnd.explicit(C_EAST, Side.NORTH), FixedEnd.explicit(C_EAST, Side.NORTH)));
+        assertEquals(List.of(), summarize(bothNorth), "両端とも NORTH として退出する");
+
+        // 接続元の明示だけが指定辺にない (右辺中央を NORTH で明示)。接続先の検査は続く
+        Polyline pLoop = Polyline.of(P.position(), new Point(100, 60), P.position());
+        FixedRouteValidator.Result offEdge = validate(List.of(A), new FixedEdge(F1, pLoop,
+                FixedEnd.explicit(P, Side.NORTH), FixedEnd.unspecified(P)));
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"),
+                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(offEdge),
+                "退出の走査は明示した NORTH。帯を北へ抜けるので許容、(100,60) から (100,110) への再進入は EAST の退出ではないので警告");
+    }
+
+    @Test
+    void 入力不整合の辺があっても他の辺の検査は止まらない() {
+        // A03 (OFF_EDGE)、正常、A05 (方向 ERROR + 警告)、A07 (OFF_EDGE)、A06 (警告のみ)、正常 を混在させる
+        FixedEdge a03 = new FixedEdge(F1, route("100,110 100,60 300,60 400,110"), FixedEnd.explicit(P, Side.NORTH),
+                FixedEnd.explicit(Q, Side.WEST));
+        FixedEdge ok1 = explicit(F2, "100,110 250,40 400,110", P, Q);
+        FixedEdge a05 = new FixedEdge(F3, route("100,80 100,60 300,60 400,110"), FixedEnd.explicit(C_NORTH, Side.EAST),
+                FixedEnd.explicit(Q, Side.WEST));
+        FixedEdge a07 = new FixedEdge(F4, route("100,110 400,110"),
+                FixedEnd.explicit(new Endpoint(new NodeId("A"), new Point(100, 110), Side.NORTH), Side.EAST),
+                FixedEnd.explicit(Q, Side.WEST));
+        FixedEdge a06 = new FixedEdge(new EdgeId("F5"), route("100,110 100,60 300,60 400,110"),
+                FixedEnd.unspecified(P), FixedEnd.explicit(Q, Side.WEST));
+        FixedEdge ok2 = explicit(new EdgeId("F6"), "100,110 150,110 150,150 350,150 350,110 400,110", P, Q);
+
+        FixedRouteValidator.Result result = validate(List.of(A, B), a03, ok1, a05, a07, a06, ok2);
+
+        assertEquals(List.of(
+                Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"),
+                Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
+                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"),
+                Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.SOURCE, "A"),
+                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(result),
+                "辺の入力順。診断のない辺 (F2, F6) も結果には残る");
+        assertEquals(List.of(F2, new EdgeId("F5"), new EdgeId("F6")), edgeIds(result.drawable()),
+                "正常辺 (F2, F6) と警告のみの辺 (F5) は描画を続ける");
+        assertEquals(List.of(F1, F3, F4), result.rejected());
+        assertEquals(6, result.edgeValidations().size(), "全入力辺に対し入力順にちょうど 1 件");
+        assertEquals(List.of(), summarize(result.diagnosticsFor(F2)));
+        assertEquals(List.of(), result.diagnosticsFor(new EdgeId("F6")));
+        assertSame(ok1, result.edgeValidations().get(1).edge());
+        assertSame(a03, result.edgeValidations().get(0).edge());
+        assertFalse(result.edgeValidations().get(0).drawable());
+        assertTrue(result.edgeValidations().get(1).drawable());
+    }
+
+    /** {@code from} から {@code side} の外向きに {@code px} だけ進んだ点。 */
+    private static Point step(Point from, Side side, int px) {
+        return switch (side) {
+            case NORTH -> new Point(from.x(), from.y() - px);
+            case EAST -> new Point(from.x() + px, from.y());
+            case SOUTH -> new Point(from.x(), from.y() + px);
+            case WEST -> new Point(from.x() - px, from.y());
+        };
     }
 
     @Test
@@ -495,9 +751,10 @@ class FixedRouteValidatorTest {
         FixedRouteValidator.Result result = validate(List.of(A, B, l1, n3), both, ok);
 
         // F01 の斜線は x ≈ 143 で y = 90 (L1 の禁止領域の上端) を下回り、L1 には触れない。
-        // N3 [165, 70, 20, 20] の本体は横切る。表示層 (cli) は未実装なので、呼び出し側で文面を組み立てる
+        // N3 [165, 70, 20, 20] の本体は横切る。表示層 (cli) は未実装なので、呼び出し側で文面を組み立てる。
+        // 文言は「経路を変更しない」ことだけを述べる。描画対象に採るかは drawable() が別に返す (ADR-0010)。
         List<String> lines = result.diagnostics().stream().map(Diagnostic::display).toList();
-        assertEquals(List.of("WARNING　図 D1 の辺 F1 が禁止領域 N3 を通過しています。指定経路を維持します。"), lines);
+        assertEquals(List.of("WARNING　図 D1 の辺 F1 が禁止領域 N3 を通過しています。指定経路は変更しません。"), lines);
 
         // 描画処理への受け渡し。点数・順序・座標が入力と完全一致
         List<List<Point>> handedOff = new ArrayList<>();
@@ -524,14 +781,27 @@ class FixedRouteValidatorTest {
     class 型の検査 {
 
         @Test
-        void FixedEnd_明示した方向は解決済みの辺と一致しなければならない() {
-            assertThrows(IllegalArgumentException.class, () -> FixedEnd.explicit(P, Side.NORTH));
-            assertDoesNotThrow(() -> FixedEnd.explicit(P, Side.EAST));
-            assertTrue(FixedEnd.explicit(P, Side.EAST).isDirectionExplicit());
+        void FixedEnd_は明示方向と解決済みの辺が違っても生成を拒否せず検査用の方向は明示を優先する() {
+            // 08a (ADR-0010)。生成時には本体矩形が分からず、正当な角の指定と辺上にない指定を区別できない。
+            // 方向の不一致だけでは拒否しない。不整合は検査時に FIXED_END_OFF_EDGE として返す
+            assertDoesNotThrow(() -> FixedEnd.explicit(P, Side.NORTH));
+            assertDoesNotThrow(() -> FixedEnd.explicit(P, Side.WEST));
+            assertTrue(FixedEnd.explicit(P, Side.NORTH).isDirectionExplicit());
+            assertEquals(Optional.of(Side.NORTH), FixedEnd.explicit(P, Side.NORTH).explicitDirection());
+            // 元の Endpoint は書き換えない
+            assertEquals(Side.EAST, FixedEnd.explicit(P, Side.NORTH).endpoint().side());
+            // 検査に使う方向は明示があれば明示、なければ解決済みの辺
+            assertEquals(Side.NORTH, FixedEnd.explicit(P, Side.NORTH).effectiveSide());
+            assertEquals(Side.EAST, FixedEnd.explicit(P, Side.EAST).effectiveSide());
+            assertEquals(Side.EAST, FixedEnd.unspecified(P).effectiveSide());
             assertFalse(FixedEnd.unspecified(P).isDirectionExplicit());
-            assertEquals(Optional.of(Side.EAST), FixedEnd.explicit(P, Side.EAST).explicitDirection());
+            assertEquals(Optional.empty(), FixedEnd.unspecified(P).explicitDirection());
+            // 構造上の不正 (null) は今も拒否する
             assertThrows(NullPointerException.class, () -> new FixedEnd(null, Optional.empty()));
             assertThrows(NullPointerException.class, () -> new FixedEnd(P, null));
+            assertThrows(NullPointerException.class, () -> FixedEnd.explicit(null, Side.EAST));
+            assertThrows(NullPointerException.class, () -> FixedEnd.explicit(P, null));
+            assertThrows(NullPointerException.class, () -> FixedEnd.unspecified(null));
         }
 
         @Test
@@ -554,16 +824,37 @@ class FixedRouteValidatorTest {
         }
 
         @Test
-        void Result_は他の図の診断と重複する描画可能な辺を拒否する() {
-            List<FixedEdge> edges = List.of(explicit(F1, "100,110 400,110", P, Q));
-            Diagnostic foreign = new Diagnostic(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, Severity.ERROR, "D2", F1,
-                    Optional.empty(), List.of(), "x");
+        void Result_は他の図の診断_別の辺の診断_重複するエッジIDを拒否し公開する一覧は不変である() {
+            // 08a (ADR-0010)。Result は辺ごとの結果から組む。診断は EdgeValidation の中に置く
+            FixedEdge edge = explicit(F1, "100,110 400,110", P, Q);
+            FixedRouteValidator.EdgeValidation ok = new FixedRouteValidator.EdgeValidation(edge, List.of());
+
+            // 別の図の診断
+            FixedRouteValidator.EdgeValidation foreignDiagram = new FixedRouteValidator.EdgeValidation(edge,
+                    List.of(Diagnostic.of(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, "D2", F1, Optional.empty(), List.of(), "x")));
             assertThrows(IllegalArgumentException.class,
-                    () -> new FixedRouteValidator.Result(DIAGRAM, edges, List.of(foreign)));
+                    () -> new FixedRouteValidator.Result(DIAGRAM, List.of(foreignDiagram)));
+            // 別の辺の診断 (EdgeValidation の段階で拒否)
+            assertThrows(IllegalArgumentException.class, () -> new FixedRouteValidator.EdgeValidation(edge,
+                    List.of(Diagnostic.of(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, DIAGRAM, F2, Optional.empty(), List.of(), "x"))));
+            // 重複するエッジ ID
             assertThrows(IllegalArgumentException.class,
-                    () -> new FixedRouteValidator.Result(DIAGRAM, List.of(edges.get(0), edges.get(0)), List.of()));
-            assertThrows(UnsupportedOperationException.class,
-                    () -> new FixedRouteValidator.Result(DIAGRAM, edges, List.of()).drawable().clear());
+                    () -> new FixedRouteValidator.Result(DIAGRAM, List.of(ok, ok)));
+            // 空白の図 ID と null
+            assertThrows(IllegalArgumentException.class,
+                    () -> new FixedRouteValidator.Result(" ", List.of(ok)));
+            assertThrows(NullPointerException.class, () -> new FixedRouteValidator.Result(DIAGRAM, null));
+            assertThrows(NullPointerException.class,
+                    () -> new FixedRouteValidator.Result(DIAGRAM, Arrays.asList(ok, null)));
+
+            // 公開する一覧は不変
+            FixedRouteValidator.Result result = new FixedRouteValidator.Result(DIAGRAM, List.of(ok));
+            assertThrows(UnsupportedOperationException.class, () -> result.edgeValidations().clear());
+            assertThrows(UnsupportedOperationException.class, () -> result.drawable().clear());
+            assertThrows(UnsupportedOperationException.class, () -> result.diagnostics().clear());
+            assertThrows(UnsupportedOperationException.class, () -> result.rejected().clear());
+            assertThrows(UnsupportedOperationException.class, () -> result.diagnosticsFor(F1).clear());
+            assertThrows(UnsupportedOperationException.class, () -> ok.diagnostics().clear());
         }
 
         @Test
