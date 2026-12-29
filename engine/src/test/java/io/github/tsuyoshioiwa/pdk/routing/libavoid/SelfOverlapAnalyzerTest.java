@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -221,5 +222,183 @@ class SelfOverlapAnalyzerTest {
         assertEquals(1, report.count(Kind.REVISIT));
         assertEquals(2, report.count(Kind.POINT_CONTACT));
         assertEquals(2, report.count(Kind.CROSSING));
+    }
+
+    // ---- 09b-1 微小な斜線の自己重複 ----
+
+    /** B01 (計画 09b §2)。Y が 1e-7 だけ違う往復は、直交許容値 (1e-6) の内側だが斜線である。 */
+    @Test
+    void B01_微小な斜線の往復は逆走として長さを実線上で返す() {
+        Polyline route = route(0, 0, 10, 0.0000001, 0, 0);
+        assertTrue(route.isOrthogonal(), "前提: 直交許容値 (1e-6) の内側");
+        double expectedLength = Math.hypot(10, 1e-7);
+
+        Report report = SelfOverlapAnalyzer.analyze(route);
+
+        // 09a の実測 (修正前): REVISIT 1 件だけ。Y が等しくない区間をすべて垂直線として扱い、X が違うと何も見つからなかった
+        assertEquals(List.of("REVERSAL 0-1 len=" + expectedLength, "REVISIT 1--1 len=0.0"), findings(report));
+        Finding reversal = report.findings().get(0);
+        assertTrue(reversal.position().contains("折り返し Point[x=10.0, y=1.0E-7]"), reversal.position());
+        assertEquals(expectedLength, reversal.length(), 0, "重複長は hypot(10, 1e-7)。線分そのものの長さ");
+        assertEquals(1, report.overlaps());
+        assertEquals(expectedLength, report.overlappedLength(), 0);
+        assertFalse(report.clean());
+        assertEquals(1, report.count(Kind.REVISIT), "再訪は別に記録");
+        assertEquals(1, report.bends(), "方向転換も折れに数える");
+        assertEquals(List.of(p(0, 0), p(10, 1e-7), p(0, 0)), route.points(), "入力点列は不変");
+    }
+
+    /** B02 (計画 09b §2)。垂直線と、X が 1e-7 だけ違う斜線は共通端点 (0,10) だけで接する。 */
+    @Test
+    void B02_隣接する垂直線と微小な斜線は共通端点だけで接すると扱う() {
+        Polyline route = route(0, 0, 0, 10, 0.0000001, 0);
+        assertTrue(route.isOrthogonal(), "前提: 直交許容値 (1e-6) の内側");
+
+        Report report = SelfOverlapAnalyzer.analyze(route);
+
+        // 09a の実測 (修正前): REVERSAL 0-1 len=10.0。両方を垂直線とみなし、同じ X (= 0) の区間 [0, 10] が重なるとした
+        assertEquals(List.of(), findings(report), "正の長さの重複はない。隣接する区間は通常の折れ");
+        assertEquals(0, report.overlaps());
+        assertTrue(report.clean());
+        assertEquals(1, report.bends());
+        assertEquals(List.of(p(0, 0), p(0, 10), p(1e-7, 0)), route.points(), "入力点列は不変");
+    }
+
+    /** B01 の X/Y 入替え、進行方向の反転、負座標。 */
+    @Test
+    void B01の入替え_反転_負座標も同じ判定になる() {
+        double len = Math.hypot(10, 1e-7);
+        // X/Y 入替え (縦方向の微小な斜線)
+        Report swapped = SelfOverlapAnalyzer.analyze(route(0, 0, 0.0000001, 10, 0, 0));
+        assertEquals(List.of("REVERSAL 0-1 len=" + len, "REVISIT 1--1 len=0.0"), findings(swapped));
+        assertEquals(len, reportAt(swapped, 0).length(), 0);
+        assertTrue(reportAt(swapped, 0).position().contains("折り返し Point[x=1.0E-7, y=10.0]"));
+
+        // 進行方向の反転 (折り返し点が先)
+        Report reversed = SelfOverlapAnalyzer.analyze(route(10, 1e-7, 0, 0, 10, 1e-7));
+        assertEquals(List.of("REVERSAL 0-1 len=" + len, "REVISIT 1--1 len=0.0"), findings(reversed));
+        assertTrue(reportAt(reversed, 0).position().contains("折り返し Point[x=0.0, y=0.0]"));
+
+        // 負座標
+        Report negative = SelfOverlapAnalyzer.analyze(route(-10, -1e-7, 0, 0, -10, -1e-7));
+        assertEquals(List.of("REVERSAL 0-1 len=" + len, "REVISIT 1--1 len=0.0"), findings(negative));
+        assertEquals(len, negative.overlappedLength(), 0);
+    }
+
+    /** B02 の X/Y 入替え、進行方向の反転、負座標。いずれも共通端点だけで接する。 */
+    @Test
+    void B02の入替え_反転_負座標も正の長さの重複はない() {
+        assertEquals(List.of(), findings(SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 0, 0.0000001))), "X/Y 入替え");
+        assertEquals(List.of(), findings(SelfOverlapAnalyzer.analyze(route(0.0000001, 0, 0, 10, 0, 0))), "進行方向の反転");
+        assertEquals(List.of(), findings(SelfOverlapAnalyzer.analyze(route(-5, -5, -5, 5, -5.0000001, -5))), "負座標");
+    }
+
+    /** 斜めの部分重複。共線なら重なりの両端を頂点から取り、線分上の長さを返す。 */
+    @Test
+    void 斜めの部分重複は重なりの両端と線分上の長さを返す() {
+        // 2 の冪で厳密に共線な点 (2^-20 ≈ 9.5e-7 < 直交許容値 1e-6)
+        double t = Math.pow(2, -20);
+        // 行き過ぎて戻る隣接区間。(0,0) → (8,t) → (4,t/2) → (4,10)。共通 x∈[4, 8]
+        Polyline back = route(0, 0, 8, t, 4, t / 2, 4, 10);
+        assertTrue(back.isOrthogonal(), "前提: 直交許容値の内側");
+        Report backtrack = SelfOverlapAnalyzer.analyze(back);
+        assertEquals(List.of("REVERSAL 0-1 len=" + Math.hypot(4, t / 2), "CROSSING 0-2 len=0.0"), findings(backtrack),
+                "(4,t/2) は区間 0 の内部で、区間 2 の始点");
+        assertEquals(Math.hypot(4, t / 2), backtrack.overlappedLength(), 0, "重なりの両端 (4,t/2) と (8,t) の距離");
+        assertTrue(reportAt(backtrack, 0).position().contains("共通 Point[x=4.0, y=" + t / 2 + "] → Point[x=8.0, y=" + t + "]"));
+
+        // 離れた区間の斜めの重複 (同方向、後の区間がすべて前の区間に含まれる)。
+        // (0,0) → (8,t) → (8,10) → (2,10) → (2,t/4) → (5,5t/8)。最後の区間は区間 0 と同じ直線上にあり、x∈[2, 5] が重なる
+        Polyline contained = route(0, 0, 8, t, 8, 10, 2, 10, 2, t / 4, 5, 5 * t / 8);
+        Report full = SelfOverlapAnalyzer.analyze(contained);
+        assertEquals(List.of("CROSSING 0-3 len=0.0", "OVERLAP_SAME 0-4 len=" + Math.hypot(3, 3 * t / 8)), findings(full),
+                "(2,t/4) は区間 3 の終点で、区間 0 の内部");
+        assertTrue(reportAt(full, 1).position().endsWith("(完全)"), "後の区間 (x∈[2,5]) はすべて区間 0 に含まれる");
+        assertEquals(1, full.count(Kind.CROSSING), "点で触れる組は別集計");
+
+        // 両方とも部分重複。(0,0) → (8,t) → (8,10) → (-2,10) → (-2,-t/4) → (5,5t/8)。共通 x∈[0, 5]
+        Polyline partialRoute = route(0, 0, 8, t, 8, 10, -2, 10, -2, -t / 4, 5, 5 * t / 8);
+        Report partial = SelfOverlapAnalyzer.analyze(partialRoute);
+        assertEquals(List.of("OVERLAP_SAME 0-4 len=" + Math.hypot(5, 5 * t / 8)), findings(partial));
+        assertFalse(reportAt(partial, 0).position().contains("完全"), "部分重複");
+        assertTrue(reportAt(partial, 0).position().startsWith("同方向 Point[x=0.0, y=0.0] → Point[x=5.0, y=" + 5 * t / 8 + "]"),
+                reportAt(partial, 0).position());
+        assertEquals(1, partial.overlaps());
+        assertEquals(Math.hypot(5, 5 * t / 8), partial.overlappedLength(), 0);
+        assertEquals(4, partial.bends());
+    }
+
+    /** 平行で離れた斜線、端点だけの接触。正の長さの重複に数えない。 */
+    @Test
+    void 平行で離れた斜線と端点だけの接触は重複に数えない() {
+        double t = Math.pow(2, -20);
+        // 傾きが同じで 1 だけ離れた斜線。交わらない
+        Report parallel = SelfOverlapAnalyzer.analyze(route(0, 0, 8, t, 8, 1, 0, 1, 8, 1 + t));
+        assertEquals(List.of(), findings(parallel));
+        assertTrue(parallel.clean());
+
+        // 最後の区間の終点が最初の区間の始点 (0,0) に触れるだけ。
+        // 09a の実測 (修正前): 2 本とも垂直線 (X = 0) とみなし、OVERLAP_OPPOSITE 0-3 len=9.5367431640625E-7
+        Report touch = SelfOverlapAnalyzer.analyze(route(0, 0, 8, t, 8, 10, 0, 10, 0, 0));
+        assertEquals(List.of("POINT_CONTACT 0-3 len=0.0", "REVISIT 3--1 len=0.0"), findings(touch));
+        assertEquals("Point[x=0.0, y=0.0]", reportAt(touch, 0).position());
+        assertTrue(touch.clean());
+        assertEquals(0, touch.overlappedLength(), 0);
+    }
+
+    /** 交わる斜線は自己交差として分類し、正の長さの重複に数えない。 */
+    @Test
+    void 交わる斜線は自己交差として分類し重複に数えない() {
+        // (0,0) → (8,2^-20) と (0,1e-6) → (8,0) は互い違いに交わる。2 本とも直交許容値の内側
+        double t = Math.pow(2, -20);
+        Polyline route = route(0, 0, 8, t, 8, 1e-6, 0, 1e-6, 8, 0);
+        assertTrue(route.isOrthogonal(), "前提: 直交許容値の内側");
+        // 09a の実測 (修正前): 2 本とも垂直線 (X = 0) とみなし、Y の重なり [0, 2^-20] を OVERLAP_OPPOSITE 0-3 len=9.5367431640625E-7 に数えた
+        Report report = SelfOverlapAnalyzer.analyze(route);
+        assertEquals(List.of("CROSSING 0-3 len=0.0"), findings(report));
+        assertEquals(1, report.count(Kind.CROSSING));
+        assertTrue(report.clean(), "交差は正の長さの重複ではない");
+    }
+
+    /** 途中の重複頂点 (長さ 0 の区間) を挟んだ微小な斜線の往復も逆走になる。 */
+    @Test
+    void 途中の重複頂点を挟む微小な斜線の往復も逆走になる() {
+        double t = Math.pow(2, -20);
+        Polyline route = route(0, 0, 8, t, 8, t, 0, 0);
+
+        Report report = SelfOverlapAnalyzer.analyze(route);
+
+        assertEquals(List.of("REVERSAL 0-2 len=" + Math.hypot(8, t), "DUPLICATE_VERTEX 1--1 len=0.0", "REVISIT 2--1 len=0.0"),
+                findings(report), "長さ 0 の区間は透過し、両側の区間を隣接として扱う");
+        assertEquals(Math.hypot(8, t), report.overlappedLength(), 0);
+        assertEquals(List.of(p(0, 0), p(8, t), p(8, t), p(0, 0)), route.points(), "入力点列は不変");
+    }
+
+    /**
+     * 許容値なしの意味。10 進の見た目で共線に見える点でも、double として厳密に共線でなければ共線にしない。
+     * 直交性の許容値 (1e-6) を重複判定の距離許容値に流用しない。
+     */
+    @Test
+    void 十進で共線に見える点もdoubleとして厳密に共線でなければ重複に数えない() {
+        // 2 の冪なら 3 点は厳密に共線
+        assertEquals(0, SelfOverlapAnalyzer.orientationSign(p(0, 0), p(8, Math.pow(2, -20)), p(4, Math.pow(2, -21))));
+        // (4,4e-8) は 0.4 × 1e-7 と厳密には等しくない double。正確な外積の符号は 0 でない (実測 1)。
+        // double の外積 (10)(4e-8) − (1e-7)(4) は丸めで 0.0 になるので、double の計算では共線と誤る (実測)
+        assertEquals(1, SelfOverlapAnalyzer.orientationSign(p(0, 0), p(10, 1e-7), p(4, 4e-8)));
+        assertEquals(0.0, (10.0 - 0) * (4e-8 - 0) - (1e-7 - 0) * (4 - 0), "double の外積は 0 に丸まる");
+
+        // 逆に、double の外積が 0 でも厳密には共線でない例 (探索で見つけた 1 つ)
+        assertEquals(0.0, (0.3 - 0.1) * (1.1 - 0.2) - (2.0 - 0.2) * (0.2 - 0.1), "double の外積は 0 に丸まる");
+        assertNotEquals(0, SelfOverlapAnalyzer.orientationSign(p(0.1, 0.2), p(0.3, 2.0), p(0.2, 1.1)));
+
+        // (0,0) → (10,1e-7) → (4,4e-8) → (4,10)。隣接する 2 区間は厳密には非共線なので、通常の折れ扱いで重複に数えない。
+        // 線分からの隔たりは 1e-23 の程度であっても、許容値を置いて共線にはしない
+        Report report = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 1e-7, 4, 4e-8, 4, 10));
+        assertEquals(List.of(), findings(report));
+        assertTrue(report.clean());
+    }
+
+    private static Finding reportAt(Report report, int index) {
+        return report.findings().get(index);
     }
 }

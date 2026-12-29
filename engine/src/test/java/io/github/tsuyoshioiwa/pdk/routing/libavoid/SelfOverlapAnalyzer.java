@@ -4,6 +4,7 @@ import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.geometry.Segment;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -22,13 +23,21 @@ import java.util.Set;
  *   <tr><td>{@link Kind#OVERLAP_SAME} / {@link Kind#OVERLAP_OPPOSITE}</td>
  *       <td>離れた区間の部分・完全重複。区間番号、同方向・逆方向、重複範囲</td><td>数える</td></tr>
  *   <tr><td>{@link Kind#POINT_CONTACT}</td><td>離れた区間が 1 点で触れる</td><td>別集計</td></tr>
- *   <tr><td>{@link Kind#CROSSING}</td><td>直交する自己交差 (少なくとも片方の内部で交わる)</td><td>別集計</td></tr>
+ *   <tr><td>{@link Kind#CROSSING}</td><td>自己交差 (少なくとも片方の内部で交わる。直交する区間どうしのほか、斜線を含む組)</td><td>別集計</td></tr>
  *   <tr><td>{@link Kind#REVISIT}</td><td>同じ頂点をもう一度訪れる</td><td>別集計</td></tr>
  *   <tr><td>{@link Kind#FORWARD_SPLIT}</td><td>同一直線の順方向への分割 (無駄な頂点)</td><td>数えない</td></tr>
  *   <tr><td>{@link Kind#DUPLICATE_VERTEX}</td><td>重複頂点 (長さ 0 の区間)</td><td>数えない</td></tr>
  * </table>
  *
- * <p>水平・垂直の経路を前提とする。斜線は扱わない (外積による交差判定は置かない)。
+ * <p>区間の向きは座標の完全一致で分ける (09b-1)。X・Y ともに両端が等しい区間は長さ 0、どちらか一方だけが
+ * 等しい区間は厳密な水平・垂直、両方とも変わる区間は斜線である ({@link Polyline#isOrthogonal()} は 1e-6 の
+ * 許容値で斜線を直交とみなすが、ここでは使わない)。水平・垂直どうしは動く座標の閉区間で判定する。
+ * 斜線を含む組は元の端点で判定する。共線なら重なりの両端を求めて線分上の実際の長さを返し、非共線なら
+ * 正の長さの重複に数えない (隣接する区間は通常の折れ、離れた区間は点接触か自己交差)。
+ *
+ * <p>共線性・交差の判定に許容値は置かない。外積は元の座標そのものを正確に ({@link java.math.BigDecimal})
+ * で計算し、符号だけを使う。差分や積を double で計算すると、共線な点列が丸めで非共線に、またその逆に
+ * なることがあるためである。交点の座標は記録用の表示値で、分類には使わない。
  */
 final class SelfOverlapAnalyzer {
 
@@ -37,6 +46,16 @@ final class SelfOverlapAnalyzer {
 
     enum Kind {
         REVERSAL, OVERLAP_SAME, OVERLAP_OPPOSITE, POINT_CONTACT, CROSSING, REVISIT, FORWARD_SPLIT, DUPLICATE_VERTEX
+    }
+
+    /** 区間の向き (09b-1)。長さ 0 の区間は {@link #analyze} の最初に除かれる。 */
+    private enum Orientation {
+        /** Y が両端で等しい。 */
+        HORIZONTAL,
+        /** X が両端で等しい。 */
+        VERTICAL,
+        /** X・Y ともに両端で変わる。直交許容値内の微小な傾きも含む。 */
+        DIAGONAL
     }
 
     /**
@@ -143,12 +162,18 @@ final class SelfOverlapAnalyzer {
         return segmentB < 0 ? Integer.MAX_VALUE : segmentB;
     }
 
-    /** 区間 {@code i} と {@code j} (i < j) の関係。隣接する区間の共通頂点だけは所見にしない。 */
+    /**
+     * 区間 {@code i} と {@code j} (i < j) の関係。隣接する区間の共通頂点だけは所見にしない。
+     * 水平・垂直どうしは動く座標の閉区間で、斜線を含む組は元の端点で判定する (09b-1)。
+     */
     private static List<Finding> compare(Segment s, Segment t, int i, int j, boolean adjacent) {
-        boolean sHorizontal = s.from().y() == s.to().y();
-        boolean tHorizontal = t.from().y() == t.to().y();
-        if (sHorizontal != tHorizontal) {
-            Point meeting = perpendicularMeeting(s, t, sHorizontal);
+        Orientation sOrientation = orientation(s);
+        Orientation tOrientation = orientation(t);
+        if (sOrientation == Orientation.DIAGONAL || tOrientation == Orientation.DIAGONAL) {
+            return compareOnEndpoints(s, t, i, j, adjacent);
+        }
+        if (sOrientation != tOrientation) {
+            Point meeting = perpendicularMeeting(s, t, sOrientation == Orientation.HORIZONTAL);
             if (meeting == null || adjacent) {
                 return List.of(); // 交わらない。隣接する直交は通常の折れ
             }
@@ -156,7 +181,7 @@ final class SelfOverlapAnalyzer {
             return List.of(new Finding(interior ? Kind.CROSSING : Kind.POINT_CONTACT, i, j, 0, meeting.toString()));
         }
         // 同じ向き (水平どうし、または垂直どうし)
-        if (sHorizontal) {
+        if (sOrientation == Orientation.HORIZONTAL) {
             if (s.from().y() != t.from().y()) {
                 return List.of();
             }
@@ -168,7 +193,161 @@ final class SelfOverlapAnalyzer {
         return collinear(s, t, i, j, adjacent, false);
     }
 
-    /** 同一直線上の 2 区間。{@code horizontal} なら X、そうでなければ Y の閉区間が重なるか。 */
+    /** 区間の向き。両端の座標の完全一致で決める。長さ 0 の区間は VERTICAL になるが、組の判定には入らない。 */
+    private static Orientation orientation(Segment segment) {
+        if (segment.from().x() == segment.to().x()) {
+            return Orientation.VERTICAL;
+        }
+        return segment.from().y() == segment.to().y() ? Orientation.HORIZONTAL : Orientation.DIAGONAL;
+    }
+
+    /**
+     * 斜線を含む組。共線なら重なりの両端を求めて線分上の長さを返す。非共線なら正の長さの重複に数えず、
+     * 隣接する区間は何も所見にせず、離れた区間は端点の共有を点接触、内部での交わりを自己交差にする。
+     */
+    private static List<Finding> compareOnEndpoints(Segment s, Segment t, int i, int j, boolean adjacent) {
+        if (collinearExactly(s, t)) {
+            return overlapOnLine(s, t, i, j, adjacent);
+        }
+        if (adjacent) {
+            return List.of(); // 共通頂点だけで接する。通常の折れ
+        }
+        Point shared = sharedEndpoint(s, t);
+        if (shared != null) {
+            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, shared.toString()));
+        }
+        if (intersectExactly(s, t)) {
+            // 端点を共有しないで交わるので、交点は少なくとも片方の内部にある
+            return List.of(new Finding(Kind.CROSSING, i, j, 0, intersection(s, t)));
+        }
+        return List.of();
+    }
+
+    /**
+     * 同一直線上の 2 区間 (斜線を含む)。{@code s} の変化が大きい軸に射影して重なりを求める。非退化な直線上では
+     * この射影は単調なので、重なりの両端は元の頂点のいずれかになり、長さはその 2 点間の距離である。
+     */
+    private static List<Finding> overlapOnLine(Segment s, Segment t, int i, int j, boolean adjacent) {
+        boolean xAxis = Math.abs(s.to().x() - s.from().x()) >= Math.abs(s.to().y() - s.from().y());
+        double sFrom = project(s.from(), xAxis);
+        double sTo = project(s.to(), xAxis);
+        double tFrom = project(t.from(), xAxis);
+        double tTo = project(t.to(), xAxis);
+        double sLo = Math.min(sFrom, sTo);
+        double sHi = Math.max(sFrom, sTo);
+        double tLo = Math.min(tFrom, tTo);
+        double tHi = Math.max(tFrom, tTo);
+        double lo = Math.max(sLo, tLo);
+        double hi = Math.min(sHi, tHi);
+        boolean sameDirection = (sTo > sFrom) == (tTo > tFrom);
+        if (hi > lo) {
+            Point start = endpointAt(s, t, lo, xAxis);
+            Point end = endpointAt(s, t, hi, xAxis);
+            double length = Math.hypot(end.x() - start.x(), end.y() - start.y());
+            String range = start + " → " + end;
+            if (adjacent && !sameDirection) {
+                return List.of(new Finding(Kind.REVERSAL, i, j, length, "折り返し " + s.to() + " 共通 " + range));
+            }
+            boolean full = hi - lo == sHi - sLo || hi - lo == tHi - tLo;
+            return List.of(new Finding(sameDirection ? Kind.OVERLAP_SAME : Kind.OVERLAP_OPPOSITE, i, j, length,
+                    (sameDirection ? "同方向 " : "逆方向 ") + range + (full ? " (完全)" : "")));
+        }
+        if (hi == lo) {
+            Point touch = endpointAt(s, t, lo, xAxis);
+            if (adjacent && sameDirection) {
+                return List.of(new Finding(Kind.FORWARD_SPLIT, i, j, 0, touch.toString()));
+            }
+            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, touch.toString()));
+        }
+        return List.of();
+    }
+
+    private static double project(Point point, boolean xAxis) {
+        return xAxis ? point.x() : point.y();
+    }
+
+    /** 射影座標が {@code coordinate} に等しい、{@code s} または {@code t} の端点。共線なので一致する端点は同じ点。 */
+    private static Point endpointAt(Segment s, Segment t, double coordinate, boolean xAxis) {
+        if (project(s.from(), xAxis) == coordinate) {
+            return s.from();
+        }
+        if (project(s.to(), xAxis) == coordinate) {
+            return s.to();
+        }
+        if (project(t.from(), xAxis) == coordinate) {
+            return t.from();
+        }
+        return t.to();
+    }
+
+    /**
+     * 2 区間が同一直線上にあるか。片方の両端がもう片方の直線上にあることで判定する。外積は元の座標を
+     * 正確に計算する (許容値なし)。
+     */
+    private static boolean collinearExactly(Segment s, Segment t) {
+        return orientationSign(s.from(), s.to(), t.from()) == 0 && orientationSign(s.from(), s.to(), t.to()) == 0;
+    }
+
+    /** 2 区間が (端点を含めて) 交わるか。非共線の組に使う。符号は正確な外積で、許容値なし。 */
+    private static boolean intersectExactly(Segment s, Segment t) {
+        int a = orientationSign(s.from(), s.to(), t.from());
+        int b = orientationSign(s.from(), s.to(), t.to());
+        int c = orientationSign(t.from(), t.to(), s.from());
+        int d = orientationSign(t.from(), t.to(), s.to());
+        return a != b && c != d; // 片方の両端がもう片方の直線をまたぐ (端点が直線上にある場合を含む)
+    }
+
+    /**
+     * {@code p} から見て {@code q} と {@code r} の向き。(q − p) × (r − p) の符号。負 (右回り)、0 (同一直線)、
+     * 正 (左回り)。座標をそのまま {@link java.math.BigDecimal} に展開して計算するので、差分・積・差の丸めが
+     * 符号を変えることがない。
+     */
+    static int orientationSign(Point p, Point q, Point r) {
+        BigDecimal px = new BigDecimal(p.x());
+        BigDecimal py = new BigDecimal(p.y());
+        BigDecimal qx = new BigDecimal(q.x());
+        BigDecimal qy = new BigDecimal(q.y());
+        BigDecimal rx = new BigDecimal(r.x());
+        BigDecimal ry = new BigDecimal(r.y());
+        return qx.subtract(px).multiply(ry.subtract(py)).subtract(qy.subtract(py).multiply(rx.subtract(px))).signum();
+    }
+
+    /** 2 区間が共有する端点 (座標の完全一致)。なければ空 (null)。 */
+    private static Point sharedEndpoint(Segment s, Segment t) {
+        if (same(s.from(), t.from()) || same(s.from(), t.to())) {
+            return s.from();
+        }
+        if (same(s.to(), t.from()) || same(s.to(), t.to())) {
+            return s.to();
+        }
+        return null;
+    }
+
+    /**
+     * 交わる 2 区間の交点 (記録用の表示値)。分類には使わない。平行に近い組で分母が 0 に丸まる場合は座標を
+     * 表示せず、組だけを示す。
+     */
+    private static String intersection(Segment s, Segment t) {
+        double sx = s.to().x() - s.from().x();
+        double sy = s.to().y() - s.from().y();
+        double tx = t.to().x() - t.from().x();
+        double ty = t.to().y() - t.from().y();
+        double denominator = sx * ty - sy * tx;
+        if (denominator != 0) {
+            double u = ((t.from().x() - s.from().x()) * ty - (t.from().y() - s.from().y()) * tx) / denominator;
+            double x = s.from().x() + u * sx;
+            double y = s.from().y() + u * sy;
+            if (Double.isFinite(x) && Double.isFinite(y)) {
+                return new Point(x, y).toString();
+            }
+        }
+        return "区間 " + s + " と " + t;
+    }
+
+    /**
+     * 同一直線上の 2 区間 (水平・垂直どうし)。{@code horizontal} なら X、そうでなければ Y の閉区間が重なるか。
+     * 斜線を含む組は {@link #overlapOnLine} を使う。
+     */
     private static List<Finding> collinear(Segment s, Segment t, int i, int j, boolean adjacent, boolean horizontal) {
         double sLo = horizontal ? Math.min(s.from().x(), s.to().x()) : Math.min(s.from().y(), s.to().y());
         double sHi = horizontal ? Math.max(s.from().x(), s.to().x()) : Math.max(s.from().y(), s.to().y());
