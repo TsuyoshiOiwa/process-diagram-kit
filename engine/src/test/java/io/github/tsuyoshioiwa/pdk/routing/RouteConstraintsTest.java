@@ -270,14 +270,73 @@ class RouteConstraintsTest {
         RouteConstraints.Violations none = RouteConstraints.Violations.NONE;
 
         assertTrue(none.isEmpty());
+        assertFalse(none.noEffectiveSegment());
         assertEquals(List.of(), none.crossedIds());
         assertEquals(List.of(), none.directions());
-        RouteConstraints.Violations found = new RouteConstraints.Violations(List.of("A"), List.of(SOURCE_NORTH));
+        RouteConstraints.Violations found = new RouteConstraints.Violations(List.of("A"), List.of(SOURCE_NORTH), false);
         assertFalse(found.isEmpty());
+        // 有効な区間がないことだけでも違反。isEmpty() と整合させる
+        RouteConstraints.Violations noSegment = new RouteConstraints.Violations(List.of(), List.of(), true);
+        assertFalse(noSegment.isEmpty());
         assertThrows(UnsupportedOperationException.class, () -> found.crossedIds().add("B"));
         assertThrows(UnsupportedOperationException.class, () -> found.directions().clear());
         assertThrows(NullPointerException.class, () -> RouteConstraints.check(null, Polyline.of(
                 new Point(0, 0), new Point(1, 1)), List.of()));
+    }
+
+    // ---- 07a 有効な区間がない経路 (docs/plans/07a-route-constraints-fix.md §1、§2 の 07a-1) ----
+    // 始点・終点とも A の EAST ポート (100, 110)。余白 4 の禁止領域 [-4, 76, 108, 68] の右端は 104。
+    // 期待値は計画の表から固定し、本番判定からは生成しない。
+
+    /** 始点・終点とも A の EAST (100, 110) に戻る自己ループ。 */
+    private static final RouteRequest SELF_LOOP = new RouteRequest(new EdgeId("loop"), A_EAST, A_EAST);
+
+    @Test
+    void 有効な区間がない自己ループは違反になり架空の向きや侵入IDは作らない() {
+        // 100 → 100、100 → 100 → 100。始点と終点は一致するので、端点の一致だけでは弾けない。
+        // 余白 4 では接続点 (100, 110) は禁止領域 [-4, 76, 108, 68] の内部 (100 < 104) だが、侵入にはしない
+        for (Node a : List.of(A4, A0)) {
+            for (String points : List.of("100,110 100,110", "100,110 100,110 100,110")) {
+                RouteConstraints.Violations found = selfLoop(a, points);
+
+                assertTrue(found.noEffectiveSegment(), a + " " + points);
+                assertEquals(List.of(), found.directions(), a + " " + points + " の向きは特定できないので作らない");
+                assertEquals(List.of(), found.crossedIds(), a + " " + points + " の接続点は侵入にしない");
+                assertFalse(found.isEmpty(), a + " " + points);
+            }
+        }
+    }
+
+    @Test
+    void 有効な区間があれば重複点だけを違反にしない() {
+        // 先頭・途中・末尾の重複点。余白 0 と 4 の両方で、有効な区間がある限り noEffectiveSegment にはしない
+        List<List<? extends RoutingShape>> cases = List.of(
+                List.<RoutingShape>of(A4, B4), List.<RoutingShape>of(A0, B0));
+        for (List<? extends RoutingShape> shapes : cases) {
+            for (String points : List.of("100,110 100,110 150,110", "100,110 150,110 400,110 400,110",
+                    "100,110 100,110 102,110 102,110 104,110 150,110")) {
+                RouteConstraints.Violations found = RouteConstraints.check(
+                        new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST), route(points),
+                        RouteConstraints.forbiddenAreas(shapes));
+
+                assertTrue(found.isEmpty(), shapes.get(0) + " " + points + " → " + found);
+            }
+        }
+    }
+
+    @Test
+    void 微小な正の長さの区間は有効な区間として扱う() {
+        // 長さ 0 は両端の座標の一致だけで判定し、許容値で切り捨てない。表現できる最小の正の長さ (100 の 1 ULP、
+        // 約 1.4e-14 px) で逆行する区間も長さ 0 として読み飛ばさず、接続方向の違反にする
+        RouteConstraints.Violations found = selfLoop(A4, "100,110 " + Math.nextDown(100.0) + ",110");
+
+        assertFalse(found.noEffectiveSegment());
+        assertEquals(List.of(SOURCE_WEST), found.directions());
+    }
+
+    /** 始点・終点とも A の EAST (100, 110) の自己ループを、図形 {@code a} だけで検証した結果。 */
+    private static RouteConstraints.Violations selfLoop(Node a, String points) {
+        return RouteConstraints.check(SELF_LOOP, route(points), RouteConstraints.forbiddenAreas(List.of(a)));
     }
 
     // ---- helpers ----

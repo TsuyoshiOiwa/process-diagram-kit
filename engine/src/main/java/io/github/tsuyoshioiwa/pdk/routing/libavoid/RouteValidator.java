@@ -33,6 +33,9 @@ final class RouteValidator {
     private RouteValidator() {
     }
 
+    /** 長さ 0 でない区間が一つもない経路の理由。向き違反の代わりに、向きを判定できない事実を出す。 */
+    private static final String NO_EFFECTIVE_SEGMENT = "経路に長さ 0 でない区間がない (接続方向を確認できない)";
+
     /**
      * 経路の始点・終点を接続点に合わせる。X・Y ともに接続点との差が {@link EndpointValidator#TOLERANCE} 以下の
      * 端点だけを要求の座標に置き換え、中間点はそのまま保つ。許容誤差を超えた端点は置き換えない
@@ -56,7 +59,8 @@ final class RouteValidator {
 
     /**
      * 経路を検証する。始点・終点が接続点に一致すること、禁止領域の内部を通らないこと (出口規則で許容される
-     * 区間を除く)、接続方向に合っていることを確認する。
+     * 区間を除く)、接続方向に合っていることを確認する。長さ 0 でない区間が一つもない経路は、向きを判定できないので
+     * 「長さのある区間がない」ことを理由に返す (始点と終点が一致する自己ループなど、端点の一致だけでは弾けない)。
      *
      * @param edge      依頼した辺
      * @param route     返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
@@ -74,6 +78,9 @@ final class RouteValidator {
         RouteConstraints.Violations found = RouteConstraints.check(edge, route, areas);
         for (RouteConstraints.DirectionViolation direction : found.directions()) {
             violations.add(describe(edge, direction));
+        }
+        if (found.noEffectiveSegment()) {
+            violations.add(NO_EFFECTIVE_SEGMENT);
         }
         if (!found.crossedIds().isEmpty()) {
             violations.add("経路が障害物の内部を通る: " + found.crossedIds());

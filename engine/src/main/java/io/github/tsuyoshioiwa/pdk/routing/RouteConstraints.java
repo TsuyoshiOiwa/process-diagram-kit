@@ -22,7 +22,9 @@ import java.util.Optional;
  * <p>判定は次のとおり。
  * <ol>
  *   <li><b>接続方向の一致。</b> 最初の長さ 0 でない区間が接続元の {@link Endpoint#side()} の外向きに直進し、
- *       最後の長さ 0 でない区間が接続先の {@code side} から入る (指定方向の逆に進む)。余白に関係なく常に行う。</li>
+ *       最後の長さ 0 でない区間が接続先の {@code side} から入る (指定方向の逆に進む)。余白に関係なく常に行う。
+ *       長さ 0 でない区間が一つもなければ向きを判定できないので、それ自体を違反にする
+ *       ({@link Violations#noEffectiveSegment()}。架空の向きは作らない)。</li>
  *   <li><b>禁止領域の内部は通らない。</b> 禁止領域は {@link RoutingShape#forbidden()} (= 本体 + 余白)。
  *       本体の内部は常に禁止し、出口規則の許容は本体の外側の余白の帯にだけ当たる。
  *       境界に触れるだけ、境界上を走るだけなら違反にしない。</li>
@@ -30,7 +32,8 @@ import java.util.Optional;
  *       連続した区間だけを許容する。接続元については点列を先頭から、接続先については末尾から (逆向きに) 読む。
  *       抜ける前の折れ・逆行、抜けたあとの再侵入は違反。他の図形は常に検査する。</li>
  *   <li><b>長さ 0 の区間は読み飛ばす。</b> 出口の走査では長さ 0 の区間を許容する。返却点列は正規化せず、
- *       点を削除・並べ替えしない (VIA など意味のある点を保つ)。</li>
+ *       点を削除・並べ替えしない (VIA など意味のある点を保つ)。長さ 0 かどうかは両端の座標の一致で判定し、
+ *       微小な正の長さを許容値で切り捨てない。</li>
  * </ol>
  *
  * <p>許容を置かず、禁止領域を縮小しない。検証は要求された余白そのもので行う。
@@ -86,11 +89,14 @@ public final class RouteConstraints {
      *
      * @param crossedIds 禁止領域の内部を通った図形のID。図形の入力順で各 1 回
      * @param directions 接続方向の違反。接続元、接続先の順
+     * @param noEffectiveSegment 経路に長さ 0 でない区間がない (全区間の始点と終点が一致する)。最初と最後の
+     *                          区間がないので接続方向を判定できず、出口規則の許容もない。向きは特定できないので
+     *                          {@code directions} には加えず、接続点が帯の中にあっても {@code crossedIds} には加えない
      */
-    public record Violations(List<String> crossedIds, List<DirectionViolation> directions) {
+    public record Violations(List<String> crossedIds, List<DirectionViolation> directions, boolean noEffectiveSegment) {
 
         /** 違反なし。 */
-        public static final Violations NONE = new Violations(List.of(), List.of());
+        public static final Violations NONE = new Violations(List.of(), List.of(), false);
 
         public Violations {
             crossedIds = List.copyOf(crossedIds);
@@ -99,7 +105,7 @@ public final class RouteConstraints {
 
         /** 違反がなければ {@code true}。 */
         public boolean isEmpty() {
-            return crossedIds.isEmpty() && directions.isEmpty();
+            return crossedIds.isEmpty() && directions.isEmpty() && !noEffectiveSegment;
         }
     }
 
@@ -123,7 +129,8 @@ public final class RouteConstraints {
      *              その端の許容はない (接続方向の検証は行う)
      * @param route 返った経路
      * @param areas 図形ごとの禁止領域 ({@link #forbiddenAreas})
-     * @return 違反の一覧。制約を満たしていれば {@link Violations#isEmpty()} が {@code true}
+     * @return 違反の一覧。制約を満たしていれば {@link Violations#isEmpty()} が {@code true}。長さ 0 でない区間が
+     *         一つもない経路は {@link Violations#noEffectiveSegment()} が {@code true} になる (向きは判定しない)
      */
     public static Violations check(RouteRequest edge, Polyline route, List<ForbiddenArea> areas) {
         Objects.requireNonNull(edge, "edge");
@@ -135,17 +142,22 @@ public final class RouteConstraints {
         BitSet fromTarget = exitSegments(segments, edge.target(), areas, false);
 
         List<DirectionViolation> directions = new ArrayList<>(2);
-        directionOfFirst(segments, true).ifPresent(actual -> {
-            if (actual != edge.source().side()) {
-                directions.add(new DirectionViolation(End.SOURCE, edge.source().side(), actual));
-            }
-        });
-        directionOfFirst(segments, false).ifPresent(actual -> {
-            // 逆向きに読むので、接続先から出る向きが指定方向と一致すれば、順方向では指定方向の逆に進んで入ってくる
-            if (actual != edge.target().side()) {
-                directions.add(new DirectionViolation(End.TARGET, edge.target().side(), opposite(actual)));
-            }
-        });
+        // 最初と最後の長さ 0 でない区間の有無は同じなので、接続元で判定できれば接続先でも判定できる。
+        // 一つもなければ向きは特定できないので、directions には何も加えず noEffectiveSegment で返す
+        boolean noEffectiveSegment = segments.stream().noneMatch(RouteConstraints::hasLength);
+        if (!noEffectiveSegment) {
+            directionOfFirst(segments, true).ifPresent(actual -> {
+                if (actual != edge.source().side()) {
+                    directions.add(new DirectionViolation(End.SOURCE, edge.source().side(), actual));
+                }
+            });
+            directionOfFirst(segments, false).ifPresent(actual -> {
+                // 逆向きに読むので、接続先から出る向きが指定方向と一致すれば、順方向では指定方向の逆に進んで入ってくる
+                if (actual != edge.target().side()) {
+                    directions.add(new DirectionViolation(End.TARGET, edge.target().side(), opposite(actual)));
+                }
+            });
+        }
 
         List<String> crossed = new ArrayList<>();
         for (ForbiddenArea area : areas) {
@@ -160,7 +172,7 @@ public final class RouteConstraints {
                 crossed.add(area.diagnosticId());
             }
         }
-        return new Violations(crossed, directions);
+        return new Violations(crossed, directions, noEffectiveSegment);
     }
 
     /**
@@ -184,7 +196,7 @@ public final class RouteConstraints {
             // 逆向きに読むときは、区間の終点を始点として進む
             Point from = forward ? segment.from() : segment.to();
             Point to = forward ? segment.to() : segment.from();
-            if (from.x() == to.x() && from.y() == to.y()) {
+            if (!hasLength(segment)) {
                 allowed.set(index);
                 continue;
             }
@@ -231,17 +243,29 @@ public final class RouteConstraints {
         return allowed;
     }
 
-    /** 順方向 ({@code forward}) は最初の、逆方向は最後の、長さ 0 でない区間の向き。なければ空。 */
+    /**
+     * 順方向 ({@code forward}) は最初の、逆方向は最後の、長さ 0 でない区間の向き。なければ空
+     * (全区間が長さ 0。呼び出し側は {@link Violations#noEffectiveSegment()} として扱う)。
+     */
     private static Optional<Side> directionOfFirst(List<Segment> segments, boolean forward) {
         for (int step = 0; step < segments.size(); step++) {
             Segment segment = segments.get(forward ? step : segments.size() - 1 - step);
+            if (!hasLength(segment)) {
+                continue;
+            }
             Point from = forward ? segment.from() : segment.to();
             Point to = forward ? segment.to() : segment.from();
-            if (from.x() != to.x() || from.y() != to.y()) {
-                return Optional.of(direction(from, to));
-            }
+            return Optional.of(direction(from, to));
         }
         return Optional.empty();
+    }
+
+    /**
+     * 区間に長さがあるか。両端の座標が一致すれば長さ 0 とする (座標の完全一致。許容値は置かないので、
+     * 微小な正の長さも有効な区間として扱う)。
+     */
+    private static boolean hasLength(Segment segment) {
+        return segment.from().x() != segment.to().x() || segment.from().y() != segment.to().y();
     }
 
     /**

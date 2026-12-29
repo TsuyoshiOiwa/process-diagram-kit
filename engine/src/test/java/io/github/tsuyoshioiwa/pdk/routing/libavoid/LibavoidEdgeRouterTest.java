@@ -418,6 +418,68 @@ class LibavoidEdgeRouterTest {
                 + " / 経路が障害物の内部を通る: [A, B]", f1.reason());
     }
 
+    // ---- 有効な区間がない経路 (07a-1)。全区間の始点と終点が一致する応答は、端点が接続点に一致していても受け入れない ----
+
+    private static final String NO_EFFECTIVE_SEGMENT = "経路に長さ 0 でない区間がない (接続方向を確認できない)";
+
+    /** A の EAST (100, 110) から同じポートに戻る自己ループ F1。 */
+    private static final RouteRequest SELF_LOOP = new RouteRequest(RoutingFixtures.F1, RoutingFixtures.PORT_A,
+            RoutingFixtures.PORT_A);
+
+    @Test
+    void 同じポートに戻る自己ループの長さ0の応答はUNSATISFIABLE_CONSTRAINT() {
+        // 始点・終点は接続点に一致するので、端点の一致だけでは弾けない (07 の実装では Routed として返っていた)
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100, 110, 100, 110));
+        RoutingRequest request = new RoutingRequest(List.of(RoutingFixtures.NODE_A), List.of(SELF_LOOP), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals(NO_EFFECTIVE_SEGMENT, f1.reason());
+        assertEquals(1, server.invocations, "辺単位の失敗なのでグラフ全体の失敗にはしない");
+    }
+
+    @Test
+    void 余白4のノードに戻る自己ループの長さ0の応答も同じ理由で弾く() {
+        // 接続点 (100, 110) は余白の帯 (100 < x < 104) の中だが、侵入 ID は作らない
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100, 110, 100, 110));
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A_MARGIN_4), List.of(SELF_LOOP), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals(NO_EFFECTIVE_SEGMENT, f1.reason());
+    }
+
+    @Test
+    void 端点補正で全点が一致する応答も長さ0として弾く() {
+        // A の右端は 100.1。応答の両端は許容誤差 (1e-6) 内で接続点からずれており、補正すると全点が (100.1, 30) に一致する
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100.1000004, 30, 100.0999996, 30));
+        RouteRequest loop = new RouteRequest(RoutingFixtures.F1, FRACTIONAL_A_EAST, FRACTIONAL_A_EAST);
+        RoutingRequest request = new RoutingRequest(List.of(FRACTIONAL_A), List.of(loop), List.of());
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1)).route(request));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals(NO_EFFECTIVE_SEGMENT, f1.reason());
+    }
+
+    @Test
+    void 別ノードへの辺の長さ0の応答は終点不一致に続けて長さ0を理由に返す() {
+        FakeServer server = new FakeServer();
+        server.routes.put("F1", straight(100, 110, 100, 110));
+
+        RouteResult.Failed f1 = edgeFailure(new LibavoidEdgeRouter(server, Duration.ofSeconds(1))
+                .route(RoutingFixtures.controlCase()));
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, f1.kind());
+        assertEquals("終点 Point[x=100.0, y=110.0] が接続先 Point[x=400.0, y=110.0] に一致しない / "
+                + NO_EFFECTIVE_SEGMENT, f1.reason());
+    }
+
     // ---- 経路の検証で線分を作るのは経路ごとに 1 回 
     // ---- 検証は全障害物で同じ線分リストを使い回すので、検出・ID の並び・重複なし・境界接触の結果が変わらないことを固定する ----
 
