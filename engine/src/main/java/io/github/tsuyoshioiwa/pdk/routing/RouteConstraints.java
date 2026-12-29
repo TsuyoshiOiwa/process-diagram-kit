@@ -125,6 +125,34 @@ public final class RouteConstraints {
     }
 
     /**
+     * 経路の最初または最後の、長さ 0 でない区間を返す。点列は変更しない。
+     *
+     * <p>接続元から読むとき ({@code fromStart = true}) は先頭から最初の長さ 0 でない区間を、そのままの向きで
+     * 返す。接続先から読むときは末尾から逆向きに読み、最後の長さ 0 でない区間を接続点から経路の内側へ向かう
+     * 向きで返す ({@code from} が接続点側)。長さ 0 の区間は読み飛ばし、判定は座標の完全一致で行う。
+     *
+     * @param route     経路
+     * @param fromStart {@code true} なら始点から、{@code false} なら終点から読む
+     * @return 長さ 0 でない区間。全区間が長さ 0 なら空。FIXED の検査もこの走査を使う
+     * @throws NullPointerException {@code route} が null の場合
+     */
+    public static Optional<Segment> firstEffectiveSegment(Polyline route, boolean fromStart) {
+        Objects.requireNonNull(route, "route");
+        return firstEffectiveSegment(route.segments(), fromStart);
+    }
+
+    private static Optional<Segment> firstEffectiveSegment(List<Segment> segments, boolean fromStart) {
+        for (int step = 0; step < segments.size(); step++) {
+            Segment segment = segments.get(fromStart ? step : segments.size() - 1 - step);
+            if (!hasLength(segment)) {
+                continue;
+            }
+            return Optional.of(fromStart ? segment : new Segment(segment.to(), segment.from()));
+        }
+        return Optional.empty();
+    }
+
+    /**
      * 経路を検証する。点列は変更しない。
      *
      * @param edge  依頼した辺。接続元・接続先のノードが {@code areas} にあれば出口規則を適用し、なければ
@@ -282,16 +310,8 @@ public final class RouteConstraints {
      * (全区間が長さ 0。呼び出し側は {@link Violations#noEffectiveSegment()} として扱う)。
      */
     private static Optional<Side> directionOfFirst(List<Segment> segments, boolean forward) {
-        for (int step = 0; step < segments.size(); step++) {
-            Segment segment = segments.get(forward ? step : segments.size() - 1 - step);
-            if (!hasLength(segment)) {
-                continue;
-            }
-            Point from = forward ? segment.from() : segment.to();
-            Point to = forward ? segment.to() : segment.from();
-            return Optional.of(direction(from, to));
-        }
-        return Optional.empty();
+        return firstEffectiveSegment(segments, forward)
+                .map(segment -> direction(segment.from(), segment.to()));
     }
 
     /**
