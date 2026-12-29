@@ -221,7 +221,147 @@ class ViaVerificationSpikeTest {
         }
     }
 
+    // ---- 09a-3 水平・垂直を混在させる ----
+
+    /** D03 を右へ 500px 平行移動したもの (D01 と重ならない配置)。T=[580,0,60,100]、U=[580,400,60,100]。 */
+    static final List<RoutingShape> SHIFTED_VERTICAL = List.of(
+            new Node(new NodeId("T2"), new Rect(580, 0, 60, 100), 0),
+            new Node(new NodeId("U2"), new Rect(580, 400, 60, 100), 0));
+    static final Endpoint T2_SOUTH = new Endpoint(new NodeId("T2"), new Point(610, 100), Side.SOUTH);
+    static final Endpoint U2_NORTH = new Endpoint(new NodeId("U2"), new Point(610, 400), Side.NORTH);
+
+    @Test
+    void M01_右方向と下方向を同じグラフで_1回の起動で両方向() {
+        List<RoutingShape> shapes = new ArrayList<>(List.of(NODE_A, NODE_B));
+        shapes.addAll(SHIFTED_VERTICAL);
+        ViaSpec right = spec(DummyShape.VERTICAL_LINE, via("R", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
+        ViaSpec down = spec(DummyShape.HORIZONTAL_LINE, via("D", T2_SOUTH, U2_NORTH, p(610, 250)), THROUGH_DOWN);
+        Map<String, String> rows = new LinkedHashMap<>();
+
+        RunResult run = ViaCandidateA.run(shapes, List.of(right, down), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+
+        rows.put("M01 R (right, 0x1 W>E)", describe(run, run.viaEdges().get(0)));
+        rows.put("M01 D (down, 1x0 N>S)", describe(run, run.viaEdges().get(1)));
+        rows.put("M01 internal request", describeRequest(run));
+        print("09a-3 M01", rows);
+        assertEquals(1, run.processStarts(), "1 グラフ = 1 起動");
+        assertEquals(2, run.viaEdges().size(), "元の辺ごとに 1 件、入力順 (R, D)");
+        assertEquals(List.of(new EdgeId("R"), new EdgeId("D")), run.viaEdges().stream().map(e -> e.spec().edge().edgeId()).toList());
+        for (EdgeReport report : run.viaEdges()) {
+            assertEquals(Status.OK, report.outcome().status(), () -> report.outcome().detail());
+            assertEquals(Polyline.of(report.spec().edge().source().position(), report.spec().edge().viaPoints().get(0),
+                    report.spec().edge().target().position()), report.joined(), "直進");
+            assertEquals(0, report.joints().get(0).rawJointGap(), 0);
+        }
+        // 内部のグラフには仮想要素 2 個 (0x1 と 1x0) と区間 4 本がある
+        assertEquals(6, run.requests().get(0).shapes().size(), "元の図形 4 + 仮想要素 2 (余白 0)");
+        assertEquals(List.of("A", "B", "T2", "U2", "__via__R#0", "__via__D#0"),
+                run.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList());
+        assertEquals(List.of("R#0", "R#1", "D#0", "D#1"),
+                run.requests().get(0).edges().stream().map(e -> e.edgeId().value()).toList());
+        assertEquals(4, run.requests().get(0).edges().size(), "区間 4 本");
+        assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer());
+    }
+
+    /** 混在の入力。D01 の両端 (A の EAST → B の WEST) を使い、点ごとに方向を変える。 */
+    record Mixed(String id, Endpoint source, Endpoint target, List<Point> vias, List<DummyShape> dummies, List<PortSides> sides) {
+        ViaSpec spec() {
+            return new ViaSpec(via("V", source, target, vias.toArray(Point[]::new)), sides, dummies);
+        }
+    }
+
+    static final List<Mixed> MIXED = List.of(
+            // 右へ (160,110)、下へ (220,170)
+            new Mixed("M02", A_EAST, B_WEST, List.of(p(160, 110), p(220, 170)),
+                    List.of(DummyShape.VERTICAL_LINE, DummyShape.HORIZONTAL_LINE), List.of(THROUGH_RIGHT, THROUGH_DOWN)),
+            // 右へ (160,110)、下へ (220,170)、右へ (320,220)
+            new Mixed("M03", A_EAST, B_WEST, List.of(p(160, 110), p(220, 170), p(320, 220)),
+                    List.of(DummyShape.VERTICAL_LINE, DummyShape.HORIZONTAL_LINE, DummyShape.VERTICAL_LINE),
+                    List.of(THROUGH_RIGHT, THROUGH_DOWN, THROUGH_RIGHT)),
+            // M02 の逆順。始終点を入れ替え、通過方向も反転 (上へ、左へ)
+            new Mixed("M04a", B_WEST, A_EAST, List.of(p(220, 170), p(160, 110)),
+                    List.of(DummyShape.HORIZONTAL_LINE, DummyShape.VERTICAL_LINE), List.of(THROUGH_UP, THROUGH_LEFT)),
+            // M03 の逆順。左へ (320,220)、上へ (220,170)、左へ (160,110)
+            new Mixed("M04b", B_WEST, A_EAST, List.of(p(320, 220), p(220, 170), p(160, 110)),
+                    List.of(DummyShape.VERTICAL_LINE, DummyShape.HORIZONTAL_LINE, DummyShape.VERTICAL_LINE),
+                    List.of(THROUGH_LEFT, THROUGH_UP, THROUGH_LEFT)));
+
+    @Test
+    void M02_M04_1辺内で水平と垂直を切り替える_逆順と方向の反転() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        for (double m : new double[] {0, 4}) {
+            List<RoutingShape> shapes = margin(List.of(NODE_A, NODE_B), m);
+            rows.put("AUTO control margin " + m, auto(shapes, A_EAST, B_WEST));
+            for (Mixed mixed : MIXED) {
+                RunResult run = ViaCandidateA.run(shapes, List.of(mixed.spec()), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                EdgeReport report = run.viaEdges().get(0);
+                rows.put(mixed.id() + " margin " + m + " " + mixed.spec().describe(), describe(run, report)
+                        + " | reverify=" + (report.joined() == null ? "-" : reverify(report.spec().edge(), report.joined(), shapes))
+                        + " | bends=" + (report.joined() == null ? "-" : bends(report.joined())));
+                // 元の辺ごとに 1 件、起動 1 回、B は不変、連結後に元の図形で再検証して違反なし、全点が指定順に頂点
+                assertEquals(1, run.processStarts());
+                assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer());
+                assertEquals(Status.OK, report.outcome().status(), () -> mixed.id() + ": " + describe(run, report));
+                assertTrue(report.reverify().isEmpty(), report.outcome().detail());
+                assertEquals(mixed.vias().size() + 1, report.segments().size(), "区間は点数 + 1");
+                for (JointReport joint : report.joints()) {
+                    assertEquals(0, joint.rawJointGap(), 0, "生の接合ずれ 0");
+                    assertTrue(joint.exactRawJoint());
+                    assertEquals(HitKind.VERTEX, joint.hitKind(), "必須点 " + joint.viaIndex() + " は頂点");
+                }
+                assertEquals(report.joints().size(), report.order().explicitVertices().size());
+                int previous = -1;
+                for (Point viaPoint : mixed.vias()) {
+                    int index = report.joined().points().indexOf(viaPoint);
+                    assertTrue(index > previous, "必須点は指定順に点列に現れる: " + viaPoint);
+                    previous = index;
+                }
+                assertEquals(mixed.source().position(), report.joined().start());
+                assertEquals(mixed.target().position(), report.joined().end());
+                assertTrue(report.joined().isOrthogonal());
+                assertTrue(report.orderOnRaw().passed(), "補正の前の生の点列でも成立");
+            }
+        }
+        print("09a-3 M02-M04", rows);
+    }
+
+    /** {@code run} がルーターに渡した要求の図形 ID と辺 ID (仮の ID は内部だけにあることを確認するため)。 */
+    static String describeRequest(RunResult run) {
+        if (run.requests().isEmpty()) {
+            return "要求なし";
+        }
+        RoutingRequest request = run.requests().get(0);
+        return "shapes=" + request.shapes().stream().map(RoutingShape::diagnosticId).toList()
+                + " edges=" + request.edges().stream().map(e -> e.edgeId().value()).toList()
+                + " fixed=" + request.fixedRoutes().size();
+    }
+
     // ---- 記録用 ----
+
+    /** 経路の折れ数 (進行方向が変わった頂点の数)。長さ 0 の区間は読み飛ばす。 */
+    static int bends(Polyline route) {
+        var segments = route.segments();
+        int bends = 0;
+        Side previous = null;
+        for (var segment : segments) {
+            if (segment.from().equals(segment.to())) {
+                continue;
+            }
+            Side current = ViaCandidateA.facing(segment.from(), segment.to());
+            if (previous != null && current != previous) {
+                bends++;
+            }
+            previous = current;
+        }
+        return bends;
+    }
+
+    /** 連結後の経路を元の辺と元の図形で再検証した結果を文字列にする (記録用)。 */
+    static String reverify(ViaEdge edge, Polyline route, List<RoutingShape> shapes) {
+        RouteConstraints.Violations violations = RouteConstraints.check(
+                new RouteRequest(edge.edgeId(), edge.source(), edge.target()), route, RouteConstraints.forbiddenAreas(shapes));
+        return violations.isEmpty() ? "なし" : violations.toString();
+    }
 
     /** 生の接合座標・指定点との差・結果の点列・B・成否を並べる。 */
     static String describe(RunResult run, EdgeReport report) {
