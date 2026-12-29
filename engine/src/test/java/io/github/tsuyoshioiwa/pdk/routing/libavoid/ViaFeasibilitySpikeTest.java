@@ -148,8 +148,9 @@ class ViaFeasibilitySpikeTest {
         ViaSpec spec = spec(via("V1", p(250, 110)), PortSides.THROUGH_EW);
         Map<String, String> rows = new LinkedHashMap<>();
 
-        // 幅・高さ 0 (ADR-0002 の候補そのもの)。server が異常終了する
-        RunResult point = ViaCandidateA.run(shapes, List.of(spec), List.of(), Options.graph(DummyShape.POINT), TIMEOUT);
+        // 幅・高さ 0 (ADR-0002 の候補そのもの)。server が異常終了する。起動前検査 (09a) は 0×0 を除外するので、
+        // 09 の実測を再現するためだけに検査を無効にする
+        RunResult point = ViaCandidateA.run(shapes, List.of(spec), List.of(), Options.graph(DummyShape.POINT).withoutPreflight(), TIMEOUT);
         rows.put("0x0 GRAPH W>E", describe(point, point.viaEdges().get(0)));
         assertInstanceOf(RoutingResult.Failed.class, point.graphResult(), "幅・高さ 0 の仮想要素でグラフ全体が失敗する");
         assertEquals(RoutingFailureKind.ABNORMAL_EXIT, ((RoutingResult.Failed) point.graphResult()).kind());
@@ -168,7 +169,8 @@ class ViaFeasibilitySpikeTest {
         }
 
         // 横線 (幅 1・高さ 0) に W/E を指定すると、退化した軸側のピンが NaN になる
-        RunResult horizontal = ViaCandidateA.run(shapes, List.of(spec), List.of(), Options.graph(DummyShape.HORIZONTAL_LINE), TIMEOUT);
+        RunResult horizontal = ViaCandidateA.run(shapes, List.of(spec), List.of(), Options.graph(DummyShape.HORIZONTAL_LINE).withoutPreflight(),
+                TIMEOUT);
         rows.put("1x0 GRAPH W>E", describe(horizontal, horizontal.viaEdges().get(0)));
         assertEquals(RoutingFailureKind.ABNORMAL_EXIT, ViaCandidateA.kindOf(horizontal.graphResult()));
 
@@ -198,17 +200,21 @@ class ViaFeasibilitySpikeTest {
             boolean finite = sides.get(0).arrival() != Side.NORTH && sides.get(0).arrival() != Side.SOUTH
                     && sides.get(0).departure() != Side.NORTH && sides.get(0).departure() != Side.SOUTH;
             if (finite || sides.equals(List.of(new PortSides(Side.NORTH, Side.SOUTH)))) {
-                RunResult line = ViaCandidateA.run(shapes, List.of(new ViaSpec(edge, sides)), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                // N>S は異常終了するので、09 の実測を再現するためだけに起動前検査を無効にする (09a では通常の試験で起動しない)
+                Options options = finite ? Options.graph(DummyShape.VERTICAL_LINE)
+                        : Options.graph(DummyShape.VERTICAL_LINE).withoutPreflight();
+                RunResult line = ViaCandidateA.run(shapes, List.of(new ViaSpec(edge, sides)), List.of(), options, TIMEOUT);
                 EdgeReport report = line.viaEdges().get(0);
                 lineCounts.merge(report.outcome().status(), 1, Integer::sum);
                 rows.put(ViaCandidateA.describeSides(sides) + " | 0x1: " + shortDescribe(line, report)
                         + " | 1x1: " + shortDescribe(unit, unit.viaEdges().get(0)), "");
             } else {
-                lineCounts.merge(Status.MISSING_RAW, 1, Integer::sum);
+                lineCounts.merge(Status.GRAPH_FAILED, 1, Integer::sum);
             }
         }
-        // 縦線: 有限な 4 通り (W/E × W/E) はすべて通過する (3 通りは迂回を伴う)。N/S を含む 12 通りは異常終了
-        assertEquals(Map.of(Status.OK, 4, Status.MISSING_RAW, 12), lineCounts);
+        // 縦線: 有限な 4 通り (W/E × W/E) はすべて通過する (3 通りは迂回を伴う)。N/S を含む 12 通りは異常終了し、
+        // グラフ単位の失敗として返る (09a-7。09 では応答欠落 MISSING_RAW に数えていた)
+        assertEquals(Map.of(Status.OK, 4, Status.GRAPH_FAILED, 12), lineCounts);
         // 1×1: 同じ辺を両側に使う 4 通りはポートが一致するが中心を通らず、残る 12 通りは接合が合わない
         assertEquals(Map.of(Status.JOINT_MISMATCH, 12, Status.VIA_ORDER_FAILED, 4), unitCounts);
         print("V01b (16 combos, 0x1 NaN rows counted without running except N>S)", rows);
@@ -332,9 +338,10 @@ class ViaFeasibilitySpikeTest {
     void V05_ラベルあり_本体内部と余白内部_いずれも成功にしない() {
         List<RoutingShape> shapes = shapes(0, true);
         Map<String, String> rows = new LinkedHashMap<>();
+        // 起動前検査 (09a) はこの入力を配線の前に拒否する。ここでは探索結果と再検証の証拠を残すため、検査を無効にする
         for (Point via : List.of(p(250, 110), p(250, 92))) {
             RunResult run = ViaCandidateA.run(shapes, List.of(spec(via("V1", via), PortSides.THROUGH_EW)), List.of(),
-                    Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                    Options.graph(DummyShape.VERTICAL_LINE).withoutPreflight(), TIMEOUT);
             EdgeReport report = run.viaEdges().get(0);
             rows.put(via + " 0x1 W>E", describe(run, report));
             assertFalse(report.ok(), () -> via + " を通る経路は成功にしてはいけない: " + describe(run, report));
@@ -447,10 +454,12 @@ class ViaFeasibilitySpikeTest {
                 List.of(p(400, 110)),                        // 終点と一致
                 List.of(p(250, 110), p(250, 60), p(250, 110)), // 非連続の同一点 (戻ってくる)
                 List.of(p(250, 110), p(300, 110), p(250, 110))); // 非連続の同一点 (往復)
+        // 3 番目の指定は規則が N/S のピンを選び、異常終了する。09 の実測を再現するためだけに起動前検査を無効にする
         for (List<Point> vias : specs) {
             ViaEdge edge = via("V1", vias.toArray(Point[]::new));
             ViaSpec heuristic = new ViaSpec(edge, ViaCandidateA.heuristicSides(edge));
-            RunResult run = ViaCandidateA.run(shapes, List.of(heuristic), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            RunResult run = ViaCandidateA.run(shapes, List.of(heuristic), List.of(), Options.graph(DummyShape.VERTICAL_LINE).withoutPreflight(),
+                    TIMEOUT);
             EdgeReport report = run.viaEdges().get(0);
             String samePass = report.joined() == null ? "-"
                     : String.valueOf(ViaOrderChecker.check(report.joined(), vias, true).passed());
@@ -502,7 +511,10 @@ class ViaFeasibilitySpikeTest {
         // 通過不能。ラベル本体の内部
         ViaSpec impassable = spec(via("V3", p(250, 110)), PortSides.THROUGH_EW);
         Map<String, String> rows = new LinkedHashMap<>();
-        RunResult mixed = ViaCandidateA.run(shapes, List.of(passable, impassable), List.of(auto), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        // 起動前検査 (09a) は V3 を配線の前に除外する。ここでは「区間の欠落はないが再検証で弾かれる」という 09 の証拠を
+        // 残すため、検査を無効にする。除外する場合の比較は ViaVerificationSpikeTest (09a-7) に置く
+        RunResult mixed = ViaCandidateA.run(shapes, List.of(passable, impassable), List.of(auto),
+                Options.graph(DummyShape.VERTICAL_LINE).withoutPreflight(), TIMEOUT);
         RunResult withoutBad = ViaCandidateA.run(shapes, List.of(passable), List.of(auto), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         rows.put("mixed", "F1=" + outcome(mixed.autoResults().get(0))
                 + " | V2: " + shortDescribe(mixed, mixed.viaEdges().get(0))

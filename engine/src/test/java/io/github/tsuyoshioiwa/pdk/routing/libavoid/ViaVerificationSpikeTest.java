@@ -1,0 +1,270 @@
+package io.github.tsuyoshioiwa.pdk.routing.libavoid;
+
+import io.github.tsuyoshioiwa.pdk.geometry.Point;
+import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
+import io.github.tsuyoshioiwa.pdk.geometry.Side;
+import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
+import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
+import io.github.tsuyoshioiwa.pdk.routing.NodeId;
+import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
+import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
+import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
+import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.JointReport;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Options;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.PortSides;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.RunResult;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Status;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaSpec;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaOrderChecker.HitKind;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.print;
+import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.shortDescribe;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 計画 09a の実プロセスでの調査。通過順の判定器を修正したあと (09a-2)、A-line (退化した線 + 対向ピン) の適用範囲を
+ * 縦方向 (D01〜D04)、水平・垂直の混在 (M01〜M04) で確かめる。結果書は docs/plans/09a-via-review.md。
+ *
+ * <p>既知の異常終了を起こす組合せ (0×0、0×1 の N/S、1×0 の W/E) は起動前検査で除外し、ここでは起動しない。
+ * 試作 {@link ViaCandidateA#run} の既定 (起動前検査あり) を使い、プロセス期限は 10 秒。
+ */
+@Tag("integration")
+class ViaVerificationSpikeTest {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    /** 右に進む (D01)。A=[0,80,100,60]、B=[400,80,100,60]。A の EAST (100,110) → B の WEST (400,110)。 */
+    static final Node NODE_A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
+    static final Node NODE_B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
+    static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
+    static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
+    /** 下に進む (D03)。A=[80,0,60,100]、B=[80,400,60,100]。A の SOUTH (110,100) → B の NORTH (110,400)。 */
+    static final Node NODE_TOP = new Node(new NodeId("T"), new Rect(80, 0, 60, 100), 0);
+    static final Node NODE_BOTTOM = new Node(new NodeId("U"), new Rect(80, 400, 60, 100), 0);
+    static final Endpoint T_SOUTH = new Endpoint(new NodeId("T"), new Point(110, 100), Side.SOUTH);
+    static final Endpoint U_NORTH = new Endpoint(new NodeId("U"), new Point(110, 400), Side.NORTH);
+
+    static final PortSides THROUGH_RIGHT = new PortSides(Side.WEST, Side.EAST);   // 西から来て東へ出る
+    static final PortSides THROUGH_LEFT = new PortSides(Side.EAST, Side.WEST);    // 東から来て西へ出る
+    static final PortSides THROUGH_DOWN = new PortSides(Side.NORTH, Side.SOUTH);  // 北から来て南へ出る
+    static final PortSides THROUGH_UP = new PortSides(Side.SOUTH, Side.NORTH);    // 南から来て北へ出る
+
+    static Point p(double x, double y) {
+        return new Point(x, y);
+    }
+
+    static Node withMargin(Node node, double margin) {
+        return new Node(node.id(), node.body(), margin);
+    }
+
+    static List<RoutingShape> margin(List<RoutingShape> shapes, double margin) {
+        List<RoutingShape> result = new ArrayList<>();
+        for (RoutingShape shape : shapes) {
+            result.add(shape instanceof Node node ? withMargin(node, margin)
+                    : new Obstacle(shape.diagnosticId(), shape.body(), margin));
+        }
+        return result;
+    }
+
+    static ViaEdge via(String id, Endpoint source, Endpoint target, Point... points) {
+        return new ViaEdge(new EdgeId(id), source, target, List.of(points));
+    }
+
+    static ViaSpec spec(DummyShape dummy, ViaEdge edge, PortSides... sides) {
+        return new ViaSpec(edge, dummy, List.of(sides));
+    }
+
+    /** 現行ルーターで 1 辺を AUTO 配線し、経路を返す。失敗なら理由を返す。 */
+    static String auto(List<? extends RoutingShape> shapes, Endpoint source, Endpoint target) {
+        RoutingResult result = new LibavoidEdgeRouter(ElkLayoutInvoker.DEFAULT, TIMEOUT)
+                .route(new RoutingRequest(shapes, List.of(new RouteRequest(new EdgeId("AUTO"), source, target)), List.of()));
+        if (result instanceof RoutingResult.Completed completed && completed.results().get(0) instanceof RouteResult.Routed routed) {
+            return ViaCandidateA.describePoints(routed.route());
+        }
+        return result.toString();
+    }
+
+    // ---- 09a-1 縦方向の A-line ----
+
+    /** 方向ごとの入力。基準経路は同じ図形・両端・余白の AUTO の対照と一致することを確認する。 */
+    record Direction(String id, String heading, List<RoutingShape> nodes, Endpoint source, Endpoint target,
+            Point onLine, Point offLine, DummyShape dummy, PortSides sides, Polyline baseline) {
+    }
+
+    static List<Direction> directions() {
+        return List.of(
+                new Direction("D01", "右", List.of(NODE_A, NODE_B), A_EAST, B_WEST, p(250, 110), p(250, 130),
+                        DummyShape.VERTICAL_LINE, THROUGH_RIGHT,
+                        Polyline.of(p(100, 110), p(250, 110), p(400, 110))),
+                new Direction("D02", "左", List.of(NODE_A, NODE_B), B_WEST, A_EAST, p(250, 110), p(250, 130),
+                        DummyShape.VERTICAL_LINE, THROUGH_LEFT,
+                        Polyline.of(p(400, 110), p(250, 110), p(100, 110))),
+                new Direction("D03", "下", List.of(NODE_TOP, NODE_BOTTOM), T_SOUTH, U_NORTH, p(110, 250), p(130, 250),
+                        DummyShape.HORIZONTAL_LINE, THROUGH_DOWN,
+                        Polyline.of(p(110, 100), p(110, 250), p(110, 400))),
+                new Direction("D04", "上", List.of(NODE_TOP, NODE_BOTTOM), U_NORTH, T_SOUTH, p(110, 250), p(130, 250),
+                        DummyShape.HORIZONTAL_LINE, THROUGH_UP,
+                        Polyline.of(p(110, 400), p(110, 250), p(110, 100))));
+    }
+
+    @Test
+    void D01_D04_四方向のA_line_余白0と4_直線上と20pxずらし() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        List<String> problems = new ArrayList<>();
+        int ok = 0;
+        for (Direction direction : directions()) {
+            for (double m : new double[] {0, 4}) {
+                List<RoutingShape> shapes = margin(direction.nodes(), m);
+                String control = auto(shapes, direction.source(), direction.target());
+                rows.put(direction.id() + " margin " + m + " AUTO (control)", control);
+                for (Point viaPoint : List.of(direction.onLine(), direction.offLine())) {
+                    boolean onLine = viaPoint.equals(direction.onLine());
+                    ViaEdge edge = via("V", direction.source(), direction.target(), viaPoint);
+                    RunResult run = ViaCandidateA.run(shapes, List.of(spec(direction.dummy(), edge, direction.sides())), List.of(),
+                            Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                    EdgeReport report = run.viaEdges().get(0);
+                    String row = direction.id() + " margin " + m + " " + (onLine ? "on-line" : "off-line") + " " + viaPoint
+                            + " " + direction.dummy().label() + " " + ViaCandidateA.describeSides(List.of(direction.sides()));
+                    rows.put(row, describe(run, report));
+                    // 構造の不変条件と成立条件。すべての行を記録してからまとめて判定する
+                    check(problems, shortDescribe(run, report),
+                            () -> assertEquals(1, run.processStarts(), "起動 1 回"),
+                            () -> assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer(), "B は元の図形から計算した値"),
+                            () -> assertFalse(run.graphFailed(), "有効な寸法と方向でグラフ全体が失敗した: " + run.graphResult()),
+                            () -> assertEquals(Status.OK, report.outcome().status(), "A-line で通過する"),
+                            () -> assertTrue(report.reverify() != null && report.reverify().isEmpty(), "元の両端・元の図形で再検証して違反なし"),
+                            () -> assertEquals(List.of(HitKind.VERTEX), report.order().hits().stream().map(h -> h.kind()).toList(), "必須点は頂点"),
+                            () -> assertEquals(edge.source().position(), report.joined().start(), "始点は元の接続点"),
+                            () -> assertEquals(edge.target().position(), report.joined().end(), "終点は元の接続点"),
+                            () -> assertTrue(report.joined().isOrthogonal(), "水平・垂直"),
+                            () -> assertEquals(0, report.joints().get(0).rawEndDeviation(), "生の接合ずれ (終点) 0"),
+                            () -> assertEquals(0, report.joints().get(0).rawStartDeviation(), "生の接合ずれ (始点) 0"),
+                            () -> assertEquals(0, report.joints().get(0).rawJointGap(), "生の隔たり 0"),
+                            () -> assertTrue(report.joints().get(0).exactRawJoint(), "生の値で接合点が一致"),
+                            () -> assertTrue(report.orderOnRaw().passed(), "補正の前の生の点列でも通過順が成立"),
+                            onLine
+                                    ? () -> assertEquals(direction.baseline(), report.joined(), "直線上の点は基準経路に頂点を挟んだ形")
+                                    : () -> assertEquals(ViaCandidateA.length(direction.baseline()) + 40, report.length(), 0,
+                                            "20px ずらした点は往復 40px の迂回"));
+                    if (report.ok()) {
+                        ok++;
+                    }
+                }
+            }
+        }
+        print("09a-1 D01-D04", rows);
+        assertTrue(problems.isEmpty(), () -> "不成立の行がある:\n" + String.join("\n", problems));
+        assertEquals(16, ok, "4 方向 × 余白 2 × 点 2 のすべてで成立");
+    }
+
+    /** 起動前検査は方式未対応の組合せをプロセスを起動する前に拒否する。 */
+    @Test
+    void 起動前検査_0x0_と退化した軸側のピンは起動しない() {
+        List<RoutingShape> shapes = List.of(NODE_A, NODE_B);
+        Map<String, String> rows = new LinkedHashMap<>();
+        record Bad(String label, DummyShape dummy, PortSides sides) {
+        }
+        List<Bad> bad = List.of(
+                new Bad("0x0 W>E", DummyShape.POINT, THROUGH_RIGHT),
+                new Bad("0x1 N>S", DummyShape.VERTICAL_LINE, THROUGH_DOWN),
+                new Bad("0x1 W>E は有効 (対照)", DummyShape.VERTICAL_LINE, THROUGH_RIGHT),
+                new Bad("1x0 W>E", DummyShape.HORIZONTAL_LINE, THROUGH_RIGHT),
+                new Bad("1x0 N>S は有効 (対照)", DummyShape.HORIZONTAL_LINE, THROUGH_DOWN),
+                new Bad("1x1 W>S", DummyShape.UNIT, new PortSides(Side.WEST, Side.SOUTH)));
+        for (Bad item : bad) {
+            boolean expectedRejection = ViaCandidateA.unsupportedDummy(item.dummy(), item.sides()).isPresent();
+            RunResult run = ViaCandidateA.run(shapes, List.of(spec(item.dummy(), via("V", A_EAST, B_WEST, p(250, 110)), item.sides())),
+                    List.of(), Options.graph(item.dummy()), TIMEOUT);
+            EdgeReport report = run.viaEdges().get(0);
+            rows.put(item.label(), report.outcome() + " | starts=" + run.processStarts());
+            if (expectedRejection) {
+                assertEquals(Status.UNSUPPORTED_DUMMY, report.outcome().status(), item.label());
+                assertTrue(report.outcome().beforeLaunch());
+                assertEquals(0, run.processStarts(), item.label() + " はプロセスを起動しない");
+                assertTrue(report.segments().isEmpty());
+                assertEquals(0, run.requests().size(), "ルーターに要求を渡さない");
+            } else {
+                assertEquals(1, run.processStarts(), item.label());
+                assertTrue(report.segments().size() == 2, "2 区間の応答がある");
+            }
+        }
+        print("09a-1 preflight", rows);
+    }
+
+    /** 複数の検証をまとめて実行し、失敗を {@code problems} に集める (すべての行を記録してから判定するため)。 */
+    @SafeVarargs
+    static void check(List<String> problems, String context, Runnable... assertions) {
+        for (Runnable assertion : assertions) {
+            try {
+                assertion.run();
+            } catch (AssertionError | RuntimeException e) {
+                problems.add(context + " | " + e.getMessage());
+            }
+        }
+    }
+
+    // ---- 記録用 ----
+
+    /** 生の接合座標・指定点との差・結果の点列・B・成否を並べる。 */
+    static String describe(RunResult run, EdgeReport report) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(report.outcome().status());
+        if (!report.outcome().detail().isEmpty()) {
+            sb.append(" [").append(report.outcome().detail()).append(']');
+        }
+        sb.append(" | route=").append(ViaCandidateA.describePoints(report.joined()));
+        if (report.order() != null) {
+            sb.append(" | order passed=").append(report.order().passed())
+                    .append(" vertices=").append(report.order().explicitVertices())
+                    .append(" mid=").append(report.order().midSegment());
+        }
+        if (!report.joints().isEmpty()) {
+            sb.append(" | rawJoints=");
+            for (int k = 0; k < report.joints().size(); k++) {
+                JointReport joint = report.joints().get(k);
+                sb.append('(').append(k).append(": end=").append(report.segments().get(k).raw().end())
+                        .append(" start=").append(report.segments().get(k + 1).raw().start())
+                        .append(" dev=").append(joint.rawEndDeviation()).append('/').append(joint.rawStartDeviation())
+                        .append(" gap=").append(joint.rawJointGap()).append(" exact=").append(joint.exactRawJoint()).append(')');
+            }
+        }
+        if (report.orderOnRaw() != null) {
+            sb.append(" | orderOnRaw passed=").append(report.orderOnRaw().passed());
+        }
+        sb.append(" | segs=");
+        for (var segment : report.segments()) {
+            sb.append(segment.segment().segmentId().value()).append('=');
+            sb.append(segment.rawAvailable() ? ViaCandidateA.describePoints(segment.raw()) : "なし");
+            segment.routerRejection().ifPresent(r -> sb.append(" {router: ").append(r).append('}'));
+            sb.append(' ');
+        }
+        sb.append("| starts=").append(run.processStarts()).append(" B=").append(run.buffer())
+                .append(" (orig B=").append(run.bufferOfOriginalShapes()).append(')')
+                .append(' ').append(run.nanos() / 1_000_000).append("ms");
+        if (run.graphResult() instanceof RoutingResult.Failed failed) {
+            sb.append(" | graph=").append(failed.kind());
+        }
+        if (!run.notes().isEmpty()) {
+            sb.append(" | notes=").append(run.notes());
+        }
+        return sb.toString();
+    }
+}

@@ -6,10 +6,10 @@ import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.geometry.Side;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
+import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
-import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
@@ -23,6 +23,7 @@ import org.eclipse.elk.graph.ElkNode;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,7 +74,20 @@ final class ViaCandidateA {
         INDEPENDENT
     }
 
-    record Options(DummyShape dummy, double dummyMargin, Mode mode) {
+    /**
+     * @param dummy        必須点が個別の寸法を持たないときに使う仮想要素 (要求全体の既定値)
+     * @param dummyMargin  仮想要素の余白
+     * @param mode         配線のまとめ方
+     * @param preflight    起動前検査をするか。方式未対応の仮想要素とピンの組合せ、第三者の禁止領域の内部にある必須点を
+     *                     もつ辺をグラフから除外してから残りを配線する (09a)。false は 09 の実測 (異常終了や探索結果の
+     *                     再検証による拒否) を再現する比較対象に限る
+     */
+    record Options(DummyShape dummy, double dummyMargin, Mode mode, boolean preflight) {
+
+        Options(DummyShape dummy, double dummyMargin, Mode mode) {
+            this(dummy, dummyMargin, mode, true);
+        }
+
         static Options graph(DummyShape dummy) {
             return new Options(dummy, 0, Mode.GRAPH);
         }
@@ -81,26 +95,92 @@ final class ViaCandidateA {
         static Options independent(DummyShape dummy) {
             return new Options(dummy, 0, Mode.INDEPENDENT);
         }
+
+        /** 起動前検査をしない別の設定。09 の実測の再現だけに使う。 */
+        Options withoutPreflight() {
+            return new Options(dummy, dummyMargin, mode, false);
+        }
     }
 
-    record ViaSpec(ViaEdge edge, List<PortSides> sides) {
+    /**
+     * VIA の辺の試験指定。
+     *
+     * @param edge   元の辺と必須点
+     * @param sides  必須点ごとのポート方向
+     * @param dummies 必須点ごとの仮想要素。空なら {@link Options#dummy()} をすべての点に使う。水平と垂直を混ぜるときは
+     *                点ごとに指定する (09a-3)。矩形生成・ポート座標・記録は同じ指定から引く
+     */
+    record ViaSpec(ViaEdge edge, List<PortSides> sides, List<DummyShape> dummies) {
+        static final List<DummyShape> INHERIT = List.of();
+
+        ViaSpec(ViaEdge edge, List<PortSides> sides) {
+            this(edge, sides, INHERIT);
+        }
+
+        /** すべての点に同じ仮想要素を使う。 */
+        ViaSpec(ViaEdge edge, DummyShape dummy, List<PortSides> sides) {
+            this(edge, sides, Collections.nCopies(sides.size(), dummy));
+        }
+
         ViaSpec {
             Objects.requireNonNull(edge, "edge");
             sides = List.copyOf(sides);
+            dummies = List.copyOf(dummies);
             if (sides.size() != edge.viaPoints().size()) {
                 throw new IllegalArgumentException("sides must have one entry per via point: " + sides.size()
                         + " vs " + edge.viaPoints().size());
             }
+            if (!dummies.isEmpty() && dummies.size() != edge.viaPoints().size()) {
+                throw new IllegalArgumentException("dummies must be empty or have one entry per via point: " + dummies.size()
+                        + " vs " + edge.viaPoints().size());
+            }
+        }
+
+        /** 必須点 {@code i} の仮想要素。個別指定がなければ {@code defaultDummy}。 */
+        DummyShape dummyAt(int i, DummyShape defaultDummy) {
+            return dummies.isEmpty() ? defaultDummy : dummies.get(i);
+        }
+
+        /** 記録用。点ごとの「仮想要素 到着>出発」。 */
+        String describe() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < sides.size(); i++) {
+                if (i > 0) {
+                    sb.append(' ');
+                }
+                sb.append(dummies.isEmpty() ? "(既定)" : dummies.get(i).label()).append(' ')
+                        .append(ViaCandidateA.describeSides(List.of(sides.get(i))));
+            }
+            return sb.toString();
         }
     }
 
     enum Status {
         OK, ID_COLLISION, INPUT_CONTRADICTION, MISSING_RAW, NON_FINITE, EMPTY_SEGMENT, ENDPOINT_MISMATCH, JOINT_MISMATCH,
-        NON_ORTHOGONAL, REVERIFY_FAILED, VIA_ORDER_FAILED
+        NON_ORTHOGONAL, REVERIFY_FAILED, VIA_ORDER_FAILED,
+        /** 起動前検査。仮想要素の寸法とポート方向の組合せが方式の対象外 (ピンが NaN になり server が異常終了する)。 */
+        UNSUPPORTED_DUMMY,
+        /** グラフ全体の失敗 (異常終了・タイムアウトなど)。個別の結果はなく、元の分類を {@code detail} に置く。 */
+        GRAPH_FAILED
     }
 
-    record Outcome(Status status, String detail) {
-        static final Outcome OK = new Outcome(Status.OK, "");
+    /**
+     * 辺の結果。
+     *
+     * @param status        状態
+     * @param detail        理由。対象の区間 ID・必須点・図形 ID を含む
+     * @param beforeLaunch  起動前検査で拒否した (プロセスを起動せず、区間のない) 結果か
+     */
+    record Outcome(Status status, String detail, boolean beforeLaunch) {
+        static final Outcome OK = new Outcome(Status.OK, "", false);
+
+        Outcome(Status status, String detail) {
+            this(status, detail, false);
+        }
+
+        static Outcome beforeLaunch(Status status, String detail) {
+            return new Outcome(status, detail, true);
+        }
     }
 
     /** 元の辺の区間。{@code index} は 0 から。{@code endsAtVia} は終点が何番目の必須点か (最後の区間は −1)。 */
@@ -146,9 +226,17 @@ final class ViaCandidateA {
         }
     }
 
+    /**
+     * 実行結果。
+     *
+     * @param viaEdges   元の VIA の辺ごとの結果。入力順
+     * @param autoResults 他の AUTO の辺の結果。入力順。グラフ単位の失敗では空 (個別の結果はない)
+     * @param requests   ルーターに渡した要求。仮想要素と区間を含む内部のグラフ (09a-7 の確認用)
+     */
     record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
-            List<RouteRequest> autoEdges, List<EdgeReport> viaEdges, List<RouteResult> autoResults,
-            RoutingResult graphResult, int processStarts, double buffer, long nanos, List<String> notes) {
+            List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, List<EdgeReport> viaEdges,
+            List<RouteResult> autoResults, RoutingResult graphResult, int processStarts, double buffer, long nanos,
+            List<String> notes, List<RoutingRequest> requests) {
 
         /** 元の図形だけから計算した探索用バッファ。仮想要素が B を変えたかの比較用。 */
         double bufferOfOriginalShapes() {
@@ -162,11 +250,16 @@ final class ViaCandidateA {
         List<EdgeReport> failedEdges() {
             return viaEdges.stream().filter(e -> !e.ok()).toList();
         }
+
+        boolean graphFailed() {
+            return graphResult instanceof RoutingResult.Failed;
+        }
     }
 
     /** ELK の呼び出しを数え、渡されたグラフを取っておく。配線は本物のプロセスで行う。 */
     private static final class Recorder implements ElkLayoutInvoker {
         private final List<ElkNode> roots = new ArrayList<>();
+        private final List<RoutingRequest> requests = new ArrayList<>();
 
         @Override
         public void layout(ElkNode root) {
@@ -176,23 +269,48 @@ final class ViaCandidateA {
     }
 
     /**
-     * 候補 A を実行する。
+     * 候補 A を実行する。固定経路は渡さない。
      *
-     * @param originalShapes 元の図形 (仮想要素を含まない)。再検証と B の比較に使う
-     * @param viaSpecs       VIA の辺と、必須点ごとのポート方向
-     * @param autoEdges      同じグラフで配線する他の AUTO の辺
-     * @param options        仮想要素の形状・余白・モード
-     * @param timeout        プロセス期限
+     * @see #run(List, List, List, List, Options, Duration)
      */
     static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, Options options, Duration timeout) {
+        return run(originalShapes, viaSpecs, autoEdges, List.of(), options, timeout);
+    }
+
+    /**
+     * 候補 A を実行する。
+     *
+     * @param originalShapes 元の図形 (仮想要素を含まない)。再検証と B の比較に使う
+     * @param viaSpecs       VIA の辺と、必須点ごとのポート方向・仮想要素
+     * @param autoEdges      同じグラフで配線する他の AUTO の辺
+     * @param fixedRoutes    固定経路 (FIXED)。配線には使われないが、要求にはそのまま渡す (ADR-0003 決定7)
+     * @param options        仮想要素の形状・余白・モード・起動前検査
+     * @param timeout        プロセス期限
+     */
+    static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
+            List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout) {
         Objects.requireNonNull(originalShapes, "originalShapes");
         Objects.requireNonNull(viaSpecs, "viaSpecs");
         Objects.requireNonNull(autoEdges, "autoEdges");
+        Objects.requireNonNull(fixedRoutes, "fixedRoutes");
         Objects.requireNonNull(options, "options");
         List<String> notes = new ArrayList<>();
 
-        // 1. 仮想要素と区間を作る。ID の衝突は処理の前に拒否する
+        // 1. 起動前検査。方式未対応の仮想要素とピンの組合せ、第三者の禁止領域の内部にある必須点を、
+        //    プロセスを起動する前に辺単位で拒否し、仮想要素ごとグラフから除外する (09a)。実ノードの規則は変えない
+        Map<EdgeId, Outcome> rejected = new LinkedHashMap<>();
+        if (options.preflight()) {
+            for (ViaSpec spec : viaSpecs) {
+                preflight(spec, options.dummy(), originalShapes).ifPresent(outcome -> rejected.put(spec.edge().edgeId(), outcome));
+            }
+        }
+        List<ViaSpec> active = viaSpecs.stream().filter(spec -> !rejected.containsKey(spec.edge().edgeId())).toList();
+        if (!rejected.isEmpty()) {
+            notes.add("起動前検査で除外した辺: " + rejected.keySet().stream().map(EdgeId::value).toList());
+        }
+
+        // 2. 仮想要素と区間を作る。ID の衝突は処理の前に拒否する (除外した辺の ID も利用者の ID として数える)
         Set<String> userIds = new HashSet<>();
         for (RoutingShape shape : originalShapes) {
             userIds.add(shape.diagnosticId());
@@ -207,25 +325,29 @@ final class ViaCandidateA {
         Map<EdgeId, List<Segment>> segmentsByEdge = new LinkedHashMap<>();
         List<String> collisions = new ArrayList<>();
         Set<String> generated = new HashSet<>();
-        for (ViaSpec spec : viaSpecs) {
+        for (ViaSpec spec : active) {
             ViaEdge edge = spec.edge();
             String prefix = edge.edgeId().value();
             List<Segment> segments = new ArrayList<>();
             for (int i = 0; i < edge.viaPoints().size(); i++) {
                 String dummyId = "__via__" + prefix + "#" + i;
                 Point via = edge.viaPoints().get(i);
+                DummyShape dummy = spec.dummyAt(i, options.dummy());
                 if (userIds.contains(dummyId) || !generated.add("node:" + dummyId)) {
                     collisions.add("仮想要素 ID " + dummyId);
                 }
-                dummies.add(new Node(new NodeId(dummyId), body(options.dummy(), via), options.dummyMargin()));
+                dummies.add(new Node(new NodeId(dummyId), body(dummy, via), options.dummyMargin()));
             }
             for (int k = 0; k <= edge.viaPoints().size(); k++) {
                 EdgeId segmentId = new EdgeId(prefix + "#" + k);
                 if (userIds.contains(segmentId.value()) || !generated.add("edge:" + segmentId.value())) {
                     collisions.add("区間 ID " + segmentId.value());
                 }
-                Endpoint from = k == 0 ? edge.source() : departurePort(edge, k - 1, spec, options.dummy());
-                Endpoint to = k == edge.viaPoints().size() ? edge.target() : arrivalPort(edge, k, spec, options.dummy());
+                // 区間 k の始点は元の接続点か必須点 k−1 の出発ポート、終点は必須点 k の到着ポートか元の接続点
+                Endpoint from = k == 0 ? edge.source()
+                        : departurePort(edge, k - 1, spec, spec.dummyAt(k - 1, options.dummy()));
+                Endpoint to = k == edge.viaPoints().size() ? edge.target()
+                        : arrivalPort(edge, k, spec, spec.dummyAt(k, options.dummy()));
                 segments.add(new Segment(k, segmentId, new RouteRequest(segmentId, from, to), k == edge.viaPoints().size() ? -1 : k));
             }
             segmentsByEdge.put(edge.edgeId(), List.copyOf(segments));
@@ -236,39 +358,54 @@ final class ViaCandidateA {
                 reports.add(new EdgeReport(spec, List.of(), new Outcome(Status.ID_COLLISION, String.join(", ", collisions)),
                         null, null, null, null, null, List.of(), 0));
             }
-            return new RunResult(options, originalShapes, viaSpecs, autoEdges, reports, List.of(), null, 0,
-                    ElkGraphMapper.shapeBufferDistance(originalShapes), 0, notes);
+            return new RunResult(options, originalShapes, viaSpecs, autoEdges, fixedRoutes, reports, List.of(), null, 0,
+                    ElkGraphMapper.shapeBufferDistance(originalShapes), 0, notes, List.of());
         }
 
         List<RoutingShape> shapes = new ArrayList<>(originalShapes);
         shapes.addAll(dummies);
 
-        // 2. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)
-        List<RouteRequest> allSegments = viaSpecs.stream().flatMap(s -> segmentsByEdge.get(s.edge().edgeId()).stream())
+        // 3. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)
+        List<RouteRequest> allSegments = active.stream().flatMap(s -> segmentsByEdge.get(s.edge().edgeId()).stream())
                 .map(Segment::request).toList();
         Recorder recorder = new Recorder();
         LibavoidEdgeRouter router = new LibavoidEdgeRouter(recorder, timeout);
         long start = System.nanoTime();
         RoutingResult graphResult = null;
+        RoutingResult.Failed graphFailure = null;
+        // INDEPENDENT で単独の要求がグラフ単位で失敗した辺 (区間 ID または AUTO の辺 ID)
+        Map<EdgeId, RoutingResult.Failed> edgeFailures = new LinkedHashMap<>();
         Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
         if (options.mode() == Mode.GRAPH) {
             List<RouteRequest> edges = new ArrayList<>(autoEdges);
             edges.addAll(allSegments);
-            graphResult = router.route(new RoutingRequest(shapes, edges, List.of()));
+            if (edges.isEmpty()) {
+                // 配線する辺がない (すべて起動前検査で除外された) ときは、ルーターに渡さず結果なしで完了 (起動 0 回)
+                graphResult = new RoutingResult.Completed(List.of());
+            } else {
+            RoutingRequest request = new RoutingRequest(shapes, edges, fixedRoutes);
+            recorder.requests.add(request);
+            graphResult = router.route(request);
             if (graphResult instanceof RoutingResult.Completed completed) {
                 for (RouteResult result : completed.results()) {
                     results.put(result.edgeId(), result);
                 }
             } else {
+                graphFailure = (RoutingResult.Failed) graphResult;
                 notes.add("グラフ全体の失敗: " + graphResult);
+            }
             }
         } else {
             List<RouteRequest> edges = new ArrayList<>(autoEdges);
             edges.addAll(allSegments);
             for (RouteRequest edge : edges) {
-                RoutingResult each = router.route(new RoutingRequest(shapes, List.of(edge), List.of()));
+                RoutingRequest request = new RoutingRequest(shapes, List.of(edge), fixedRoutes);
+                recorder.requests.add(request);
+                RoutingResult each = router.route(request);
                 if (each instanceof RoutingResult.Completed completed && completed.results().size() == 1) {
                     results.put(edge.edgeId(), completed.results().get(0));
+                } else if (each instanceof RoutingResult.Failed failed) {
+                    edgeFailures.put(edge.edgeId(), failed);
                 } else {
                     notes.add(edge.edgeId() + " の単独配線が完了しなかった: " + each);
                 }
@@ -278,23 +415,70 @@ final class ViaCandidateA {
         double buffer = recorder.roots.isEmpty() ? Double.NaN
                 : recorder.roots.get(0).getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE);
 
-        // 3. 生の経路 (端点補正の前) を ELK のグラフから読む。補正が何を隠すかを記録するため
+        // 4. 生の経路 (端点補正の前) を ELK のグラフから読む。補正が何を隠すかを記録するため
         Map<String, RawRoute> raws = readRawRoutes(recorder);
 
-        // 4. 辺ごとに連結・再検証・通過順の判定
+        // 5. 辺ごとに連結・再検証・通過順の判定。結果は元の辺ごとに 1 件、入力順
         List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(originalShapes);
         List<EdgeReport> reports = new ArrayList<>();
         for (ViaSpec spec : viaSpecs) {
-            reports.add(joinAndVerify(spec, segmentsByEdge.get(spec.edge().edgeId()), results, raws, areas));
+            Outcome rejection = rejected.get(spec.edge().edgeId());
+            if (rejection != null) {
+                reports.add(new EdgeReport(spec, List.of(), rejection, null, null, null, null, null, List.of(), 0));
+            } else {
+                reports.add(joinAndVerify(spec, segmentsByEdge.get(spec.edge().edgeId()), results, raws, areas, graphFailure,
+                        edgeFailures));
+            }
         }
+        // AUTO の結果。グラフ単位の失敗では個別の結果を返さず、「結果なし」を理由にした制約違反も作らない (ADR-0002 決定5)
         List<RouteResult> autoResults = new ArrayList<>();
         for (RouteRequest auto : autoEdges) {
             RouteResult result = results.get(auto.edgeId());
-            autoResults.add(result != null ? result
-                    : new RouteResult.Failed(auto.edgeId(), RouteFailureKind.UNSATISFIABLE_CONSTRAINT, "結果なし"));
+            if (result != null) {
+                autoResults.add(result);
+            }
         }
-        return new RunResult(options, originalShapes, viaSpecs, autoEdges, reports, List.copyOf(autoResults),
-                graphResult, recorder.roots.size(), buffer, nanos, List.copyOf(notes));
+        return new RunResult(options, originalShapes, viaSpecs, autoEdges, fixedRoutes, reports, List.copyOf(autoResults),
+                graphResult, recorder.roots.size(), buffer, nanos, List.copyOf(notes), List.copyOf(recorder.requests));
+    }
+
+    /**
+     * 起動前検査 (09a)。プロセスを起動する前に判別できる不成立を辺単位で返す。なければ空。
+     * 仮想要素だけに適用し、実ノードのポートの規則は変えない。
+     */
+    static Optional<Outcome> preflight(ViaSpec spec, DummyShape defaultDummy, List<? extends RoutingShape> originalShapes) {
+        ViaEdge edge = spec.edge();
+        for (int i = 0; i < edge.viaPoints().size(); i++) {
+            DummyShape dummy = spec.dummyAt(i, defaultDummy);
+            PortSides sides = spec.sides().get(i);
+            Optional<String> unsupported = unsupportedDummy(dummy, sides);
+            if (unsupported.isPresent()) {
+                return Optional.of(Outcome.beforeLaunch(Status.UNSUPPORTED_DUMMY,
+                        "必須点 " + i + " " + edge.viaPoints().get(i) + " の仮想要素 " + dummy.label() + " と "
+                                + ViaCandidateA.describeSides(List.of(sides)) + " は方式の対象外: " + unsupported.get()));
+            }
+        }
+        return inputContradiction(edge, originalShapes)
+                .map(reason -> Outcome.beforeLaunch(Status.INPUT_CONTRADICTION, reason));
+    }
+
+    /**
+     * 方式未対応の仮想要素とポート方向の組合せ (09 V01、V01b)。server はピンを「ポート中心 ÷ ノードの幅/高さ」の
+     * 比率で置くので、幅 0 の NORTH/SOUTH、高さ 0 の WEST/EAST は 0/0 = NaN になり、探索が異常終了する。
+     */
+    static Optional<String> unsupportedDummy(DummyShape dummy, PortSides sides) {
+        if (dummy.width() == 0 && dummy.height() == 0) {
+            return Optional.of("幅・高さ 0 にはピンを置けない (NaN)");
+        }
+        if (dummy.width() == 0 && (sides.arrival() == Side.NORTH || sides.arrival() == Side.SOUTH
+                || sides.departure() == Side.NORTH || sides.departure() == Side.SOUTH)) {
+            return Optional.of("幅 0 の NORTH/SOUTH のピンは NaN");
+        }
+        if (dummy.height() == 0 && (sides.arrival() == Side.WEST || sides.arrival() == Side.EAST
+                || sides.departure() == Side.WEST || sides.departure() == Side.EAST)) {
+            return Optional.of("高さ 0 の WEST/EAST のピンは NaN");
+        }
+        return Optional.empty();
     }
 
     /** ELK のグラフから読んだ生の経路。セクションがなければ空。座標が有限でなければ問題。 */
@@ -325,8 +509,22 @@ final class ViaCandidateA {
     }
 
     private static EdgeReport joinAndVerify(ViaSpec spec, List<Segment> segments, Map<EdgeId, RouteResult> results,
-            Map<String, RawRoute> raws, List<RouteConstraints.ForbiddenArea> areas) {
+            Map<String, RawRoute> raws, List<RouteConstraints.ForbiddenArea> areas, RoutingResult.Failed graphFailure,
+            Map<EdgeId, RoutingResult.Failed> edgeFailures) {
         ViaEdge edge = spec.edge();
+        // グラフ単位の失敗。個別の結果はないので、元の分類をそのまま返し、「応答欠落」や制約違反にはしない (09a-7)
+        if (graphFailure != null) {
+            return new EdgeReport(spec, List.of(), new Outcome(Status.GRAPH_FAILED, graphFailure.kind() + ": " + graphFailure.reason()),
+                    null, null, null, null, null, List.of(), 0);
+        }
+        for (Segment segment : segments) {
+            RoutingResult.Failed failed = edgeFailures.get(segment.segmentId());
+            if (failed != null) {
+                return new EdgeReport(spec, List.of(), new Outcome(Status.GRAPH_FAILED,
+                        "区間 " + segment.segmentId().value() + " の単独配線がグラフ単位で失敗: " + failed.kind() + ": " + failed.reason()),
+                        null, null, null, null, null, List.of(), 0);
+            }
+        }
         List<SegmentOutcome> outcomes = new ArrayList<>();
         Outcome failure = null;
         for (Segment segment : segments) {
