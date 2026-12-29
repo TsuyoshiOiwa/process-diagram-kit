@@ -777,6 +777,93 @@ final class ViaCandidateA {
         return dy > 0 ? Side.SOUTH : Side.NORTH;
     }
 
+    /** 対向ポートの 4 方向。進行方向 (西から来て東へ、…)。全探索の列挙順でもある (同点時の優先順)。 */
+    static final List<PortSides> THROUGH_DIRECTIONS = List.of(
+            new PortSides(Side.WEST, Side.EAST), new PortSides(Side.EAST, Side.WEST),
+            new PortSides(Side.NORTH, Side.SOUTH), new PortSides(Side.SOUTH, Side.NORTH));
+
+    /** 対向ポートの方向に使える仮想要素。W/E なら縦線 (幅 0)、N/S なら横線 (高さ 0)。 */
+    static DummyShape lineFor(PortSides sides) {
+        boolean horizontalPins = sides.arrival() == Side.WEST || sides.arrival() == Side.EAST;
+        return horizontalPins ? DummyShape.VERTICAL_LINE : DummyShape.HORIZONTAL_LINE;
+    }
+
+    /**
+     * 主軸規則 (09a-4 の 2)。前後の点を結ぶ変位 (次の点 − 前の点) の主軸と符号から、対向ポート 4 方向の一つを
+     * 選ぶ。入力 (始点・必須点・終点) だけから決まり、常に直進になる。同値は水平を優先する ({@link #facing} と同じ)。
+     * 変位が 0 の軸は選ばない。両軸とも 0 (前後の点が同じ) なら到着方向 (前の点 → 必須点) に直進し、それも 0 なら
+     * 西 → 東に固定する。必須点そのものが折れ点とは断定しない (折れは点の外で起きる)。
+     */
+    static List<PortSides> axisSides(ViaEdge edge) {
+        List<Point> points = edge.waypoints();
+        List<PortSides> sides = new ArrayList<>();
+        for (int i = 1; i < points.size() - 1; i++) {
+            Point via = points.get(i);
+            double dx = points.get(i + 1).x() - points.get(i - 1).x();
+            double dy = points.get(i + 1).y() - points.get(i - 1).y();
+            if (dx == 0 && dy == 0) {
+                dx = via.x() - points.get(i - 1).x();
+                dy = via.y() - points.get(i - 1).y();
+            }
+            Side departure;
+            if (Math.abs(dx) >= Math.abs(dy) && dx != 0) {
+                departure = dx > 0 ? Side.EAST : Side.WEST;
+            } else if (dy != 0) {
+                departure = dy > 0 ? Side.SOUTH : Side.NORTH;
+            } else {
+                departure = Side.EAST;
+            }
+            sides.add(through(departure));
+        }
+        return List.copyOf(sides);
+    }
+
+    /** {@code departure} の方向に直進する対向ポート。 */
+    static PortSides through(Side departure) {
+        return new PortSides(opposite(departure), departure);
+    }
+
+    /** 必須点での方向の分類。直進 (対向)、同じ側への折り返し、直交する辺 (折れ)。 */
+    enum SidePattern { THROUGH, FOLDBACK, BEND }
+
+    static SidePattern pattern(PortSides sides) {
+        if (sides.arrival() == sides.departure()) {
+            return SidePattern.FOLDBACK;
+        }
+        return opposite(sides.arrival()) == sides.departure() ? SidePattern.THROUGH : SidePattern.BEND;
+    }
+
+    /** 方向の分類を文字列にする (T = 直進、F = 折り返し、B = 折れ)。 */
+    static String patterns(List<PortSides> sides) {
+        StringBuilder sb = new StringBuilder();
+        for (PortSides portSides : sides) {
+            sb.append(switch (pattern(portSides)) {
+                case THROUGH -> 'T';
+                case FOLDBACK -> 'F';
+                case BEND -> 'B';
+            });
+        }
+        return sb.toString();
+    }
+
+    /** 必須点 {@code n} 個について、対向ポート 4 方向の組合せをすべて列挙する (4^n 通り、辞書順)。 */
+    static List<List<PortSides>> throughCombinations(int viaCount) {
+        List<List<PortSides>> combos = new ArrayList<>();
+        combos.add(List.of());
+        for (int i = 0; i < viaCount; i++) {
+            List<List<PortSides>> next = new ArrayList<>();
+            for (List<PortSides> combo : combos) {
+                for (PortSides direction : THROUGH_DIRECTIONS) {
+                    List<PortSides> extended = new ArrayList<>(combo);
+                    extended.add(direction);
+                    next.add(List.copyOf(extended));
+                }
+            }
+            combos = next;
+        }
+        return List.copyOf(combos);
+    }
+
     /**
      * 既知の経路 ({@code baseline}) 上にある必須点でのポート方向。その点を通る区間の向きから決める。
      * 経路を知ったうえでの指定になり、入力だけからは決まらない (計画 09-3)。判定器と同じ照合

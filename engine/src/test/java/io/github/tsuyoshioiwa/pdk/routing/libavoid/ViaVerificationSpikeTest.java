@@ -29,13 +29,16 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.print;
 import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.shortDescribe;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaFeasibilitySpikeTest.outcome;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -383,6 +386,268 @@ class ViaVerificationSpikeTest {
             assertTrue(report.reverify().isEmpty());
         }
         print("09a-6 self-overlap on measured routes", rows);
+    }
+
+    // ---- 09a-4 方向の自動決定規則を比較する ----
+
+    /** 比較する入力。 */
+    record RuleCase(String id, List<RoutingShape> shapes, ViaEdge edge, List<RouteRequest> autos) {
+        int vias() {
+            return edge.viaPoints().size();
+        }
+    }
+
+    static List<RuleCase> ruleCases() {
+        Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
+        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
+        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, label);
+        RouteRequest f1 = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
+        return List.of(
+                new RuleCase("V01 (250,110) plain", plain, via("V", A_EAST, B_WEST, p(250, 110)), List.of()),
+                new RuleCase("V02 (250,60) label above", labeled, via("V", A_EAST, B_WEST, p(250, 60)), List.of()),
+                new RuleCase("V02' (250,160) label below", labeled, via("V", A_EAST, B_WEST, p(250, 160)), List.of()),
+                new RuleCase("V03 (150,60),(350,60) label", labeled, via("V", A_EAST, B_WEST, p(150, 60), p(350, 60)), List.of()),
+                new RuleCase("V03 reversed", labeled, via("V", A_EAST, B_WEST, p(350, 60), p(150, 60)), List.of()),
+                new RuleCase("V04 (300,60),(200,160) plain", plain, via("V", A_EAST, B_WEST, p(300, 60), p(200, 160)), List.of()),
+                new RuleCase("V09 round trip (250,110),(300,110),(250,110)", plain,
+                        via("V", A_EAST, B_WEST, p(250, 110), p(300, 110), p(250, 110)), List.of()),
+                new RuleCase("V09 vertical (250,60),(250,110) plain", plain, via("V", A_EAST, B_WEST, p(250, 60), p(250, 110)), List.of()),
+                new RuleCase("D01 right", List.of(NODE_A, NODE_B), via("V", A_EAST, B_WEST, p(250, 110)), List.of()),
+                new RuleCase("D02 left", List.of(NODE_A, NODE_B), via("V", B_WEST, A_EAST, p(250, 110)), List.of()),
+                new RuleCase("D03 down", List.of(NODE_TOP, NODE_BOTTOM), via("V", T_SOUTH, U_NORTH, p(110, 250)), List.of()),
+                new RuleCase("D04 up", List.of(NODE_TOP, NODE_BOTTOM), via("V", U_NORTH, T_SOUTH, p(110, 250)), List.of()),
+                new RuleCase("M02 (160,110),(220,170)", plain, via("V", A_EAST, B_WEST, p(160, 110), p(220, 170)), List.of()),
+                new RuleCase("M03 3 points", plain, via("V", A_EAST, B_WEST, p(160, 110), p(220, 170), p(320, 220)), List.of()),
+                new RuleCase("V10-like AUTO F1 + VIA (250,60) label", labeled, via("V", A_EAST, B_WEST, p(250, 60)), List.of(f1)));
+    }
+
+    /** 1 候補の評価。 */
+    record Candidate(String rule, List<PortSides> sides, Status status, boolean ok, SelfOverlapAnalyzer.Report overlaps,
+            double length, int bends, String autoRoutes, int starts, long nanos) {
+
+        /** 選択の順。OK、正の長さの重複が少ない、交差・点接触・再訪が少ない、短い。同点は列挙順。 */
+        boolean betterThan(Candidate other) {
+            if (ok != other.ok) {
+                return ok;
+            }
+            if (!ok) {
+                return false;
+            }
+            int a = overlaps.overlaps();
+            int b = other.overlaps().overlaps();
+            if (a != b) {
+                return a < b;
+            }
+            int pa = overlaps.count(SelfOverlapAnalyzer.Kind.CROSSING) + overlaps.count(SelfOverlapAnalyzer.Kind.POINT_CONTACT)
+                    + overlaps.count(SelfOverlapAnalyzer.Kind.REVISIT);
+            int pb = other.overlaps.count(SelfOverlapAnalyzer.Kind.CROSSING) + other.overlaps.count(SelfOverlapAnalyzer.Kind.POINT_CONTACT)
+                    + other.overlaps.count(SelfOverlapAnalyzer.Kind.REVISIT);
+            if (pa != pb) {
+                return pa < pb;
+            }
+            return length < other.length;
+        }
+
+        String brief() {
+            return status + (overlaps == null ? "" : " ov=" + overlaps.overlaps() + "/x=" + overlaps.count(SelfOverlapAnalyzer.Kind.CROSSING)
+                    + "/p=" + overlaps.count(SelfOverlapAnalyzer.Kind.POINT_CONTACT) + "/r=" + overlaps.count(SelfOverlapAnalyzer.Kind.REVISIT))
+                    + " len=" + length + " bends=" + bends + " starts=" + starts + " " + nanos / 1_000_000 + "ms";
+        }
+    }
+
+    @Test
+    void 方向規則を比較する_09の規則_主軸規則_対向ポートの全探索() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        int heuristicFoldbacks = 0;
+        int heuristicBends = 0;
+        int axisThrough = 0;
+        int axisBest = 0;
+        int heuristicBest = 0;
+        int cases = 0;
+        int okCases = 0;
+        for (RuleCase item : ruleCases()) {
+            List<RoutingShape> shapes = item.shapes();
+            // 対照。AUTO だけ (VIA なし)
+            RunResult control = item.autos().isEmpty() ? null
+                    : ViaCandidateA.run(shapes, List.of(), item.autos(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            String controlAutos = control == null ? "" : describeAutos(control);
+            // 対照。AUTO の正解経路から選ぶ方式 (09 の sidesFromBaselineRoute)。点が経路上にない場合は使えない
+            String baselineRule = "-";
+            if (item.vias() == 1 && item.autos().isEmpty()) {
+                String autoRoute = auto(shapes, item.edge().source(), item.edge().target());
+                try {
+                    Polyline baseline = parse(autoRoute);
+                    PortSides sides = ViaCandidateA.sidesFromBaselineRoute(baseline, item.edge().viaPoints().get(0));
+                    baselineRule = ViaCandidateA.describeSides(List.of(sides)) + " " + lineFor(sides).label();
+                } catch (IllegalArgumentException notOnRoute) {
+                    baselineRule = "使えない (AUTO の経路上にない)";
+                }
+            }
+
+            // 1. 09 の規則 (入力だけ)。方向ごとに仮想要素を決める。直交する辺は線では表せないので正方形
+            List<PortSides> heuristicSides = ViaCandidateA.heuristicSides(item.edge());
+            List<DummyShape> heuristicDummies = new ArrayList<>();
+            for (PortSides sides : heuristicSides) {
+                switch (ViaCandidateA.pattern(sides)) {
+                    case THROUGH -> heuristicDummies.add(ViaCandidateA.lineFor(sides));
+                    case FOLDBACK -> {
+                        heuristicFoldbacks++;
+                        // 折り返しはピンの軸では判定できる (W>W は縦線)。線で走らせて折り返しの経路を記録する
+                        heuristicDummies.add(sides.arrival() == Side.WEST || sides.arrival() == Side.EAST
+                                ? DummyShape.VERTICAL_LINE : DummyShape.HORIZONTAL_LINE);
+                    }
+                    case BEND -> {
+                        heuristicBends++;
+                        heuristicDummies.add(DummyShape.UNIT);
+                    }
+                }
+            }
+            Candidate heuristic = evaluate("09 heuristic", item, heuristicSides, heuristicDummies, controlAutos);
+            // 2. 主軸規則
+            List<PortSides> axisSides = ViaCandidateA.axisSides(item.edge());
+            List<DummyShape> axisDummies = axisSides.stream().map(ViaCandidateA::lineFor).toList();
+            axisThrough += axisSides.stream().filter(s -> ViaCandidateA.pattern(s) == ViaCandidateA.SidePattern.THROUGH).count();
+            Candidate axis = evaluate("axis", item, axisSides, axisDummies, controlAutos);
+            // 3. 対向ポート 4 方向の全探索 (4^n。n ≤ 3 なので最大 64 通り。上限に達したら打ち切る)
+            long searchStart = System.nanoTime();
+            int launches = 0;
+            List<Candidate> all = new ArrayList<>();
+            for (List<PortSides> combo : ViaCandidateA.throughCombinations(item.vias())) {
+                if (all.size() >= 64) {
+                    rows.put(item.id() + " search", "打ち切り (64 通り上限)");
+                    break;
+                }
+                Candidate each = evaluate("search", item, combo, combo.stream().map(ViaCandidateA::lineFor).toList(), controlAutos);
+                launches += each.starts();
+                all.add(each);
+            }
+            long searchNanos = System.nanoTime() - searchStart;
+            Candidate best = all.stream().reduce((a, b) -> b.betterThan(a) ? b : a).orElseThrow();
+            cases++;
+            if (axis.sides().equals(best.sides())) {
+                axisBest++;
+            }
+            if (heuristic.sides().equals(best.sides())) {
+                heuristicBest++;
+            }
+            long okCount = all.stream().filter(c -> c.ok).count();
+            if (okCount == all.size()) {
+                okCases++;
+            }
+            rows.put(item.id() + " | 09 heuristic " + ViaCandidateA.describeSides(heuristicSides) + " " + ViaCandidateA.patterns(heuristicSides),
+                    heuristic.brief() + " | auto " + heuristic.autoRoutes());
+            rows.put(item.id() + " | axis " + ViaCandidateA.describeSides(axisSides), axis.brief() + " | auto " + axis.autoRoutes());
+            rows.put(item.id() + " | baseline (AUTO route)", baselineRule);
+            rows.put(item.id() + " | search 4^" + item.vias() + "=" + all.size() + " ok=" + okCount,
+                    "best " + ViaCandidateA.describeSides(best.sides()) + " " + best.brief() + " | launches=" + launches + " " + searchNanos / 1_000_000
+                            + "ms | auto control " + controlAutos);
+            if (item.vias() == 1) {
+                rows.put(item.id() + " | search detail", all.stream().map(c -> ViaCandidateA.describeSides(c.sides()) + ":" + c.brief()).toList().toString());
+            }
+            // 不変条件。どの候補も元の辺ごとに 1 件、起動は 1 回 (起動前検査で拒否されれば 0 回)、B は元の図形から
+            for (Candidate each : all) {
+                assertEquals(each.starts(), 1, () -> item.id() + " " + ViaCandidateA.describeSides(each.sides()));
+            }
+        }
+        print("09a-4 direction rules", rows);
+        // 入力だけから決まる分類の件数。手書きで数えた値
+        assertEquals(6, heuristicFoldbacks,
+                "09 の規則が同じ側への折り返しを選ぶ点: V03 の逆順 2 点、V04 の 2 点、V09 の往復 2 点");
+        assertEquals(3, heuristicBends,
+                "09 の規則が直交する辺 (軸不整合) を選ぶ点: V09 vertical の 2 点 (W>S, N>E)、M03 の 1 点 (W>N)。線では走らない");
+        assertEquals(Arrays.stream(ruleCases().toArray(RuleCase[]::new)).mapToInt(RuleCase::vias).sum(), axisThrough, "主軸規則は常に直進");
+        assertEquals(12, axisBest, "主軸規則の選択が全探索の最良候補と一致する件数 (V03 の逆順、V04、V09 の往復では一致しない)");
+        assertEquals(10, heuristicBest, "09 の規則の選択が全探索の最良候補と一致する件数 (直交する辺を除く)");
+        // 全探索ですべての候補が OK。どの向きでも「成立」するので、長さや折れで選ぶ規則が必要
+        assertEquals(15, okCases, "全探索で全候補が OK の入力数");
+    }
+
+    /** 候補不足による失敗と幾何上の不可能を分ける。全候補が同じ理由で失敗するとき、配線の前に判別できるか。 */
+    @Test
+    void 全候補が不成立のとき_幾何上の不可能と方式の構造的な失敗を分ける() {
+        Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
+        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, label);
+        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
+        Map<String, String> rows = new LinkedHashMap<>();
+
+        record FailureCase(String id, List<RoutingShape> shapes, ViaEdge edge, Map<Status, Integer> expected, String expectedClass) {
+        }
+        List<FailureCase> cases = List.of(
+                new FailureCase("impossible: via inside the label (250,110)", labeled, via("V", A_EAST, B_WEST, p(250, 110)),
+                        Map.of(Status.INPUT_CONTRADICTION, 4), "幾何上の不可能。起動前検査で全候補が拒否される (起動 0 回)"),
+                new FailureCase("source port: via at (100,110)", plain, via("V", A_EAST, B_WEST, p(100, 110)),
+                        Map.of(Status.OK, 2, Status.EMPTY_SEGMENT, 1, Status.REVERIFY_FAILED, 1),
+                        "向きによる。E>W は帯への再侵入で再検証拒否、W>W は長さ 0、N>S と S>N は A の右端に沿って接続点を再訪する経路で「成立」"),
+                new FailureCase("consecutive same point (250,110)x2", plain, via("V", A_EAST, B_WEST, p(250, 110), p(250, 110)),
+                        Map.of(Status.OK, 12, Status.EMPTY_SEGMENT, 4),
+                        "向きによる。4 通りは長さ 0 の区間、12 通りは点の周りを一周する経路 (自己重複・再訪つき) で「成立」する"));
+        Map<String, Map<Status, Integer>> lastStatuses = new LinkedHashMap<>();
+        for (FailureCase item : cases) {
+            Map<Status, Integer> statuses = new TreeMap<>();
+            int launches = 0;
+            List<String> okRoutes = new ArrayList<>();
+            for (List<PortSides> combo : ViaCandidateA.throughCombinations(item.edge().viaPoints().size())) {
+                RunResult run = ViaCandidateA.run(item.shapes(),
+                        List.of(new ViaSpec(item.edge(), combo, combo.stream().map(ViaCandidateA::lineFor).toList())), List.of(),
+                        Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                EdgeReport report = run.viaEdges().get(0);
+                launches += run.processStarts();
+                statuses.merge(report.outcome().status(), 1, Integer::sum);
+                assertEquals(1, run.viaEdges().size());
+                if (report.ok()) {
+                    okRoutes.add(ViaCandidateA.describeSides(combo) + " len=" + report.length() + " "
+                            + SelfOverlapAnalyzer.analyze(report.joined()).summary() + " " + ViaCandidateA.describePoints(report.joined()));
+                }
+            }
+            rows.put(item.id(), "statuses=" + statuses + " launches=" + launches + " → " + item.expectedClass());
+            okRoutes.forEach(r -> rows.put(item.id() + " OK", r));
+            lastStatuses.put(item.id(), statuses);
+        }
+        print("09a-4 failure classification", rows);
+        for (FailureCase item : cases) {
+            assertEquals(item.expected(), lastStatuses.get(item.id()), item.id() + " の候補ごとの結果");
+        }
+    }
+
+    private static DummyShape lineFor(PortSides sides) {
+        return ViaCandidateA.lineFor(sides);
+    }
+
+    private static Candidate evaluate(String rule, RuleCase item, List<PortSides> sides, List<DummyShape> dummies, String controlAutos) {
+        ViaSpec spec = new ViaSpec(item.edge(), sides, dummies);
+        long start = System.nanoTime();
+        RunResult run = ViaCandidateA.run(item.shapes(), List.of(spec), item.autos(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        long nanos = System.nanoTime() - start;
+        EdgeReport report = run.viaEdges().get(0);
+        SelfOverlapAnalyzer.Report overlaps = report.joined() == null ? null : SelfOverlapAnalyzer.analyze(report.joined());
+        String autos = describeAutos(run);
+        assertEquals(1, run.viaEdges().size());
+        if (report.ok()) {
+            assertEquals(ElkGraphMapper.shapeBufferDistance(item.shapes()), run.buffer());
+            assertTrue(report.reverify().isEmpty());
+            assertTrue(report.order().passed());
+        }
+        // 他辺への影響。AUTO の経路が対照 (VIA なし) と同じか
+        String autoNote = controlAutos.isEmpty() ? "" : (autos.equals(controlAutos) ? "auto 不変 " + autos : "auto 変化 " + autos + " (対照 " + controlAutos + ")");
+        return new Candidate(rule, sides, report.outcome().status(), report.ok(), overlaps, report.length(),
+                report.joined() == null ? -1 : overlaps.bends(), autoNote, run.processStarts(), nanos);
+    }
+
+    private static String describeAutos(RunResult run) {
+        return run.autoResults().stream().map(r -> r.edgeId().value() + "=" + outcome(r)).toList().toString();
+    }
+
+    /** 記録用の点列文字列を Polyline に戻す (対照の AUTO の経路)。失敗なら例外。 */
+    private static Polyline parse(String described) {
+        if (!described.startsWith("(")) {
+            throw new IllegalArgumentException("not a route: " + described);
+        }
+        List<Point> points = new ArrayList<>();
+        for (String part : described.split(" → ")) {
+            String[] xy = part.replaceAll("[()]", "").split(", ");
+            points.add(p(Double.parseDouble(xy[0]), Double.parseDouble(xy[1])));
+        }
+        return new Polyline(points);
     }
 
     // ---- 記録用 ----
