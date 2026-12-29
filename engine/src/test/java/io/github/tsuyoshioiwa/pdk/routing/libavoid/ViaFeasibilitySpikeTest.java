@@ -20,6 +20,7 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ItemResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.JointReport;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Mode;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Options;
@@ -54,9 +55,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 計画 09 の実プロセスでの調査。候補 A (必須通過点を仮想要素に置き、元の辺を区間に分けて現行ルーターで配線する)
  * を V01〜V12 で試し、結果を標準出力に記録する。結果書は docs/plans/09-via-review.md。
  *
- * <p>合否に使うのは、構造の不変条件 (元の辺ごとの結果件数・ID・順序、FIXED の不変、ID 衝突でプロセスを起動しないこと)、
- * 幾何だけで決まる「成功にしてはいけない」ケース、判定器の逆順の検出、そして本環境で再現した方式の成否である。
- * 経路の形そのものは記録にとどめる。本番の API に試作コードを混ぜない。試作は {@link ViaCandidateA} (テスト用の範囲) に隔離する。
+ * <p>合否に使うのは、構造の不変条件 (元の辺ごとの結果件数・ID・順序、FIXED の不変、生成 ID が利用者の ID と衝突しても
+ * 内部で別名にして元の ID で結果を返すこと。09b-4)、幾何だけで決まる「成功にしてはいけない」ケース、判定器の逆順の検出、
+ * そして本環境で再現した方式の成否である。経路の形そのものは記録にとどめる。本番の API に試作コードを混ぜない。
+ * 試作は {@link ViaCandidateA} (テスト用の範囲) に隔離する。
  *
  * <p>タイムアウトはすべてプロセス期限 10 秒 ({@link #TIMEOUT})。0 サイズの仮想要素は server が異常終了し、ELK の
  * 失敗時の待機 (500ms) のために 1 回約 0.5〜1 秒かかる。
@@ -536,29 +538,44 @@ class ViaFeasibilitySpikeTest {
         print("V11", rows);
     }
 
+    /**
+     * 生成 ID が利用者の ID と衝突しても、内部で別名にして処理を続ける (09b-4)。
+     * 09・09a の試験は「生成 ID が 1 つでも衝突したら全 VIA を ID_COLLISION にして起動しない」ことを確認していた。
+     * 利用者が有効な ID を選んだことだけで配線を失敗させないよう、契約を変えた。詳細な試験は
+     * {@link ViaMixedSpikeTest} の B11〜B14。
+     */
     @Test
-    void IDが利用者のIDと衝突したら処理を始めない() {
+    void IDが利用者のIDと衝突しても内部で別名にして処理を続ける() {
         List<RoutingShape> shapes = shapes(0, false);
-        // 利用者の辺 ID "V1#0" は区間 ID と衝突する。図形 ID "__via__V1#0" も仮想要素 ID と衝突する
+        // 利用者の辺 ID "V1#0" は区間 0 の既定の内部 ID と同じ。図形 ID "__via__V1#0" は仮想要素の既定の内部 ID と同じ
         RouteRequest userEdge = new RouteRequest(new EdgeId("V1#0"), PORT_A, PORT_B);
         RunResult edgeCollision = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)), List.of(userEdge),
                 Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        assertEquals(Status.ID_COLLISION, edgeCollision.viaEdges().get(0).outcome().status());
-        assertEquals(0, edgeCollision.processStarts(), "衝突したらプロセスを起動しない");
-        assertTrue(edgeCollision.viaEdges().get(0).outcome().detail().contains("V1#0"), edgeCollision.viaEdges().get(0).outcome().detail());
+        assertEquals(Status.OK, edgeCollision.viaEdges().get(0).outcome().status(), "VIA は元の ID のまま成功");
+        assertEquals(List.of("V1:OK", "V1#0=Routed"), edgeCollision.results().stream().map(ItemResult::describe).toList(), "結果は元の ID");
+        assertEquals(1, edgeCollision.processStarts(), "衝突しても起動する");
+        assertEquals(List.of("V1#0", "V1#0~1", "V1#1"), edgeCollision.requests().get(0).edges().stream().map(e -> e.edgeId().value()).toList(),
+                "AUTO は元の ID。区間 0 だけ別名");
         List<RoutingShape> withUserShape = new ArrayList<>(shapes);
         withUserShape.add(new Node(new NodeId("__via__V1#0"), new Rect(600, 600, 10, 10), 0));
         RunResult shapeCollision = ViaCandidateA.run(withUserShape, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)), List.of(),
                 Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        assertEquals(Status.ID_COLLISION, shapeCollision.viaEdges().get(0).outcome().status());
-        assertEquals(0, shapeCollision.processStarts());
-        // 衝突しない ID なら処理する
+        assertEquals(Status.OK, shapeCollision.viaEdges().get(0).outcome().status());
+        assertEquals(1, shapeCollision.processStarts());
+        assertEquals(List.of("A", "B", "__via__V1#0", "__via__V1#0~1"),
+                shapeCollision.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList(), "図形の ID は不変。仮想要素だけ別名");
+        // 衝突しない ID なら別名にしない (対照)
         RunResult noCollision = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)),
                 List.of(new RouteRequest(new EdgeId("F1"), PORT_A, PORT_B)), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         assertEquals(Status.OK, noCollision.viaEdges().get(0).outcome().status());
         assertEquals(1, noCollision.processStarts());
-        System.out.println("via ID collision: edge id -> " + edgeCollision.viaEdges().get(0).outcome()
-                + ", shape id -> " + shapeCollision.viaEdges().get(0).outcome() + ", no collision -> OK starts=1");
+        assertEquals(List.of(), noCollision.plan().renamed());
+        assertEquals(noCollision.viaEdges().get(0).joined(), edgeCollision.viaEdges().get(0).joined(), "ID の別名は経路に影響しない");
+        assertEquals(((RouteResult.Routed) noCollision.autoResults().get(0)).route(),
+                ((RouteResult.Routed) edgeCollision.autoResults().get(0)).route(), "AUTO の点列も同じ (ID の違いだけ)");
+        System.out.println("via ID collision (09b-4): edge id -> " + edgeCollision.describeResults() + " renamed=" + edgeCollision.plan().renamed()
+                + ", shape id -> " + shapeCollision.describeResults() + " renamed=" + shapeCollision.plan().renamed()
+                + ", no collision -> " + noCollision.describeResults() + " renamed=" + noCollision.plan().renamed());
     }
 
     // ---- V12 ----

@@ -17,6 +17,7 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.AutoInput;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyKey;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Input;
@@ -24,6 +25,7 @@ import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ItemResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Options;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.PortSides;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.RunResult;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.SegmentKey;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Status;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaInput;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ViaSpec;
@@ -56,12 +58,17 @@ import static io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaVerificationSpikeTe
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 計画 09a-7 の実プロセスでの調査。AUTO・正常な VIA・通過不能な VIA・FIXED の混在で、失敗の切り分け (入力順、
  * 事前除外の前後、模擬応答) と再現性 (10×10 の VIA 混在、同一 JVM で各 10 回) を確認する。結果書は
  * docs/plans/09a-via-review.md。
+ *
+ * <p>09b-3 (B06〜B10) は AUTO と VIA を混在させた入力列 ({@code runOrdered}) で元の順序を確かめ、09b-4 (B11〜B14) は
+ * 生成 ID が利用者の ID と衝突したときに内部で別名にして元の ID で結果を返すことを確かめる。結果書は
+ * docs/plans/09b-via-review.md。09・09a の「生成 ID が衝突すれば起動しない」試験は新契約の試験に置き換えた。
  */
 @Tag("integration")
 class ViaMixedSpikeTest {
@@ -459,31 +466,214 @@ class ViaMixedSpikeTest {
         print("09a-7 revisit and endpoint coincidence", rows);
     }
 
+    // ---- 09b-4 生成 ID の衝突を内部で解消する ----
+    // 09・09a の試験「仮の ID が利用者の ID (AUTO・FIXED・図形) と衝突したら起動しない」は、変更理由を明記して
+    // 以下の新契約の試験 (B11〜B14、元の入力の重複の拒否) に置き換えた。理由: 生成 ID が 1 つ衝突すると全 VIA が
+    // ID_COLLISION になり、正常な AUTO の結果も消えていた。利用者が有効な ID を選んだことだけで配線を失敗させない。
+
+    private static final EdgeId V2_ID = new EdgeId("V2");
+    private static final EdgeId V5_ID = new EdgeId("V5");
+
+    private static List<String> shapeIds(RunResult run) {
+        return run.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList();
+    }
+
+    private static List<String> edgeIds(RunResult run) {
+        return run.requests().get(0).edges().stream().map(e -> e.edgeId().value()).toList();
+    }
+
+    private static Polyline viaRoute(RunResult run, EdgeId id) {
+        return run.results().stream().filter(r -> r.edgeId().equals(id)).findFirst().orElseThrow().via().joined();
+    }
+
+    private static Polyline autoRoute(RunResult run, EdgeId id) {
+        return ((RouteResult.Routed) run.results().stream().filter(r -> r.edgeId().equals(id)).findFirst().orElseThrow().auto()).route();
+    }
+
+    /** B11。VIA の ID が V2、AUTO の ID が V2#0 (V2 の区間 0 の既定の内部 ID と同じ)。対照は AUTO の ID が F9。 */
     @Test
-    void 仮のIDが利用者のID_AUTO_FIXED_図形と衝突したら起動しない() {
-        List<RoutingShape> shapes = List.of(NODE_A, NODE_B);
-        ViaSpec v = spec(DummyShape.VERTICAL_LINE, via("V", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
+    void B11_生成IDがAUTOのIDと衝突したら区間だけ別名にして両辺を元のIDで成功させる() {
         Map<String, String> rows = new LinkedHashMap<>();
-        // 区間 ID "V#1" と衝突する AUTO の辺
-        RunResult autoCollision = ViaCandidateA.run(shapes, List.of(v), List.of(new RouteRequest(new EdgeId("V#1"), A_EAST, B_WEST)), List.of(),
-                Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        // 区間 ID "V#0" と衝突する FIXED の辺 (09a で追加。結果の名前空間は同じ)
-        RunResult fixedCollision = ViaCandidateA.run(shapes, List.of(v), List.of(), List.of(new FixedRoute(new EdgeId("V#0"), FIXED_ROUTE)),
-                Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        // 仮想要素 ID "__via__V#0" と衝突する利用者の図形
-        RunResult shapeCollision = ViaCandidateA.run(List.of(NODE_A, NODE_B, new Node(new NodeId("__via__V#0"), new Rect(600, 600, 10, 10), 0)),
-                List.of(v), List.of(), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        for (RunResult run : List.of(autoCollision, fixedCollision, shapeCollision)) {
-            assertEquals(Status.ID_COLLISION, run.viaEdges().get(0).outcome().status(), run.viaEdges().get(0).outcome().detail());
-            assertEquals(0, run.processStarts(), "衝突したらプロセスを起動しない");
-            assertTrue(run.autoResults().isEmpty());
-            assertTrue(run.requests().isEmpty());
-            rows.put(run.viaEdges().get(0).outcome().detail(), "ID_COLLISION starts=" + run.processStarts());
+        List<Polyline> routes = new ArrayList<>();
+        for (boolean collision : new boolean[] {false, true}) {
+            RouteRequest auto = new RouteRequest(new EdgeId(collision ? "V2#0" : "F9"), A_EAST, B_WEST);
+            RunResult run = ViaCandidateA.runOrdered(LABELED, List.of(new ViaInput(V2), new AutoInput(auto)), List.of(F4),
+                    Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            String label = collision ? "collision" : "control  ";
+            rows.put(label + " results", run.describeResults() + " | " + summary(run));
+            rows.put(label + " request", ViaVerificationSpikeTest.describeRequest(run) + " | renamed=" + run.plan().renamed());
+            rows.put(label + " routes", ViaCandidateA.describePoints(viaRoute(run, V2_ID)) + " | " + ViaCandidateA.describePoints(autoRoute(run, auto.edgeId())));
+
+            // 両辺とも元の ID で成功し、結果は入力順
+            assertEquals(List.of("V2:OK", auto.edgeId().value() + "=Routed"), described(run));
+            assertEquals(List.of(V2_ID, auto.edgeId()), run.results().stream().map(ItemResult::edgeId).toList());
+            assertEquals(1, run.processStarts(), "衝突しても起動する");
+            assertFalse(run.graphFailed());
+            // 実際に送った要求。AUTO は元の ID のまま。V2 の区間 0 は別名、区間 1 と仮想要素はそのまま
+            assertEquals(List.of(auto.edgeId().value(), collision ? "V2#0~1" : "V2#0", "V2#1"), edgeIds(run));
+            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), shapeIds(run));
+            assertEquals(List.of(F4), run.requests().get(0).fixedRoutes());
+            // 対応表。区間は元の辺 ID と区間番号で引く
+            assertEquals(new EdgeId(collision ? "V2#0~1" : "V2#0"), run.plan().segmentIds().get(new SegmentKey(V2_ID, 0)));
+            assertEquals(new EdgeId("V2#1"), run.plan().segmentIds().get(new SegmentKey(V2_ID, 1)));
+            assertEquals(new NodeId("__via__V2#0"), run.plan().dummyIds().get(new DummyKey(V2_ID, 0)));
+            assertEquals(collision ? List.of("区間 V2#0 → V2#0~1") : List.of(), run.plan().renamed());
+            // 復元結果。区間の ID は報告に論理名で現れ、仮の区間 ID は結果の ID に現れない
+            assertTrue(run.results().stream().noneMatch(r -> r.edgeId().value().contains("~")));
+            assertEquals(collision ? List.of("V2#0 → V2#0~1", "V2#1") : List.of("V2#0", "V2#1"),
+                    run.viaEdges().get(0).segments().stream().map(s -> s.segment().label()).toList(),
+                    "別名のときは「既定 → 別名」を記録する");
+            routes.add(viaRoute(run, V2_ID));
+            routes.add(autoRoute(run, auto.edgeId()));
         }
-        assertTrue(autoCollision.viaEdges().get(0).outcome().detail().contains("V#1"));
-        assertTrue(fixedCollision.viaEdges().get(0).outcome().detail().contains("V#0"));
-        assertTrue(shapeCollision.viaEdges().get(0).outcome().detail().contains("__via__V#0"));
-        print("09a-7 id collision", rows);
+        // ID 以外の図形・経路条件はそろえてある。別名は経路に影響しない
+        assertEquals(routes.get(0), routes.get(2), "V2 の点列は対照と同じ");
+        assertEquals(routes.get(1), routes.get(3), "AUTO の点列は対照と同じ");
+        print("09b-4 B11 segment id vs AUTO id", rows);
+    }
+
+    /** B12。図形 ID が __via__V2#0 (仮想要素の既定の内部 ID と同じ)、FIXED の ID が V2#1 (区間 1 の既定の内部 ID と同じ)。 */
+    @Test
+    void B12_生成IDが図形とFIXEDのIDと衝突したら仮IDを別名にして図形とFIXEDは不変にする() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        List<Polyline> routes = new ArrayList<>();
+        for (boolean collision : new boolean[] {false, true}) {
+            Node userShape = new Node(new NodeId(collision ? "__via__V2#0" : "X9"), new Rect(600, 600, 10, 10), 0);
+            FixedRoute fixed = new FixedRoute(new EdgeId(collision ? "V2#1" : "F8"), FIXED_ROUTE);
+            RunResult run = ViaCandidateA.runOrdered(List.of(NODE_A, NODE_B, userShape), List.of(new ViaInput(V2)), List.of(fixed),
+                    Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            String label = collision ? "collision" : "control  ";
+            rows.put(label + " results", run.describeResults() + " | " + summary(run));
+            rows.put(label + " request", ViaVerificationSpikeTest.describeRequest(run) + " | renamed=" + run.plan().renamed());
+            rows.put(label + " route", ViaCandidateA.describePoints(viaRoute(run, V2_ID)));
+
+            assertEquals(List.of("V2:OK"), described(run));
+            assertEquals(1, run.processStarts());
+            // 図形の ID は不変。仮想要素だけ別名になり、衝突しない
+            assertEquals(List.of("A", "B", userShape.id().value(), collision ? "__via__V2#0~1" : "__via__V2#0"), shapeIds(run));
+            assertEquals(List.of(NODE_A, NODE_B, userShape), run.originalShapes(), "元の図形はそのまま");
+            assertEquals(new NodeId(collision ? "__via__V2#0~1" : "__via__V2#0"), run.plan().dummyIds().get(new DummyKey(V2_ID, 0)));
+            // FIXED の ID は区間に使わない。FIXED の ID・点列は不変で、結果には含まれない
+            assertEquals(List.of("V2#0", collision ? "V2#1~1" : "V2#1"), edgeIds(run));
+            assertEquals(new EdgeId(collision ? "V2#1~1" : "V2#1"), run.plan().segmentIds().get(new SegmentKey(V2_ID, 1)));
+            assertEquals(List.of(fixed), run.requests().get(0).fixedRoutes());
+            assertEquals(FIXED_ROUTE, run.requests().get(0).fixedRoutes().get(0).route());
+            assertEquals(List.of(fixed), run.fixedRoutes());
+            assertEquals(1, run.results().size());
+            assertEquals(collision ? List.of("仮想要素 __via__V2#0 → __via__V2#0~1", "区間 V2#1 → V2#1~1") : List.of(), run.plan().renamed());
+            routes.add(viaRoute(run, V2_ID));
+        }
+        assertEquals(routes.get(0), routes.get(1), "V2 の点列は対照と同じ");
+        print("09b-4 B12 shape id and FIXED id", rows);
+    }
+
+    /** B13。最初の代替名も予約済み。複数の VIA を同時に指定。同一入力を 10 回変換して対応表と結果順が一致。 */
+    @Test
+    void B13_最初の代替名も予約済みなら再採番し_同一入力の変換は常に同じ対応表になる() {
+        // 図形 __via__V2#0 (V2 の仮想要素の既定) と __via__V2#0~1 (最初の代替名) を利用者が使っている → 仮想要素は ~2
+        Node first = new Node(new NodeId("__via__V2#0"), new Rect(600, 600, 10, 10), 0);
+        Node alternative = new Node(new NodeId("__via__V2#0~1"), new Rect(600, 620, 10, 10), 0);
+        List<RoutingShape> shapes = List.of(NODE_A, NODE_B, first, alternative);
+        // 複数の VIA (V2、V5) と、AUTO の ID V2#0 (V2 の区間 0 の既定)、FIXED の ID __via__V5#0 (V5 の仮想要素の既定)
+        List<Input> inputs = List.of(new ViaInput(V2), new AutoInput(new RouteRequest(new EdgeId("V2#0"), A_EAST, B_WEST)), new ViaInput(V5));
+        List<FixedRoute> fixed = List.of(new FixedRoute(new EdgeId("__via__V5#0"), FIXED_ROUTE));
+        Options options = Options.graph(DummyShape.VERTICAL_LINE);
+
+        // 変換だけを 10 回。プロセスを起動しない
+        Set<String> signatures = new HashSet<>();
+        ViaCandidateA.Plan last = null;
+        for (int i = 0; i < 10; i++) {
+            last = ViaCandidateA.plan(shapes, inputs, fixed, options, Set.of());
+            signatures.add(last.toString());
+        }
+        assertEquals(1, signatures.size(), "同一入力なら対応表は常に同じ");
+        assertEquals(new NodeId("__via__V2#0~2"), last.dummyIds().get(new DummyKey(V2_ID, 0)), "最初の代替名も予約済みなので ~2");
+        assertEquals(new EdgeId("V2#0~1"), last.segmentIds().get(new SegmentKey(V2_ID, 0)), "AUTO の V2#0 と衝突");
+        assertEquals(new EdgeId("V2#1"), last.segmentIds().get(new SegmentKey(V2_ID, 1)));
+        assertEquals(new NodeId("__via__V5#0~1"), last.dummyIds().get(new DummyKey(V5_ID, 0)), "FIXED の __via__V5#0 と衝突");
+        assertEquals(new EdgeId("V5#0"), last.segmentIds().get(new SegmentKey(V5_ID, 0)));
+        assertEquals(new EdgeId("V5#1"), last.segmentIds().get(new SegmentKey(V5_ID, 1)));
+        assertEquals(List.of("仮想要素 __via__V2#0 → __via__V2#0~2", "区間 V2#0 → V2#0~1", "仮想要素 __via__V5#0 → __via__V5#0~1"),
+                last.renamed(), "入力順 (V2 の点、V2 の区間、V5 の点、V5 の区間)");
+        assertEquals(List.of("__via__V2#0~2", "__via__V5#0~1"), last.dummies().stream().map(Node::id).map(NodeId::value).toList());
+        assertEquals(List.of(V2_ID, V5_ID), last.segmentsByEdge().keySet().stream().toList(), "区間は入力順");
+
+        // 実行。対応表は変換だけの結果と同じ。結果は入力順で元の ID。要求には別名が現れる
+        List<String> resultSignatures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            RunResult run = ViaCandidateA.runOrdered(shapes, inputs, fixed, options, TIMEOUT);
+            assertEquals(last, run.plan(), "実行時の対応表は変換だけの結果と同じ");
+            assertEquals(List.of("V2:OK", "V2#0=Routed", "V5:OK"), described(run), "結果は入力順で元の ID");
+            assertEquals(List.of(V2_ID, new EdgeId("V2#0"), V5_ID), run.results().stream().map(ItemResult::edgeId).toList());
+            assertEquals(List.of("V2#0", "V2#0~1", "V2#1", "V5#0", "V5#1"), edgeIds(run), "AUTO は元の ID、V2 の区間 0 だけ別名");
+            assertEquals(List.of("A", "B", "__via__V2#0", "__via__V2#0~1", "__via__V2#0~2", "__via__V5#0~1"), shapeIds(run),
+                    "利用者の図形はそのまま。仮想要素は別名");
+            assertEquals(fixed, run.requests().get(0).fixedRoutes());
+            assertEquals(1, run.processStarts());
+            resultSignatures.add(signature(run));
+        }
+        assertEquals(1, new HashSet<>(resultSignatures).size(), "3 回の結果 (全辺の ID・順序・成否・点列) は 1 種類");
+        System.out.println("via 09b-4 B13: renamed=" + last.renamed() + " | results=" + resultSignatures.get(0).substring(0, Math.min(120, resultSignatures.get(0).length())) + "…");
+    }
+
+    /** B14。B11 に、禁止領域内の必須点を持つ別の VIA (ID は V2 の区間 1 の既定の内部 ID と同じ) を追加。 */
+    @Test
+    void B14_衝突するIDと事前拒否が混ざっても正常な辺は成功し_結果は入力順() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        List<Polyline> routes = new ArrayList<>();
+        for (boolean collision : new boolean[] {false, true}) {
+            // 入力順: V2 (正常な VIA) → AUTO (ID は V2#0 または F9) → 事前拒否される VIA (ID は V2#1 または V8)。点 (250,110) はラベル内部
+            RouteRequest auto = new RouteRequest(new EdgeId(collision ? "V2#0" : "F9"), A_EAST, B_WEST);
+            ViaSpec rejected = spec(DummyShape.VERTICAL_LINE, via(collision ? "V2#1" : "V8", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
+            RunResult run = ViaCandidateA.runOrdered(LABELED, List.of(new ViaInput(V2), new AutoInput(auto), new ViaInput(rejected)),
+                    List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            String label = collision ? "collision" : "control  ";
+            rows.put(label + " results", run.describeResults() + " | " + summary(run));
+            rows.put(label + " request", ViaVerificationSpikeTest.describeRequest(run) + " | renamed=" + run.plan().renamed());
+
+            // 当該辺だけ事前拒否。正常な AUTO・VIA は成功し、結果は入力順
+            assertEquals(List.of("V2:OK", auto.edgeId().value() + "=Routed", rejected.edge().edgeId().value() + ":INPUT_CONTRADICTION"),
+                    described(run));
+            assertEquals(List.of(V2_ID, auto.edgeId(), rejected.edge().edgeId()), run.results().stream().map(ItemResult::edgeId).toList());
+            assertItem(run.results().get(2), Status.INPUT_CONTRADICTION, true, false);
+            assertEquals(1, run.processStarts());
+            // 事前拒否した辺の ID も予約する。V2 の区間 1 の既定の内部 ID V2#1 は使わない
+            assertEquals(List.of(auto.edgeId().value(), collision ? "V2#0~1" : "V2#0", collision ? "V2#1~1" : "V2#1"), edgeIds(run));
+            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), shapeIds(run), "事前拒否の仮想要素はない");
+            assertEquals(collision ? List.of("区間 V2#0 → V2#0~1", "区間 V2#1 → V2#1~1") : List.of(), run.plan().renamed());
+            assertEquals(1, run.plan().segmentsByEdge().size(), "区間を作るのは配線する V2 だけ (事前拒否の辺の分はない)");
+            routes.add(viaRoute(run, V2_ID));
+            routes.add(autoRoute(run, auto.edgeId()));
+        }
+        assertEquals(routes.get(0), routes.get(2), "V2 の点列は対照と同じ");
+        assertEquals(routes.get(1), routes.get(3), "AUTO の点列は対照と同じ");
+        print("09b-4 B14 collision + pre-rejection", rows);
+    }
+
+    /** 元の入力自体の重複は入力契約 (RoutingRequest と同じ) で拒否する。プロセスを起動しない。 */
+    @Test
+    void 元の入力のIDの重複は入力契約で拒否する() {
+        Options options = Options.graph(DummyShape.VERTICAL_LINE);
+        ViaSpec v2OtherPoint = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
+        record Case(String what, List<RoutingShape> shapes, List<Input> inputs, List<FixedRoute> fixed) {
+        }
+        List<Case> cases = List.of(
+                new Case("VIA と AUTO が同じ ID", LABELED, List.of(new ViaInput(V2), new AutoInput(new RouteRequest(new EdgeId("V2"), A_EAST, B_WEST))), List.of()),
+                new Case("VIA どうしが同じ ID", LABELED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of()),
+                new Case("VIA と FIXED が同じ ID", LABELED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE))),
+                new Case("AUTO と FIXED が同じ ID", LABELED, List.of(new AutoInput(F1)), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))),
+                new Case("FIXED どうしが同じ ID", LABELED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("F4"), FIXED_ROUTE), new FixedRoute(new EdgeId("F4"), FIXED_ROUTE))),
+                new Case("図形どうしが同じ ID", List.of(NODE_A, NODE_B, new Node(new NodeId("A"), new Rect(600, 600, 10, 10), 0)), List.of(new ViaInput(V2)), List.of()),
+                new Case("事前拒否される辺でも同じ ID は拒否", LABELED, List.of(new ViaInput(V3_BAD), new AutoInput(new RouteRequest(new EdgeId("V3"), A_EAST, B_WEST))), List.of()));
+        for (Case c : cases) {
+            IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+                    () -> ViaCandidateA.runOrdered(c.shapes(), c.inputs(), c.fixed(), options, TIMEOUT), c.what());
+            assertTrue(rejected.getMessage().contains("duplicate") || rejected.getMessage().contains("edge id used both"), c.what() + ": " + rejected.getMessage());
+            assertThrows(IllegalArgumentException.class, () -> ViaCandidateA.plan(c.shapes(), c.inputs(), c.fixed(), options, Set.of()), c.what() + " (plan)");
+        }
+        // 既存の名前空間 (RoutingRequest) と同じ規則であることの対照
+        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1, F1), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))));
     }
 
     // ---- 模擬応答 ----

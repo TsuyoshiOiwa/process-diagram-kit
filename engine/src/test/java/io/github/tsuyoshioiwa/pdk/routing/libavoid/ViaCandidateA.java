@@ -42,8 +42,11 @@ import java.util.function.UnaryOperator;
  * ポート位置の固定、要求ごとの新規プロセス、探索用バッファの計算は {@link LibavoidEdgeRouter} と
  * {@link ElkGraphMapper} のままである。
  *
- * <p>仮想要素の ID は {@code __via__{辺 ID}#{通過点番号}}、区間の ID は {@code {辺 ID}#{区間番号}}。
- * 利用者の ID と衝突したら処理を始めず {@link Status#ID_COLLISION} を返す。
+ * <p>仮想要素と区間は、元の辺 ID と必須点番号・区間番号の対応キー ({@link DummyKey}、{@link SegmentKey}) で管理する。
+ * ELK に渡す文字列は別途発行し ({@link IdIssuer})、元の図形・AUTO・VIA・FIXED の ID (事前拒否した辺の ID も含む)
+ * と衝突するときだけ決定的な順で別名にする (09b-4)。既定の内部 ID は {@code __via__{辺 ID}#{通過点番号}} と
+ * {@code {辺 ID}#{区間番号}}。結果は対応表から元の ID で戻す。利用者が {@code #} や {@code __via__} を使っていても、
+ * 文字列の見た目で仮 ID を判別しない。元の入力自体の重複は入力契約 ({@code RoutingRequest} と同じ) で拒否する。
  *
  * <p>区間の連結では、前の区間の終点と次の区間の始点が完全に一致したときだけ重複をまとめる。離れた区間を線で
  * 補完しない。一致しなければ {@link Status#JOINT_MISMATCH} にしてずれ (生の値) を返す。
@@ -234,7 +237,7 @@ final class ViaCandidateA {
     }
 
     enum Status {
-        OK, ID_COLLISION, INPUT_CONTRADICTION, MISSING_RAW, NON_FINITE, EMPTY_SEGMENT, ENDPOINT_MISMATCH, JOINT_MISMATCH,
+        OK, INPUT_CONTRADICTION, MISSING_RAW, NON_FINITE, EMPTY_SEGMENT, ENDPOINT_MISMATCH, JOINT_MISMATCH,
         NON_ORTHOGONAL, REVERIFY_FAILED, VIA_ORDER_FAILED,
         /** 起動前検査。仮想要素の寸法とポート方向の組合せが方式の対象外 (ピンが NaN になり server が異常終了する)。 */
         UNSUPPORTED_DUMMY,
@@ -250,6 +253,7 @@ final class ViaCandidateA {
      * @param beforeLaunch  起動前検査で拒否した (プロセスを起動せず、区間のない) 結果か
      */
     record Outcome(Status status, String detail, boolean beforeLaunch) {
+
         static final Outcome OK = new Outcome(Status.OK, "", false);
 
         Outcome(Status status, String detail) {
@@ -261,8 +265,151 @@ final class ViaCandidateA {
         }
     }
 
-    /** 元の辺の区間。{@code index} は 0 から。{@code endsAtVia} は終点が何番目の必須点か (最後の区間は −1)。 */
-    record Segment(int index, EdgeId segmentId, RouteRequest request, int endsAtVia) {
+    /** 区間の対応キー (09b-4)。元の辺 ID と区間番号。 */
+    record SegmentKey(EdgeId edgeId, int index) {
+    }
+
+    /** 仮想要素の対応キー (09b-4)。元の辺 ID と必須点番号。 */
+    record DummyKey(EdgeId edgeId, int viaIndex) {
+    }
+
+    /**
+     * 元の辺の区間。{@code index} は 0 から。{@code endsAtVia} は終点が何番目の必須点か (最後の区間は −1)。
+     *
+     * @param originalEdgeId 元の辺 ID。区間は {@link SegmentKey} (元の辺 ID と区間番号) で対応付ける
+     * @param segmentId      ELK に渡す内部 ID。元の ID と衝突するときは別名になり、対応表 ({@link Plan#segmentIds()}) で戻す
+     */
+    record Segment(int index, EdgeId originalEdgeId, EdgeId segmentId, RouteRequest request, int endsAtVia) {
+
+        SegmentKey key() {
+            return new SegmentKey(originalEdgeId, index);
+        }
+
+        /** 記録用。内部 ID が別名のときは「元の辺#区間 → 内部 ID」、そうでなければ「元の辺#区間」。 */
+        String label() {
+            String logical = originalEdgeId.value() + "#" + index;
+            return segmentId.value().equals(logical) ? logical : logical + " → " + segmentId.value();
+        }
+    }
+
+    /**
+     * 内部 ID の発行 (09b-4)。予約済みの名前 (元の図形・AUTO・VIA・FIXED の ID) と、発行済みの内部 ID を使わない。
+     * 候補は「希望する名前」「希望する名前~1」「希望する名前~2」… の決定的な順で選び、発行時に予約する。
+     * UUID、ハッシュ集合の走査順、区切り文字の分解には依存しない。生成物同士の衝突も防ぐ。
+     */
+    static final class IdIssuer {
+
+        private final Set<String> used = new HashSet<>();
+
+        /** 元の ID を予約する。既に予約済みなら false (元の入力の重複)。 */
+        boolean reserve(String id) {
+            return used.add(id);
+        }
+
+        /** {@code preferred} が空いていればそのまま。予約済みなら決定的な順で未使用名を採番し、予約して返す。 */
+        String issue(String preferred) {
+            if (used.add(preferred)) {
+                return preferred;
+            }
+            for (int n = 1; ; n++) {
+                String candidate = preferred + "~" + n;
+                if (used.add(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+    }
+
+    /**
+     * 配線の前に決まる計画 (09b-4)。プロセスを起動しない。同一入力から常に同じ計画になる。
+     *
+     * @param dummies        仮想要素。入力順 (辺ごとに必須点番号順)。事前拒否した辺の分はない
+     * @param segmentsByEdge 配線する VIA の辺ごとの区間。入力順
+     * @param segmentIds     区間の対応表。{@link SegmentKey} → ELK に渡す ID
+     * @param dummyIds       仮想要素の対応表。{@link DummyKey} → ELK に渡す ID
+     * @param renamed        別名にした内部 ID (元の ID と衝突したもの)。「既定 → 別名」。入力順。記録用
+     */
+    record Plan(List<Node> dummies, Map<EdgeId, List<Segment>> segmentsByEdge, Map<SegmentKey, EdgeId> segmentIds,
+            Map<DummyKey, NodeId> dummyIds, List<String> renamed) {
+
+        Plan {
+            dummies = List.copyOf(dummies);
+            segmentsByEdge = Map.copyOf(segmentsByEdge);
+            segmentIds = Map.copyOf(segmentIds);
+            dummyIds = Map.copyOf(dummyIds);
+            renamed = List.copyOf(renamed);
+        }
+    }
+
+    /**
+     * 元の ID を予約し、配線する VIA の仮想要素と区間を作る (09b-4)。元の入力自体の重複 (図形 ID、AUTO・VIA・FIXED
+     * の辺 ID) は入力契約 ({@code RoutingRequest} と同じ) で拒否する。事前拒否した辺 ({@code rejected}) の ID も
+     * 予約するが、仮想要素と区間は作らない。
+     */
+    static Plan plan(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+            Options options, Set<EdgeId> rejected) {
+        IdIssuer issuer = new IdIssuer();
+        for (RoutingShape shape : originalShapes) {
+            if (!issuer.reserve(shape.diagnosticId())) {
+                throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
+            }
+        }
+        for (Input input : inputs) {
+            if (!issuer.reserve(input.edgeId().value())) {
+                throw new IllegalArgumentException("duplicate edge id in inputs: " + input.edgeId().value());
+            }
+        }
+        for (FixedRoute fixed : fixedRoutes) {
+            if (!issuer.reserve(fixed.edgeId().value())) {
+                throw new IllegalArgumentException("edge id used both in inputs and fixedRoutes, or duplicated in fixedRoutes: "
+                        + fixed.edgeId().value());
+            }
+        }
+        List<Node> dummies = new ArrayList<>();
+        Map<EdgeId, List<Segment>> segmentsByEdge = new LinkedHashMap<>();
+        Map<SegmentKey, EdgeId> segmentIds = new LinkedHashMap<>();
+        Map<DummyKey, NodeId> dummyIds = new LinkedHashMap<>();
+        List<String> renamed = new ArrayList<>();
+        for (Input input : inputs) {
+            if (!(input instanceof ViaInput viaInput) || rejected.contains(input.edgeId())) {
+                continue;
+            }
+            ViaSpec spec = viaInput.spec();
+            ViaEdge edge = spec.edge();
+            EdgeId edgeId = edge.edgeId();
+            NodeId[] dummyNodeIds = new NodeId[edge.viaPoints().size()];
+            for (int i = 0; i < edge.viaPoints().size(); i++) {
+                String preferred = dummyNodeId(edge, i).value();
+                String issued = issuer.issue(preferred);
+                if (!issued.equals(preferred)) {
+                    renamed.add("仮想要素 " + preferred + " → " + issued);
+                }
+                dummyNodeIds[i] = new NodeId(issued);
+                dummyIds.put(new DummyKey(edgeId, i), dummyNodeIds[i]);
+                Point point = edge.viaPoints().get(i);
+                DummyShape dummy = spec.dummyAt(i, options.dummy());
+                dummies.add(new Node(dummyNodeIds[i], body(dummy, point), options.dummyMargin()));
+            }
+            List<Segment> segments = new ArrayList<>();
+            for (int k = 0; k <= edge.viaPoints().size(); k++) {
+                String preferred = edgeId.value() + "#" + k;
+                String issued = issuer.issue(preferred);
+                if (!issued.equals(preferred)) {
+                    renamed.add("区間 " + preferred + " → " + issued);
+                }
+                EdgeId segmentId = new EdgeId(issued);
+                segmentIds.put(new SegmentKey(edgeId, k), segmentId);
+                // 区間 k の始点は元の接続点か必須点 k−1 の出発ポート、終点は必須点 k の到着ポートか元の接続点
+                Endpoint from = k == 0 ? edge.source()
+                        : departurePort(edge, k - 1, spec, spec.dummyAt(k - 1, options.dummy()), dummyNodeIds[k - 1]);
+                Endpoint to = k == edge.viaPoints().size() ? edge.target()
+                        : arrivalPort(edge, k, spec, spec.dummyAt(k, options.dummy()), dummyNodeIds[k]);
+                segments.add(new Segment(k, edgeId, segmentId, new RouteRequest(segmentId, from, to),
+                        k == edge.viaPoints().size() ? -1 : k));
+            }
+            segmentsByEdge.put(edgeId, List.copyOf(segments));
+        }
+        return new Plan(dummies, segmentsByEdge, segmentIds, dummyIds, renamed);
     }
 
     record SegmentOutcome(Segment segment, RouteResult routerResult, Polyline raw, String rawProblem,
@@ -312,12 +459,14 @@ final class ViaCandidateA {
      * @param autoResults 他の AUTO の辺の結果。入力順。グラフ単位の失敗では空 (個別の結果はない)
      * @param results    元の AUTO・VIA ごとに 1 件の結果。入力順 (09b-3)。グラフが完了したときだけ作り、グラフ単位の
      *                   失敗では空。事前拒否された辺も元の位置に返る。仮の区間や FIXED は含まない
+     * @param plan       元の ID と内部 ID の対応表、仮想要素、区間 (09b-4)。元の入力の重複で拒否したときは呼び出しが
+     *                   例外で終わるので、ここでは空にならない
      * @param requests   ルーターに渡した要求。仮想要素と区間を含む内部のグラフ (09a-7 の確認用)
      */
     record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<Input> inputs,
             List<ViaSpec> viaSpecs, List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, List<EdgeReport> viaEdges,
             List<RouteResult> autoResults, List<ItemResult> results, RoutingResult graphResult, int processStarts,
-            double buffer, long nanos, List<String> notes, List<RoutingRequest> requests) {
+            double buffer, long nanos, List<String> notes, List<RoutingRequest> requests, Plan plan) {
 
         /** 元の図形だけから計算した探索用バッファ。仮想要素が B を変えたかの比較用。 */
         double bufferOfOriginalShapes() {
@@ -451,63 +600,16 @@ final class ViaCandidateA {
             notes.add("起動前検査で除外した辺: " + rejected.keySet().stream().map(EdgeId::value).toList());
         }
 
-        // 2. 仮想要素と区間を作る。ID の衝突は処理の前に拒否する (除外した辺の ID も利用者の ID として数える)
-        Set<String> userIds = new HashSet<>();
-        for (RoutingShape shape : originalShapes) {
-            userIds.add(shape.diagnosticId());
+        // 2. 元の ID を予約し、仮想要素と区間を作る (09b-4)。元の入力の重複はここで入力契約どおり拒否する (例外)。
+        //    事前拒否した辺の ID も予約する。生成 ID が元の ID と衝突するときは内部で別名にし、対応表で戻す
+        Plan plan = plan(originalShapes, inputs, fixedRoutes, options, rejected.keySet());
+        if (!plan.renamed().isEmpty()) {
+            notes.add("元の ID と衝突した内部 ID を別名にした: " + plan.renamed());
         }
-        for (RouteRequest auto : autoEdges) {
-            userIds.add(auto.edgeId().value());
-        }
-        for (ViaSpec spec : viaSpecs) {
-            userIds.add(spec.edge().edgeId().value());
-        }
-        for (FixedRoute fixed : fixedRoutes) {
-            userIds.add(fixed.edgeId().value());
-        }
-        List<Node> dummies = new ArrayList<>();
-        Map<EdgeId, List<Segment>> segmentsByEdge = new LinkedHashMap<>();
-        List<String> collisions = new ArrayList<>();
-        Set<String> generated = new HashSet<>();
-        for (ViaSpec spec : active) {
-            ViaEdge edge = spec.edge();
-            String prefix = edge.edgeId().value();
-            List<Segment> segments = new ArrayList<>();
-            for (int i = 0; i < edge.viaPoints().size(); i++) {
-                String dummyId = "__via__" + prefix + "#" + i;
-                Point via = edge.viaPoints().get(i);
-                DummyShape dummy = spec.dummyAt(i, options.dummy());
-                if (userIds.contains(dummyId) || !generated.add("node:" + dummyId)) {
-                    collisions.add("仮想要素 ID " + dummyId);
-                }
-                dummies.add(new Node(new NodeId(dummyId), body(dummy, via), options.dummyMargin()));
-            }
-            for (int k = 0; k <= edge.viaPoints().size(); k++) {
-                EdgeId segmentId = new EdgeId(prefix + "#" + k);
-                if (userIds.contains(segmentId.value()) || !generated.add("edge:" + segmentId.value())) {
-                    collisions.add("区間 ID " + segmentId.value());
-                }
-                // 区間 k の始点は元の接続点か必須点 k−1 の出発ポート、終点は必須点 k の到着ポートか元の接続点
-                Endpoint from = k == 0 ? edge.source()
-                        : departurePort(edge, k - 1, spec, spec.dummyAt(k - 1, options.dummy()));
-                Endpoint to = k == edge.viaPoints().size() ? edge.target()
-                        : arrivalPort(edge, k, spec, spec.dummyAt(k, options.dummy()));
-                segments.add(new Segment(k, segmentId, new RouteRequest(segmentId, from, to), k == edge.viaPoints().size() ? -1 : k));
-            }
-            segmentsByEdge.put(edge.edgeId(), List.copyOf(segments));
-        }
-        if (!collisions.isEmpty()) {
-            List<EdgeReport> reports = new ArrayList<>();
-            for (ViaSpec spec : viaSpecs) {
-                reports.add(new EdgeReport(spec, List.of(), new Outcome(Status.ID_COLLISION, String.join(", ", collisions)),
-                        null, null, null, null, null, List.of(), 0));
-            }
-            return new RunResult(options, originalShapes, inputs, viaSpecs, autoEdges, fixedRoutes, reports, List.of(), List.of(),
-                    null, 0, ElkGraphMapper.shapeBufferDistance(originalShapes), 0, notes, List.of());
-        }
+        Map<EdgeId, List<Segment>> segmentsByEdge = plan.segmentsByEdge();
 
         List<RoutingShape> shapes = new ArrayList<>(originalShapes);
-        shapes.addAll(dummies);
+        shapes.addAll(plan.dummies());
 
         // 3. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)
         List<RouteRequest> allSegments = active.stream().flatMap(s -> segmentsByEdge.get(s.edge().edgeId()).stream())
@@ -594,7 +696,7 @@ final class ViaCandidateA {
         }
         return new RunResult(options, originalShapes, inputs, viaSpecs, autoEdges, fixedRoutes, viaEdges, List.copyOf(autoResults),
                 List.copyOf(itemResults), graphResult, recorder.roots.size(), buffer, nanos, List.copyOf(notes),
-                List.copyOf(recorder.requests));
+                List.copyOf(recorder.requests), plan);
     }
 
     /** 元の入力のすべてに結果があるか (VIA は報告、AUTO はルーターの結果)。 */
@@ -716,7 +818,7 @@ final class ViaCandidateA {
             RoutingResult.Failed failed = edgeFailures.get(segment.segmentId());
             if (failed != null) {
                 return new EdgeReport(spec, List.of(), new Outcome(Status.GRAPH_FAILED,
-                        "区間 " + segment.segmentId().value() + " の単独配線がグラフ単位で失敗: " + failed.kind() + ": " + failed.reason()),
+                        "区間 " + segment.label() + " の単独配線がグラフ単位で失敗: " + failed.kind() + ": " + failed.reason()),
                         null, null, null, null, null, List.of(), 0);
             }
         }
@@ -731,7 +833,7 @@ final class ViaCandidateA {
                 if (failure == null) {
                     boolean nonFinite = rawRoute != null && rawRoute.problem() != null && rawRoute.problem().contains("有限でない");
                     failure = new Outcome(nonFinite ? Status.NON_FINITE : Status.MISSING_RAW,
-                            "区間 " + segment.segmentId().value() + ": " + (rawRoute == null ? "応答に区間がない" : rawRoute.problem())
+                            "区間 " + segment.label() + ": " + (rawRoute == null ? "応答に区間がない" : rawRoute.problem())
                                     + routerRejection(routerResult));
                 }
                 continue;
@@ -746,7 +848,7 @@ final class ViaCandidateA {
                 outcomes.add(new SegmentOutcome(segment, routerResult, raw, "補正後の点列が不正: " + invalid.getMessage(), null,
                         deviation(raw.start(), segment.request().source().position()), deviation(raw.end(), segment.request().target().position())));
                 if (failure == null) {
-                    failure = new Outcome(Status.MISSING_RAW, "区間 " + segment.segmentId().value() + ": 補正後の点列が不正");
+                    failure = new Outcome(Status.MISSING_RAW, "区間 " + segment.label() + ": 補正後の点列が不正");
                 }
                 continue;
             }
@@ -766,16 +868,16 @@ final class ViaCandidateA {
             Polyline snapped = outcome.snapped();
             RouteRequest request = outcome.segment().request();
             if (snapped.points().stream().allMatch(p -> samePoint(p, snapped.start()))) {
-                return report(spec, outcomes, new Outcome(Status.EMPTY_SEGMENT, "区間 " + outcome.segment().segmentId().value()
+                return report(spec, outcomes, new Outcome(Status.EMPTY_SEGMENT, "区間 " + outcome.segment().label()
                         + " に長さ 0 でない区間がない"), null, null, rawMerged, orderOnRaw, List.of());
             }
             if (!request.source().matches(snapped.start()) || !request.target().matches(snapped.end())) {
-                return report(spec, outcomes, new Outcome(Status.ENDPOINT_MISMATCH, "区間 " + outcome.segment().segmentId().value()
+                return report(spec, outcomes, new Outcome(Status.ENDPOINT_MISMATCH, "区間 " + outcome.segment().label()
                         + " の端点が接続点に一致しない (始点 " + snapped.start() + " ≠ " + request.source().position()
                         + ", 終点 " + snapped.end() + " ≠ " + request.target().position() + ")"), null, null, rawMerged, orderOnRaw, List.of());
             }
             if (!outcome.raw().isOrthogonal() || !snapped.isOrthogonal()) {
-                return report(spec, outcomes, new Outcome(Status.NON_ORTHOGONAL, "区間 " + outcome.segment().segmentId().value()
+                return report(spec, outcomes, new Outcome(Status.NON_ORTHOGONAL, "区間 " + outcome.segment().label()
                         + " が水平・垂直でない: " + snapped.points()), null, null, rawMerged, orderOnRaw, List.of());
             }
         }
@@ -797,7 +899,7 @@ final class ViaCandidateA {
             if (!samePoint(previousEnd, start)) {
                 // 離れた区間を線で補完しない
                 return report(spec, outcomes, new Outcome(Status.JOINT_MISMATCH, "必須点 " + viaIndex + " " + via + " で区間 "
-                        + before.segment().segmentId().value() + " の終点 " + previousEnd + " と区間 " + after.segment().segmentId().value()
+                        + before.segment().label() + " の終点 " + previousEnd + " と区間 " + after.segment().label()
                         + " の始点 " + start + " が一致しない (生のずれ: 終点 " + before.rawEndDeviation() + ", 始点 "
                         + after.rawStartDeviation() + ", 隔たり " + gap + ")"), null, null, rawMerged, orderOnRaw, joints);
             }
@@ -936,18 +1038,21 @@ final class ViaCandidateA {
         };
     }
 
-    private static Endpoint arrivalPort(ViaEdge edge, int viaIndex, ViaSpec spec, DummyShape dummy) {
+    /** 到着ポート。{@code dummyNodeId} は発行済みの仮想要素の ID (別名のときがある)。 */
+    private static Endpoint arrivalPort(ViaEdge edge, int viaIndex, ViaSpec spec, DummyShape dummy, NodeId dummyNodeId) {
         Point via = edge.viaPoints().get(viaIndex);
-        return new Endpoint(dummyNodeId(edge, viaIndex), portPosition(dummy, via, spec.sides().get(viaIndex).arrival()),
+        return new Endpoint(dummyNodeId, portPosition(dummy, via, spec.sides().get(viaIndex).arrival()),
                 spec.sides().get(viaIndex).arrival());
     }
 
-    private static Endpoint departurePort(ViaEdge edge, int viaIndex, ViaSpec spec, DummyShape dummy) {
+    /** 出発ポート。{@code dummyNodeId} は発行済みの仮想要素の ID (別名のときがある)。 */
+    private static Endpoint departurePort(ViaEdge edge, int viaIndex, ViaSpec spec, DummyShape dummy, NodeId dummyNodeId) {
         Point via = edge.viaPoints().get(viaIndex);
-        return new Endpoint(dummyNodeId(edge, viaIndex), portPosition(dummy, via, spec.sides().get(viaIndex).departure()),
+        return new Endpoint(dummyNodeId, portPosition(dummy, via, spec.sides().get(viaIndex).departure()),
                 spec.sides().get(viaIndex).departure());
     }
 
+    /** 仮想要素の既定の内部 ID。{@code __via__{辺 ID}#{通過点番号}}。元の ID と衝突するときは {@link IdIssuer} が別名にする。 */
     static NodeId dummyNodeId(ViaEdge edge, int viaIndex) {
         return new NodeId("__via__" + edge.edgeId().value() + "#" + viaIndex);
     }
