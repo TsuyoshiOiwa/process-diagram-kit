@@ -26,6 +26,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 本番の判定を機械的に置き換えない。結果は {@code engine/README.md} に記録する。
  *
  * <p>方向の外向き成分、端点一致、矩形内部への侵入には、どちらの許容値も使っていないことを確認する。
+ *
+ * <p>08a のレビューで、通常の図の座標でも 1e-4 px 程度の短い区間があると現行の相対許容が丸め誤差を折れと誤る
+ * (WARNING になる) ことが見つかった。誤判定の条件は「座標の大きさ」だけでなく「変位に対する丸め誤差の相対値」
+ * (変位 &lt; ulp(座標) / 1e-9) である。アルゴリズムは変えず、再現を試験に置いて記録する (ADR-0010 適用条件)。
  */
 class FixedRouteCollinearityEvaluationTest {
 
@@ -155,8 +159,42 @@ class FixedRouteCollinearityEvaluationTest {
 
         assertFalse(current(s0, s1), "現行の相対許容は座標 1e7 で誤警告になる");
         assertTrue(byErrorPropagation(s0, s1), "誤差伝播は座標の大きさに応じた許容になる");
-        // 図の座標 (10^3〜10^4 px 程度) では起こらない。変位 1 px に対して座標 4.5e6 px 以上で現れ始める
-        assertTrue(FixedRouteValidator.COLLINEARITY_TOLERANCE * 1.0 > Math.ulp(1e4), "座標 1e4 では丸め誤差は許容内");
+        // 誤判定の条件は「座標の大きさ」だけでなく「変位に対する丸め誤差の相対値」。変位 |a| < ulp(座標) / 1e-9 で現れ始める。
+        // 変位 1 px なら座標 4.5e6 px 以上だが、短い区間なら通常の座標でも起こる (次の試験)
+        assertTrue(Math.ulp(1e7) / 0.3 > FixedRouteValidator.COLLINEARITY_TOLERANCE, "座標 1e7・変位 0.3 はしきい値の内側");
+        assertTrue(Math.ulp(1e4) / 1.0 < FixedRouteValidator.COLLINEARITY_TOLERANCE, "座標 1e4・変位 1 px はしきい値の外側");
+    }
+
+    @Test
+    void 通常の座標でも短い区間があると相対許容は丸め誤差を折れと誤る() {
+        // 08a のレビューの再現。傾き 1 の直線に 0.0001 px の区間を挟む。始点は A の EAST、余白 4。
+        //   始点 (base, 1100) → (base+0.0001, 1100.0001) → (base+10, 1110) → 終点 (base+300, 1100)
+        // 指定した十進座標では始点から中間点 2 まで同一直線。同じ形を X 方向に 8000 px 平行移動すると結果が変わる
+        FixedRouteValidator.Result at1000 = validate(shortSegmentShapes(1000), shortSegmentEdge(1000));
+        FixedRouteValidator.Result at9000 = validate(shortSegmentShapes(9000), shortSegmentEdge(9000));
+
+        assertEquals(List.of(), codes(at1000), "始点 X = 1000");
+        assertEquals(List.of(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION), codes(at9000), "始点 X = 9000");
+        assertEquals(1, at9000.drawable().size(), "WARNING なので描画対象に残る");
+        assertFalse(at9000.hasErrors(), "ERROR にはならない");
+
+        // 原因は変位の丸め誤差の相対値。座標 9000 の ulp は 1.8e-12 で、x 方向の変位の誤差 (-7.1e-13) と y 方向 (-2.5e-14) が
+        // 違うので外積 6.8e-12 が残る。変位 1.4e-4 px に対して相対 3.4e-9 > 許容 1e-9 なので現行は折れとみなす
+        List<Segment> at9000Segments = shortSegmentEdge(9000).route().segments();
+        Segment first = at9000Segments.get(0);
+        Segment second = at9000Segments.get(1);
+        assertFalse(current(first, second), "現行は折れとみなす");
+        assertTrue(byErrorPropagation(first, second), "比較版 (誤差伝播) は同一直線");
+        List<Segment> at1000Segments = shortSegmentEdge(1000).route().segments();
+        assertTrue(both(at1000Segments.get(0), at1000Segments.get(1)), "X = 1000 はどちらも同一直線");
+
+        // しきい値は |a| < ulp(座標) / 1e-9。座標 1000 では 1.1e-4 px (変位 1.4e-4 px は 1.25 倍で外側)、9000 では 1.8e-3 px (内側)
+        double displacement = Math.hypot(first.to().x() - first.from().x(), first.to().y() - first.from().y());
+        assertTrue(displacement < Math.ulp(9000.0) / FixedRouteValidator.COLLINEARITY_TOLERANCE, "9000 はしきい値の内側");
+        assertFalse(displacement < Math.ulp(1000.0) / FixedRouteValidator.COLLINEARITY_TOLERANCE, "1000 はしきい値の外側");
+        // X = 1000 で外積が正確に 0 なのは x・y の丸めが偶然一致したためで、1.25 倍の余裕しかない
+        assertEquals(0.0, cross(at1000Segments.get(0), at1000Segments.get(1)), 0.0, "X = 1000 の外積は 0");
+        assertTrue(cross(first, second) > 0, "X = 9000 の外積は丸め誤差による");
     }
 
     @Test
@@ -233,6 +271,30 @@ class FixedRouteCollinearityEvaluationTest {
     }
 
     // ---- helpers ----
+
+    /** レビューの再現 (短い区間)。A は始点の左 100 px に置き、始点 (base, 1100) を EAST 辺上にする。B は終点の WEST。余白 4。 */
+    private static List<io.github.tsuyoshioiwa.pdk.routing.RoutingShape> shortSegmentShapes(double base) {
+        return List.of(new Node(new NodeId("A"), new Rect(base - 100, 1070, 100, 60), 4),
+                new Node(new NodeId("B"), new Rect(base + 300, 1070, 100, 60), 4));
+    }
+
+    /** レビューの再現 (短い区間)。傾き 1 の直線に 0.0001 px の区間を挟む。両端の方向を明示する。 */
+    private static FixedEdge shortSegmentEdge(double base) {
+        Point start = new Point(base, 1100);
+        Point end = new Point(base + 300, 1100);
+        Polyline route = Polyline.of(start, new Point(base + 0.0001, 1100.0001), new Point(base + 10, 1110), end);
+        return new FixedEdge(F1(), route, FixedEnd.explicit(new Endpoint(new NodeId("A"), start, Side.EAST), Side.EAST),
+                FixedEnd.explicit(new Endpoint(new NodeId("B"), end, Side.WEST), Side.WEST));
+    }
+
+    /** 2 区間の変位の外積 (比較用)。 */
+    private static double cross(Segment a, Segment b) {
+        double ax = a.to().x() - a.from().x();
+        double ay = a.to().y() - a.from().y();
+        double bx = b.to().x() - b.from().x();
+        double by = b.to().y() - b.from().y();
+        return Math.abs(ax * by - ay * bx);
+    }
 
     /** 現行の判定 (外積の相対許容 1e-9)。 */
     private static boolean current(Segment a, Segment b) {
