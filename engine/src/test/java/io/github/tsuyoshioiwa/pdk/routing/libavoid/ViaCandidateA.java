@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * 候補 A の試作 (計画 09-2)。必須通過点に仮想要素 (ダミーノード) を置き、元の辺を通過点ごとの区間に分けて、
@@ -290,7 +291,18 @@ final class ViaCandidateA {
      */
     static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout) {
+        return run(originalShapes, viaSpecs, autoEdges, fixedRoutes, options, timeout, UnaryOperator.identity());
+    }
+
+    /**
+     * 候補 A を実行する。{@code decorator} で ELK の呼び出しを挟む (09a-7 の模擬応答。区間の欠落、プロセス異常、
+     * タイムアウト)。引数は ELK のグラフを取っておく記録用の invoker で、戻り値の invoker がルーターに渡される。
+     */
+    static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
+            List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout,
+            UnaryOperator<ElkLayoutInvoker> decorator) {
         Objects.requireNonNull(originalShapes, "originalShapes");
+        Objects.requireNonNull(decorator, "decorator");
         Objects.requireNonNull(viaSpecs, "viaSpecs");
         Objects.requireNonNull(autoEdges, "autoEdges");
         Objects.requireNonNull(fixedRoutes, "fixedRoutes");
@@ -320,6 +332,9 @@ final class ViaCandidateA {
         }
         for (ViaSpec spec : viaSpecs) {
             userIds.add(spec.edge().edgeId().value());
+        }
+        for (FixedRoute fixed : fixedRoutes) {
+            userIds.add(fixed.edgeId().value());
         }
         List<Node> dummies = new ArrayList<>();
         Map<EdgeId, List<Segment>> segmentsByEdge = new LinkedHashMap<>();
@@ -369,7 +384,7 @@ final class ViaCandidateA {
         List<RouteRequest> allSegments = active.stream().flatMap(s -> segmentsByEdge.get(s.edge().edgeId()).stream())
                 .map(Segment::request).toList();
         Recorder recorder = new Recorder();
-        LibavoidEdgeRouter router = new LibavoidEdgeRouter(recorder, timeout);
+        LibavoidEdgeRouter router = new LibavoidEdgeRouter(decorator.apply(recorder), timeout);
         long start = System.nanoTime();
         RoutingResult graphResult = null;
         RoutingResult.Failed graphFailure = null;
