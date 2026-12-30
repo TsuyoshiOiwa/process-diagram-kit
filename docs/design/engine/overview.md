@@ -1,0 +1,68 @@
+# 概要　依存方向と主題の一覧
+対象　`io.github.tsuyoshioiwa.pdk` 配下の本番パッケージのうち、設計書がある `geometry`、`routing`、`routing.libavoid`、`validation` (FIXED の配線前検査) を対象とする。他のパッケージは「その他のパッケージ」に一行で挙げる。
+[エンジン設計の索引](README.md) へ戻る。
+
+## 依存方向
+
+```
+geometry ← routing ← routing.libavoid
+    ↑         ↑
+    └── validation (routing.libavoid には依存しない)
+```
+
+- geometry は他のパッケージを呼ばない。「線分が矩形の内部を通るか」は geometry、「自分の接続点から指定方向へ出る区間なら許容する」(出口規則) と「接続方向に合っているか」は routing の `RouteConstraints` に置く。
+- routing は geometry だけに依存する。`RouteConstraints` は配線エンジンに依存しない。
+- routing.libavoid は routing と geometry に依存し、ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge` など) はここに閉じる。
+- validation は routing (型と `RouteConstraints.forbiddenAreas`) と geometry (`Intersections`) に依存し、`routing.libavoid` には依存しない。斜線を許容する向きと出口の走査は validation に持つ。
+- layout と routing は互いを呼び返さない。外部型は使用箇所で変換する。
+- 実装間で共有する規則と、共有しないもの。
+
+| 規則 | 置き場所 | 使う側 |
+|---|---|---|
+| 接続点が本体の指定辺上にあるか、接続点と一致するか (許容 1e-6) | `Endpoint.isOnEdge` / `matches` | AUTO の `EndpointValidator`、FIXED の `FixedEndChecker` |
+| 禁止領域 (= 本体 + 余白) の計算 | `RoutingShape.forbidden()`、`RouteConstraints.forbiddenAreas` | AUTO の検証、FIXED の検査 |
+| 矩形の内部を通るか (境界は含まない) | `Intersections.crossesInterior` | AUTO の `RouteConstraints.check`、FIXED の `FixedIntrusionChecker` |
+| 出口規則・接続方向 (直交前提) | `RouteConstraints.check` | AUTO のみ |
+| 出口の許容 (斜線を許容、同一直線の判定) | `FixedIntrusionChecker` | FIXED のみ |
+
+## 主題の一覧
+
+| 設計書 | 対象 | 主要な型 |
+|---|---|---|
+| [座標と経路の値](geometry.md) | 座標・矩形・線分・折れ線・向きの値と内部交差の判定 | `Point`、`Rect`、`Segment`、`Polyline`、`Side`、`Intersections` |
+| [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開API一覧、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
+| [配線 (routing) 開発者向け](routing/developer-guide.md | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、VIA の設計 (実装時)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の 3 主題の型 |
+| [配線の入出力と公開契約](routing/contract.md) | 配線の要求・結果・失敗の種別、図形と接続点の型 | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`RoutingShape`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` |
+| [経路の検証](routing/constraints.md) | 出口規則・接続方向・禁止領域の判定 (AUTO)、禁止領域の計算 (AUTO と FIXED で共有) | `RouteConstraints` |
+| [ELK Libavoid との接続](routing/libavoid.md) | `EdgeRouter` の実装、ELK への変換、応答の検証、失敗の分類 | `LibavoidEdgeRouter`、`ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` |
+| [FIXED の配線前検査](validation/fixed.md) | 固定経路の成立条件 (ERROR) と禁止領域への侵入 (WARNING) | `FixedRouteValidator`、`FixedEndChecker`、`FixedIntrusionChecker`、`Diagnostic`、`DiagnosticCode`、`Severity`、`FixedEdge`、`FixedEnd`、`EdgeEnd` |
+
+未決定・未確認の事項は各設計書の「備考」に置く。
+
+## 処理の段階と検査
+
+application が順序を制御する。
+
+| 段階 | 確認すること | 所在 |
+|---|---|---|
+| 配線前検査 (FIXED) | 固定経路の形式、明示した接続方向との整合性。成立条件と明示方向の矛盾は ERROR、禁止領域への侵入は WARNING | [FIXED の配線前検査](validation/fixed.md) |
+| 自動配線 (AUTO) | 接続点の検証 (`INVALID_ENDPOINT`)、ELK への変換、`layout()`、失敗の分類 | [ELK Libavoid との接続](routing/libavoid.md)、[配線 (routing) の概要](routing/overview.md) |
+| 配線結果の検査 (AUTO) | 始点・終点が接続点と一致すること、水平・垂直であること、長さ 0 でない区間があること、禁止領域の内部を通らないこと (出口規則で許容される区間を除く)、接続方向に合っていること | [経路の検証](routing/constraints.md)、[ELK Libavoid との接続](routing/libavoid.md) |
+| 業務検査、Scene 幾何検査 | 未解決参照、業務上の接続可否 / ラベルとの交差、重なり、はみ出し | validation (`SemanticValidator`、`GeometryValidator`)、scene |
+
+## その他のパッケージ
+
+- `validation` の `SemanticValidator`、`GeometryValidator`。`Diagnostic` などの型は使える。
+- `layout`。文字計測、改行、タスク寸法、Pool・Lane の整列、ラベル領域、接続点 (未指定の接続方向) の確定。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
+- `scene`。配置と配線の結果を矩形・円・文字・アイコン・折れ線へ組み立てる。描画順は Category、Position、Layer、ID の順 (ADR-0002 決定7)。
+- `render`。Scene を SVG などへ変換する。
+- `diagram`。図ごとの表示指定、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向。
+- `registry`、`process`。台帳の定義、プロセス内の出現と流れ。座標やフォントを Process に入れない。
+- `application`。配線方式の振り分け、FIXED の Scene への渡し方、VIA の未対応判定、検証で停止する条件。
+- `cli`。コマンド、引数、出力形式、終了コード。
+
+## 関連資料
+
+- [エンジン設計の索引](README.md)、[文書・コメント規約](documentation-policy.md)。
+- [エンジン開発ガイド](../../../engine/README.md) の「2. パッケージの責務」「3. 処理順と依存方向」(パッケージ全体の責務と処理順の図)、「6. 現在の実装状況」(ビルド・試験のコマンド、確認済み環境)。
+- ADR-0001 (責務と依存方向)、ADR-0002 決定7・10 (描画順、振り分け)、ADR-0006 決定5 (判定の場所)、ADR-0009 決定12 (validation の依存)、ADR-0010 決定5 (検査処理の分割)。

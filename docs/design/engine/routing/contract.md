@@ -1,0 +1,129 @@
+# 配線の入出力と公開契約 (routing)
+対象　`io.github.tsuyoshioiwa.pdk.routing` パッケージのうち `RouteConstraints` ([経路の検証](constraints.md) に別記) を除く公開型と、パッケージ私有の `Identifiers`・`Margins`。呼び出し方は利用者向けの [配線 (routing) の概要](overview.md)、処理の流れと各型の責務の位置付けは [配線 (routing) 開発者向け](developer-guide.md)。
+[エンジン設計の索引](../README.md) へ戻る。
+
+## 責務と境界
+
+- 呼び出し側は application。配線方式 (AUTO / VIA / FIXED) の振り分けは application が行い、routing は現行実装では AUTO だけを受け持つ (ADR-0002 決定10)。VIA は設計上は routing が受け持つ (ADR-0012・0013) が未実装で、現行は routing を呼ぶ前に application が `UNSUPPORTED_CONSTRAINT` として集約する。
+- routing は「接続点を持てるか」だけを知り、何を接続先にできるか (業務上の接続可否) は呼び出し側が決めて渡す。
+- 外部ライブラリ固有の型 (`ElkNode`、`ElkPort` など) は `routing.libavoid` に閉じ、このパッケージの外へ出さない。`RouteConstraints` は配線エンジンに依存しない。
+- 座標系は図全体。レーン相対座標を使う場合は layout が geometry の変換で揃え、routing は親コンテナをたどって再加算しない。
+- 依存方向は geometry のみ。[ELK Libavoid との接続](libavoid.md) がこのパッケージの `EdgeRouter` を実装する。
+
+## 契約
+
+### 配線の単位 (`EdgeRouter`)
+
+`RoutingResult route(RoutingRequest request)`。グラフ (図) 単位で配線を依頼する。辺同士の重複・交差・間隔、同じ接続点から出る辺の整理は辺の間の関係だからである (ADR-0002 決定3)。
+
+- 入力のノード座標・寸法を変更しない。
+- `RoutingResult.Completed` を返すときは、入力 `edges` の各エッジについて同じ ID の結果をちょうど 1 件、入力と同じ順序で返す。入力にない ID、重複 ID を含めない。応答からではなく入力の辺一覧から結果を組み立てる。
+- 配線処理自体が完了しなかった場合はグラフ全体の失敗 1 件で返し、個別の結果は返さない。
+- `edges` が空なら外部プロセスを起動せず、結果なしの `Completed` を返す。
+- 失敗を直線や空の経路で黙って置き換えない。未対応の指定や充足できない制約も黙って無視しない。
+- `request` が null なら `NullPointerException`。null は返さない。
+
+### 図形 (`RoutingShape`、`Node`、`Obstacle`)
+
+sealed interface `RoutingShape` の下に、接続点を持てる `Node(NodeId id, Rect body, double margin)` と接続点を持てない `Obstacle(String id, Rect body, double margin)` を置く (ADR-0006 決定1)。
+
+- 種類を型で分けるので、ラベルや見出しの ID を `Endpoint.nodeId` に指定しても文字列の一致だけで受理されず、そのエッジは `INVALID_ENDPOINT` になる。
+- 本体 `body()` と余白 `margin()` は別に持つ。余白は有限で 0 以上 (`Margins.requireValid`)、本体の四周への一様な幅で、経路が本体から最低限離れる距離 (最低保証距離、硬い制約)。呼び出し側は余白を矩形に加算しない。
+- 禁止領域 `forbidden()` = `body().expand(margin())`。この default メソッドが唯一の計算箇所で、呼ぶたびに新しい矩形を作る。要求ごとに図形について 1 回だけ計算し (`RouteConstraints.forbiddenAreas`)、辺間で使い回す。
+- `diagnosticId()` は診断文言に使う要素 ID。`Node` は `NodeId.value()`、`Obstacle` は `id`。`RoutingRequest` 内で `Node` と `Obstacle` をまたいで一意。
+- `Obstacle` は外部ラベル、Pool・Lane の見出しなど。Pool・Lane の内部は配線に使うため、コンテナ全体は登録しない。
+- `Node` の Javadoc が示す経路の規則 (自分の接続ノードの余白は接続点から指定方向へ直進して抜けるまでの区間だけ通過できる) の判定は `RouteConstraints` ([経路の検証](constraints.md))。
+
+### 接続点 (`Endpoint`、`NodeId`)
+
+`Endpoint(NodeId nodeId, Point position, Side side)`。routing へ渡す時点で位置と向きが確定している。diagram では任意指定、未指定なら layout が決める。routing は解決済みの値だけを受け持ち、角の接続点の曖昧さを持ち込まない (ADR-0002 決定6)。向きは「その接続点から出る方向」だけで、その後の経路は別の制約。
+
+- `TOLERANCE` = 1e-6 px。辺上の判定と、経路の始点・終点と接続点の一致の比較で使う。規則はこの型に 1 箇所で置き、AUTO の配線前検証 (`EndpointValidator`) と FIXED の検査 (`FixedEndChecker`) が同じ規則を使う (ADR-0009)。
+- `isOnEdge(Rect body)` は接続点が本体 `body` の `side` 側の辺上にあるか。余白は含めない (余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる)。角の点は隣接するどちらの辺にも属するので、指定された `side` を優先する。
+- `matches(Point)` は X・Y ともに `TOLERANCE` 内で一致するか。座標を丸めたり置き換えたりはしない。
+- `NodeId(String value)`、`EdgeId(String value)` は空白 (null または `String.isBlank()`) を認めない。null は `NullPointerException`、空・空白のみは `IllegalArgumentException` (`Identifiers.requireNonBlank`)。
+
+### 要求 (`RoutingRequest`、`RouteRequest`)
+
+`RoutingRequest(List<? extends RoutingShape> shapes, List<RouteRequest> edges, List<FixedRoute> fixedRoutes)`。
+
+- 3 つのリストは不変コピー。null のリスト、null の要素を拒否する。
+- 構築時には呼び出し側の誤りだけを拒否する。メッセージで発生箇所を区別する。
+  - 種類をまたぐ重複する図形 ID (`duplicate shape id: …`)
+  - `edges` 内の重複するエッジ ID (`duplicate edge id in edges: …`)
+  - `edges` と `fixedRoutes` の両方にあるエッジ ID (`edge id used both in edges and fixedRoutes: …`)
+  - `fixedRoutes` 内の重複するエッジ ID (`duplicate edge id in fixedRoutes: …`)
+- 個々のエッジの接続点が正しいかはここでは判定せず、配線処理がそのエッジだけの失敗 (`INVALID_ENDPOINT`) として返す。
+- 図形の ID と辺の ID は別々の名前空間。`Node` `A` と `EdgeId` `A` は共存する。予約語はなく、`__pdk_`、`__via__`、`#`、`~` を含む ID も受理する。文字列の比較は `String.equals` で、正規化・trimming をしない (ADR-0011 決定1〜4)。
+- `nodesById()` は接続点を持てる `Node` だけを ID で引く不変の `Map<NodeId, Node>`。`Obstacle` は含まれない。順序は `shapes()` の並び。呼び出すたびに組み立てるので、辺ごとではなく要求ごとに 1 回呼ぶ。
+- `RouteRequest(EdgeId edgeId, Endpoint source, Endpoint target)` は AUTO で経路を求めるエッジ 1 本。設計では第 4 引数 `List<Point> viaPoints` が加わる (空なら AUTO、空でなければ VIA。3 引数のコンストラクターは残す。ADR-0012 決定1)。現行実装は 3 引数。
+
+### 固定経路 (`FixedRoute`)
+
+`FixedRoute(EdgeId edgeId, Polyline route)`。利用者が全折れ点を指定した固定経路 (FIXED)。`RoutingRequest.fixedRoutes()` に登録する型。設計上は自動配線の回避対象だが、`LibavoidEdgeRouter` は配線に使わない (下記)。
+
+- 自動配線はこの経路を変更しない。固定経路は AUTO の `edges` には加えず、配線を通さない。
+- この型は辺 ID と点列だけなので、接続先や接続方向の指定有無は分からない。経路が成立するかは両端の接続情報を添えた `validation.FixedEdge` で `validation.FixedRouteValidator` に検査する ([FIXED の配線前検査](../validation/fixed.md))。
+- `LibavoidEdgeRouter` は `fixedRoutes` を配線に使わない (ADR-0003 決定7。[ELK Libavoid との接続](libavoid.md))。
+
+### 結果 (`RoutingResult`、`RouteResult`)
+
+sealed interface `RoutingResult` (`Completed`、`Failed`) と sealed interface `RouteResult` (`Routed`、`Failed`)。失敗の発生単位を 2 階層で分ける (ADR-0002 決定5)。
+
+| 状態 | 結果 |
+|---|---|
+| 全辺成功 | `Completed` + `Routed` のみ |
+| 一部失敗 | `Completed` + `Routed` / `Failed` の混在 |
+| 全辺が経路探索に失敗 | `Completed` + `Failed` のみ |
+| 配線処理自体が完了しない | `Failed` (エッジの数に関係なく 1 件) |
+
+- `Completed(List<RouteResult> results)` は不変。null のリスト・要素、結果内の重複エッジ ID を拒否する。与えた順序を保つ。`find(EdgeId)` は最初に一致する結果を `Optional` で返す。
+- `Completed` は配線処理が完了したことを表し、個々のエッジの成功までは保証しない。応答にエッジが欠落していても成功扱いにしない (欠落は経路探索失敗と確認できない限りグラフ全体の失敗)。`FixedRoute` はこの契約の対象外。
+- `RouteResult.Routed(EdgeId edgeId, Polyline route)`。始点は接続元、終点は接続先の接続点に一致する。設計では VIA の警告 `List<RouteWarning> warnings` が第 3 引数に加わる (ADR-0012 決定14)。現行実装は 2 引数。
+- `RouteResult.Failed(EdgeId edgeId, RouteFailureKind kind, String reason)`、`RoutingResult.Failed(RoutingFailureKind kind, String reason)`。種別と空白でない理由が必須。失敗を直線や空の経路で表さない。受け取り側はパターンマッチで成功と失敗を区別する。
+- `RoutingResult.Failed` は個別結果を持たない。application が routing の呼び出し前に検出した診断 (VIA の未対応など) は、グラフ全体の `Failed` が返った場合でも捨てない (ADR-0002 決定5)。
+
+### パッケージ私有の検証 (`Identifiers`、`Margins`)
+
+`Identifiers.requireNonBlank(String, String)` は null を `NullPointerException`、空白を `IllegalArgumentException` として拒否し、値を返す。`Margins.requireValid(double)` は余白が有限で 0 以上であることを確かめ、値を返す。`EdgeId`、`NodeId`、`Obstacle`、`Node` が使う。
+
+## 守る条件
+
+処理を変更しても守る条件と、守らないと起きること。
+
+| 条件 | 守らないと起きること |
+|---|---|
+| 結果は入力の辺一覧から組み立てる。応答の並びは使わない。入力にない ID、重複 ID を含めない | 応答の並びは保証されず、呼び出し側が辺と結果を取り違える。1 辺 1 結果・入力順の契約が壊れる (ADR-0002 決定5) |
+| 入力のリスト、点列、図形は変更しない。返却経路の点列も正規化せず、点を削除・並べ替えしない | 呼び出し側が渡した図形と結果の経路が食い違い、再現性が失われる。意味のある点 (必須通過点など) が消える (ADR-0006 決定4) |
+| 本体と余白、元の図形と検証用の禁止領域 (`ForbiddenArea`) を混ぜない。検証は要求された余白そのもので行う | 余白は最低保証距離 (硬い制約)。検証用に別の矩形を作ると要求より近い経路を通す (ADR-0006 決定2・3) |
+| 禁止領域は `RoutingShape.forbidden()` の 1 箇所だけで計算する。呼び出し側は余白を矩形に加算しない | 余白が二重に広がる。接続点を余白込み矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる (ADR-0006 決定2) |
+| 接続点の辺上の判定と一致の比較の規則は `Endpoint` の 1 箇所 (許容 `TOLERANCE`) | AUTO と FIXED で同じ接続点が別の判定になり、AUTO で配線できた接続点が FIXED で ERROR になる (ADR-0009) |
+
+## エラーの種別と文言
+
+失敗はグラフ全体 (`RoutingFailureKind`) とエッジ単位 (`RouteFailureKind`) の 2 階層。種別は機械可読にし、未対応の指定や充足できない制約を黙って無視しない。
+
+| 種別 | 単位 | 意味 | `LibavoidEdgeRouter` が返すか |
+|---|---|---|---|
+| `EXECUTABLE_MISSING` | グラフ | ネイティブ実行ファイルが見つからない、または展開できない | 返す (分類規則のみで固定) |
+| `START_FAILED` | グラフ | プロセスを起動できなかった。実行権限や依存ライブラリの欠落など | 返す (分類規則のみで固定) |
+| `TIMEOUT` | グラフ | 期限内に応答がなかった | 返す |
+| `ABNORMAL_EXIT` | グラフ | プロセスが異常終了した | 返す (分類規則のみで固定) |
+| `PROTOCOL_ERROR` | グラフ | 応答を解読できない。書式の不正、終了マーカーの欠落など | 返す |
+| `NO_ROUTE` | 辺 | 経路探索の結果、このエッジの経路が見つからなかった。応答欠落とは意味が異なる | 返さない。libavoid は経路を見つけられないとき障害物を横切る直線を返すため、`UNSATISFIABLE_CONSTRAINT` として検出される (ADR-0003 決定3) |
+| `INVALID_ENDPOINT` | 辺 | 接続点が不正。ノードが図形にない、接続元・接続先が接続点を持てない要素 (`Obstacle`) を指している、接続点がノードの本体の指定の向きの辺上にない | 返す |
+| `UNSATISFIABLE_CONSTRAINT` | 辺 | 制約を充足する経路がない。返った経路が禁止領域を横切る、接続方向に合わない | 返す |
+| `UNSUPPORTED_CONSTRAINT` | 辺 | 未対応の指定。現行実装では VIA が該当し、application が配線を呼ぶ前に判定して同じ種別で集約する。設計では VIA を扱えない `EdgeRouter` 実装だけが返す (ADR-0012 決定3) | 返さない |
+
+文言 (`reason`) の例と発生条件は [配線 (routing) の概要](overview.md#5-エラー仕様) と [ELK Libavoid との接続](libavoid.md#エラーの種別と文言)。
+
+## 備考
+
+- 図形と辺の同名 (`Node` `A` と `EdgeId` `A` の共存)、予約語なし (`__pdk_`、`__via__`、`#`、`~` を含む ID の受理) は本番コードで確認できるが、恒久の試験はない。確認に使った一時試験は出力を記録して削除した ([エンジン開発ガイド](../../../../engine/README.md) の「ID の採番・名前空間・互換性 (10)」)。
+- `Obstacle.id` は `String`、`Node.id` は `NodeId` と型が非対称 (ADR-0006 決定1)。`Endpoint.nodeId` は `NodeId` なので、`Obstacle` を指すかどうかは `diagnosticId()` と `value()` の文字列比較になる (`EndpointValidator.unresolvedReason`、`FixedEndChecker.resolveAndLocate`)。
+
+## 関連資料
+
+- [配線 (routing) の概要](overview.md) (利用者向け。呼び出し方、エラーの一覧)、[配線 (routing) 開発者向け](developer-guide.md) (内部の構成、処理フロー、守る条件)、[経路の検証](constraints.md) (`RouteConstraints`)、[ELK Libavoid との接続](libavoid.md) (`EdgeRouter` の実装)、[FIXED の配線前検査](../validation/fixed.md) (`Endpoint` の共有)、[座標と経路の値](../geometry.md)。
+- ADR-0002 決定1・2・3・5・6・9・10 (配線方式、結果の契約、接続点の向き)、ADR-0003 決定3・7 (`NO_ROUTE` を返さない、固定経路を渡さない)、ADR-0006 決定1〜3 (図形の型分離、本体と余白、最低保証距離)、ADR-0009 (`Endpoint.isOnEdge` / `matches` の共有)、ADR-0011 決定1〜4・8 (ID の名前空間、比較、予約語なし、ELK の identifier)、ADR-0012・0013 (VIA の設計。`RouteRequest` の `viaPoints`、`Routed` の警告、失敗の種別)。
+- [エンジン開発ガイド](../../../../engine/README.md) の「実装済みの動作」「決定済みで未実装の仕様 (ADR-0002)」「ID の採番・名前空間・互換性 (10)」「VIA の設計 (11)」。
