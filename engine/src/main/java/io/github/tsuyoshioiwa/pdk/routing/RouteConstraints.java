@@ -19,8 +19,10 @@ import java.util.Optional;
  * 扱い (失敗にするか診断として報告するか) は呼び出し側の責務。線分と矩形の交差と矩形の拡張は geometry のままで、
  * ここでは呼ぶだけである。
  *
- * <p>この判定は AUTO の返却経路を前提とし、区間の向きを成分の大きい方の軸で決める (直交していない応答は
- * 検証の前に {@code PROTOCOL_ERROR} になる)。斜線と任意の角度の折れを許容する FIXED の固定経路の検査
+ * <p>この判定は AUTO の返却経路を前提とし、区間の向きを成分の大きい方の軸で決める (許容誤差
+ * {@code Polyline.ORTHOGONAL_TOLERANCE} を超えて直交していない応答は、検証の前にグラフ全体の
+ * {@code PROTOCOL_ERROR} になる。許容内のずれで両軸に成分を持つ区間は、成分の大きい方の軸の向きとして扱う。
+ * 同値のときは X 軸を優先する)。斜線と任意の角度の折れを許容する FIXED の固定経路の検査
  * (validation) は、このクラスの {@link #forbiddenAreas} (禁止領域の計算) と geometry の内部交差の判定を
  * 再利用するが、{@link #check} の向きと出口の走査は使わない (ADR-0009)。
  *
@@ -62,6 +64,11 @@ public final class RouteConstraints {
      */
     public record ForbiddenArea(RoutingShape shape, Rect forbidden) {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code shape} または {@code forbidden} が null の場合
+         */
         public ForbiddenArea {
             Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(forbidden, "forbidden");
@@ -105,6 +112,11 @@ public final class RouteConstraints {
         /** 違反なし。 */
         public static final Violations NONE = new Violations(List.of(), List.of(), false);
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code crossedIds} または {@code directions}、またはその要素が null の場合
+         */
         public Violations {
             crossedIds = List.copyOf(crossedIds);
             directions = List.copyOf(directions);
@@ -118,7 +130,12 @@ public final class RouteConstraints {
 
     /**
      * 図形ごとの禁止領域を、図形の入力順で返す。{@code forbidden()} は呼び出すたびに矩形を作るので、
-     * 要求についてこのメソッドを 1 回だけ呼び、結果を全辺で使い回す。
+     * 要求についてこのメソッドを 1 回だけ呼び、結果を全辺で使い回す。AUTO の検証 ({@link #check}) と
+     * FIXED の検査 (validation) が同じ計算を共有する (ADR-0006 決定2、ADR-0009)。
+     *
+     * @param shapes 図形の一覧。変更しない
+     * @return 図形ごとの禁止領域 ({@link RoutingShape#forbidden()} = 本体 + 余白)。入力順。不変
+     * @throws NullPointerException {@code shapes} またはその要素が null の場合
      */
     public static List<ForbiddenArea> forbiddenAreas(List<? extends RoutingShape> shapes) {
         Objects.requireNonNull(shapes, "shapes");
@@ -138,6 +155,7 @@ public final class RouteConstraints {
      * @param areas 図形ごとの禁止領域 ({@link #forbiddenAreas})
      * @return 違反の一覧。制約を満たしていれば {@link Violations#isEmpty()} が {@code true}。長さ 0 でない区間が
      *         一つもない経路は {@link Violations#noEffectiveSegment()} が {@code true} になる (向きは判定しない)
+     * @throws NullPointerException {@code edge}、{@code route} または {@code areas} が null の場合
      */
     public static Violations check(RouteRequest edge, Polyline route, List<ForbiddenArea> areas) {
         Objects.requireNonNull(edge, "edge");

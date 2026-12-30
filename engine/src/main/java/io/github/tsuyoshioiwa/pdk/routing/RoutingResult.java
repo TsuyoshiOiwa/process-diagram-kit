@@ -14,12 +14,17 @@ import java.util.Set;
  *
  * <p>表せる状態は次のとおり。
  * <table>
+ *   <caption>配線結果の状態と、グラフ全体・エッジ単位の結果の対応</caption>
  *   <tr><th>状態</th><th>結果</th></tr>
  *   <tr><td>全辺成功</td><td>Completed + Routed のみ</td></tr>
  *   <tr><td>一部失敗</td><td>Completed + Routed / Failed の混在</td></tr>
  *   <tr><td>全辺が経路探索に失敗</td><td>Completed + Failed のみ</td></tr>
- *   <tr><td>配線エンジン自体が異常終了</td><td>Failed</td></tr>
+ *   <tr><td>配線処理自体が完了しない (実行ファイルの欠落、起動失敗、応答停止、異常終了、解読失敗)</td>
+ *       <td>Failed 1 件 (エッジの数に関係なく、個別結果なし)</td></tr>
  * </table>
+ *
+ * <p>呼び出し側は {@code kind} で処理を分岐する。{@code reason} は診断のための文言であり、
+ * 文言に依存した処理分岐はしない (文言は変わり得る)。
  */
 public sealed interface RoutingResult permits RoutingResult.Completed, RoutingResult.Failed {
 
@@ -36,6 +41,12 @@ public sealed interface RoutingResult permits RoutingResult.Completed, RoutingRe
      */
     record Completed(List<RouteResult> results) implements RoutingResult {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code results} またはその要素が null の場合
+         * @throws IllegalArgumentException 結果内に同じエッジ ID が重複している場合
+         */
         public Completed {
             results = immutableCopy(results);
             Set<EdgeId> seen = new HashSet<>();
@@ -47,7 +58,11 @@ public sealed interface RoutingResult permits RoutingResult.Completed, RoutingRe
             }
         }
 
-        /** 指定したエッジの結果を返す。 */
+        /**
+         * 指定したエッジの結果を返す。結果はエッジごとに高々 1 件なので、一致は最初の 1 件だけである。
+         *
+         * @throws NullPointerException {@code edgeId} が null の場合
+         */
         public Optional<RouteResult> find(EdgeId edgeId) {
             Objects.requireNonNull(edgeId, "edgeId");
             return results.stream().filter(r -> r.edgeId().equals(edgeId)).findFirst();
@@ -63,13 +78,20 @@ public sealed interface RoutingResult permits RoutingResult.Completed, RoutingRe
     }
 
     /**
-     * 配線処理自体が完了しなかったことを表す。
+     * 配線処理自体が完了しなかったことを表す。個別の {@link RouteResult} は持たない。
      *
      * @param kind   グラフ全体の失敗の種別
-     * @param reason 失敗の理由。原因を特定できる内容にする
+     * @param reason 失敗の理由。原因を特定できる内容にする。診断のための文言であり、呼び出し側は
+     *               {@link #kind()} で分岐し、この文言に依存した処理分岐はしない
      */
     record Failed(RoutingFailureKind kind, String reason) implements RoutingResult {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code kind} または {@code reason} が null の場合
+         * @throws IllegalArgumentException {@code reason} が空白の場合
+         */
         public Failed {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(reason, "reason");

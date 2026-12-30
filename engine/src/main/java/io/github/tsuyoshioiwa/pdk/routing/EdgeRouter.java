@@ -4,12 +4,16 @@ package io.github.tsuyoshioiwa.pdk.routing;
  * グラフ単位で自動配線を行う。確定済みのノードは動かさない。
  *
  * <p>配線方式は3つに分け、このインターフェースが担うのは自動配線 (AUTO) だけである
- * (ADR-0002)。
+ * (ADR-0002)。現行実装は AUTO のみに対応する。
  * <ul>
  *   <li>AUTO -- 利用者は接続元・接続先を指定し、全経路を決める。このインターフェースの仕事。</li>
- *   <li>VIA -- 利用者が必須通過点を指定し、通過点間を自動配線する。将来の要件。現時点では未対応。</li>
- *   <li>FIXED -- 利用者が全折れ点を指定する。自動配線の対象外で、{@link FixedRoute} として
- *       他の辺の回避対象に渡す。</li>
+ *   <li>VIA -- 利用者が必須通過点を指定し、通過点間を自動配線する。このインターフェースが担当することが
+ *       決定している (ADR-0012・0013) が、本番実装には未反映。現行の {@link RouteRequest} は経由点を保持できず、
+ *       経由点の指定された辺に {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT UNSUPPORTED_CONSTRAINT} を
+ *       返す手段もない。</li>
+ *   <li>FIXED -- 利用者が全折れ点を指定する。自動配線の対象外で、{@link FixedRoute} として渡す。
+ *       設計上は他の辺の回避対象 (ADR-0002 決定10) だが、現行の {@code LibavoidEdgeRouter} は配線に使わない
+ *       (ADR-0003 決定7)。</li>
  * </ul>
  *
  * <p>実装の規則 (ADR-0002)。

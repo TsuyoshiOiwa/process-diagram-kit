@@ -7,9 +7,17 @@ import java.util.Objects;
  *
  * <p>始点と終点が同じ長さ 0 の線分も許す (外部ライブラリの出力に含まれ得るため)。
  * この型は業務プロセスやBPMNについて知らない。
+ *
+ * @param from 始点
+ * @param to   終点
  */
 public record Segment(Point from, Point to) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code from} または {@code to} が null の場合
+     */
     public Segment {
         Objects.requireNonNull(from, "from");
         Objects.requireNonNull(to, "to");

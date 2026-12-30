@@ -24,16 +24,29 @@ import java.util.Set;
  * 重複するエッジID、自動配線と固定経路の両方に含まれるエッジ)。個々のエッジの接続点が正しいかは
  * 配線処理が判定し、そのエッジだけの失敗として返す。
  *
+ * <p>図形の ID と辺の ID は別々の名前空間である。{@link Node} {@code A} と {@link EdgeId} {@code A} は共存する。
+ * 予約語はなく、比較は {@link String#equals} だけである (ADR-0011 決定1〜4)。
+ *
  * @param shapes      自動配線の辺が通ってはいけない領域を持つ図形。接続点を持つノードを含む。不変。
  *                    {@code Node} だけ、{@code Obstacle} だけのリストも渡せる
  * @param edges       自動配線するエッジ。結果はこの順序で1件ずつ返る。不変
- * @param fixedRoutes 自動配線の対象外の固定経路。他の辺の回避対象として渡す。不変
+ * @param fixedRoutes 自動配線の対象外の固定経路。設計上は他の辺の回避対象 (ADR-0002 決定10) だが、
+ *                    現行の {@code LibavoidEdgeRouter} は配線に使わず、指定しても配線結果は変わらない
+ *                    (ADR-0003 決定7)。エッジ ID の重複検査には使う。不変
  */
 public record RoutingRequest(
         List<? extends RoutingShape> shapes,
         List<RouteRequest> edges,
         List<FixedRoute> fixedRoutes) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException リスト、またはその要素が null の場合
+     * @throws IllegalArgumentException 図形 ID が種類をまたいで重複している場合、{@code edges} 内のエッジ ID が
+     *         重複している場合、{@code edges} と {@code fixedRoutes} の両方に同じエッジ ID がある場合、
+     *         {@code fixedRoutes} 内のエッジ ID が重複している場合
+     */
     public RoutingRequest {
         shapes = immutableCopy(shapes, "shapes");
         edges = immutableCopy(edges, "edges");

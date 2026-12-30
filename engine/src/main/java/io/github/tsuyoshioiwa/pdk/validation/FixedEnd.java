@@ -24,21 +24,39 @@ import java.util.Optional;
  * <p>固定点列から期待座標を作ったり、最寄りノードを推定したりしない。期待される接続点はこの型で明示される。
  *
  * @param endpoint          接続点。ノード ID・確定した位置・解決済みの辺
- * @param explicitDirection 利用者が明示した接続方向。未指定なら空
+ * @param explicitDirection 利用者が明示した接続方向。未指定なら空 ({@code Optional.empty()})
  */
 public record FixedEnd(Endpoint endpoint, Optional<Side> explicitDirection) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code endpoint} または {@code explicitDirection} が null の場合
+     */
     public FixedEnd {
         Objects.requireNonNull(endpoint, "endpoint");
         explicitDirection = Objects.requireNonNull(explicitDirection, "explicitDirection");
     }
 
-    /** 接続方向を明示した端を作る。明示した方向は解決済みの辺 ({@code endpoint.side()}) と違ってもよい (角の指定)。 */
+    /**
+     * 接続方向を明示した端を作る。明示した方向は解決済みの辺 ({@code endpoint.side()}) と違ってもよい (角の指定)。
+     *
+     * @param endpoint  接続点
+     * @param direction 利用者が明示した接続方向
+     * @return 明示方向を持つ端
+     * @throws NullPointerException {@code endpoint} または {@code direction} が null の場合
+     */
     public static FixedEnd explicit(Endpoint endpoint, Side direction) {
         return new FixedEnd(endpoint, Optional.of(direction));
     }
 
-    /** 接続方向を明示しない端を作る。{@code endpoint.side()} は layout が決めた辺である。 */
+    /**
+     * 接続方向を明示しない端を作る。{@code endpoint.side()} は layout が決めた辺である。
+     *
+     * @param endpoint 接続点
+     * @return 明示方向のない端
+     * @throws NullPointerException {@code endpoint} が null の場合
+     */
     public static FixedEnd unspecified(Endpoint endpoint) {
         return new FixedEnd(endpoint, Optional.empty());
     }

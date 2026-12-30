@@ -7,9 +7,17 @@ import java.util.Objects;
  *
  * <p>原点は左上、右が正のX、下が正のY、単位は図内のpx。座標値は有限値のみを受け付ける。
  * この型は業務プロセスやBPMNについて知らない。
+ *
+ * @param x X 座標 (px)。有限値
+ * @param y Y 座標 (px)。有限値
  */
 public record Point(double x, double y) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws IllegalArgumentException {@code x} または {@code y} が有限でない場合
+     */
     public Point {
         requireFinite(x, "x");
         requireFinite(y, "y");

@@ -29,9 +29,19 @@ import java.util.Objects;
  */
 public record Endpoint(NodeId nodeId, Point position, Side side) {
 
-    /** 座標比較の許容誤差 (px)。辺上の判定と、経路の始点・終点と接続点の一致の比較で使う。 */
+    /**
+     * 座標比較の許容誤差 (px)。辺上の判定 ({@link #isOnEdge(Rect)}) と、経路の始点・終点と接続点の一致の比較
+     * ({@link #matches(Point)}) で使う。AUTO の配線前検証と FIXED の検査が同じ規則を共有する (ADR-0009)。
+     * この許容値は、FIXED の同一直線の判定 ({@code FixedRouteValidator.COLLINEARITY_TOLERANCE}) など、
+     * 意味が違う比較には使わない (ADR-0010 決定6)。
+     */
     public static final double TOLERANCE = 1e-6;
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code nodeId}、{@code position} または {@code side} が null の場合
+     */
     public Endpoint {
         Objects.requireNonNull(nodeId, "nodeId");
         Objects.requireNonNull(position, "position");

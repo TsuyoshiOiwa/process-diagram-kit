@@ -34,6 +34,7 @@ import java.util.Set;
  * <h2>判定と重大度</h2>
  * 重大度は {@link DiagnosticCode} が持つ。検査処理は {@link Diagnostic#of} で診断を生成する。
  * <table>
+ *   <caption>判定と重大度 (コードの一覧)。重大度は DiagnosticCode が持つ</caption>
  *   <tr><th>条件</th><th>重大度</th><th>コード</th></tr>
  *   <tr><td>接続先のノード ID が図形の一覧にない</td><td>ERROR</td><td>{@code FIXED_END_UNRESOLVED}</td></tr>
  *   <tr><td>接続先が接続点を持てない要素 (ラベル・見出し) を指す</td><td>ERROR</td><td>{@code FIXED_END_NOT_CONNECTABLE}</td></tr>
@@ -71,6 +72,7 @@ import java.util.Set;
  * 辺に沿う移動や内向きの移動は明示方向と矛盾する (ERROR)。方向が未指定の端には報告しない。
  *
  * <table>
+ *   <caption>明示方向と、最初 (最後) の有効区間の変位の許容条件</caption>
  *   <tr><th>明示方向</th><th>許容条件</th></tr>
  *   <tr><td>EAST</td><td>dx &gt; 0</td></tr>
  *   <tr><td>WEST</td><td>dx &lt; 0</td></tr>
@@ -98,6 +100,13 @@ public final class FixedRouteValidator {
      * 1e-9 は約 1e-9 rad で、倍精度の丸め誤差 (座標 100 程度で 1e-14 程度のずれ) より十分大きく、
      * 目視できる折れ (0.01 rad 程度) より十分小さい。座標差の誤差伝播に基づく方式との比較は
      * {@code FixedRouteCollinearityEvaluationTest} と {@code engine/README.md} (ADR-0010)。
+     *
+     * <p>既知の制約 (ADR-0010「適用条件」)。角度による相対許容なので、変位そのものの丸め誤差は考慮しない。
+     * 変位 |a| が ulp(座標) / 1e-9 ≈ 座標 × 1〜2e-7 より短い区間があるときは、数学的に同一直線でも折れと判定して
+     * 誤警告 ({@code FIXED_FORBIDDEN_AREA_INTRUSION}、WARNING) になることがある (座標 1000 で 1.1e-4 px、
+     * 9000 で 1.8e-3 px 程度の区間。通常の図の座標でも短い区間があれば起こる)。WARNING なので ERROR にはならず、
+     * 描画対象からも除かれず、描画結果も変わらない。方向の外向き成分、端点一致、矩形内部への侵入に、
+     * この許容値は使わない (ADR-0010 決定6)。
      */
     public static final double COLLINEARITY_TOLERANCE = 1e-9;
 
@@ -141,6 +150,13 @@ public final class FixedRouteValidator {
      */
     public record Request(String diagramId, List<? extends RoutingShape> shapes, List<FixedEdge> edges) {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code diagramId} が null の場合、リストまたはその要素が null の場合
+         * @throws IllegalArgumentException {@code diagramId} が空白の場合、図形 ID が種類をまたいで重複している場合、
+         *         エッジ ID が重複している場合
+         */
         public Request {
             diagramId = requireNonBlank(diagramId, "diagramId");
             shapes = immutableCopy(shapes, "shapes");
@@ -172,6 +188,12 @@ public final class FixedRouteValidator {
      */
     public record EdgeValidation(FixedEdge edge, List<Diagnostic> diagnostics) {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code edge}、{@code diagnostics} またはその要素が null の場合
+         * @throws IllegalArgumentException 診断の辺 ID が {@code edge.edgeId()} と異なる場合
+         */
         public EdgeValidation {
             Objects.requireNonNull(edge, "edge");
             diagnostics = immutableCopy(diagnostics, "diagnostics");
@@ -208,8 +230,11 @@ public final class FixedRouteValidator {
         private final Map<EdgeId, List<Diagnostic>> byEdgeId;
 
         /**
+         * 辺ごとの結果から検査結果を組み立てる。リストは不変コピーを持つ。各アクセサーはこの結果から導かれる。
+         *
          * @param diagramId       図の ID。空白でない
          * @param edgeValidations 入力順の辺ごとの結果。エッジ ID は一意。各診断の図 ID は {@code diagramId} と一致
+         * @throws NullPointerException {@code diagramId}、リストまたはその要素が null の場合
          * @throws IllegalArgumentException 図 ID が空白、エッジ ID が重複、他の図の診断が混ざっている場合
          */
         public Result(String diagramId, List<EdgeValidation> edgeValidations) {
@@ -287,7 +312,10 @@ public final class FixedRouteValidator {
             return false;
         }
 
-        /** 指定した辺の診断だけを返す。索引で引く。結果にない辺 ID なら空。 */
+        /** 指定した辺の診断だけを返す。索引で引く。結果にない辺 ID なら空。
+         *
+         * @throws NullPointerException {@code edgeId} が null の場合
+         */
         public List<Diagnostic> diagnosticsFor(EdgeId edgeId) {
             Objects.requireNonNull(edgeId, "edgeId");
             return byEdgeId.getOrDefault(edgeId, List.of());

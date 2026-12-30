@@ -27,7 +27,7 @@ import java.util.Optional;
  * @param diagramId  図の ID
  * @param edgeId     エッジの ID
  * @param end        対象の端。端に関係しない検査 (有効な区間がない、禁止領域への侵入) では空
- * @param subjectIds 対象の要素 ID。図形の入力順。重複なし。対象がなければ空
+ * @param subjectIds 対象の要素 ID。図形の入力順。重複なし。対象がなければ空。不変コピーを持つ
  * @param message    原因。辺 ID と対象を含む、人が読める文言
  */
 public record Diagnostic(DiagnosticCode code, Severity severity, String diagramId, EdgeId edgeId,
@@ -36,6 +36,15 @@ public record Diagnostic(DiagnosticCode code, Severity severity, String diagramI
     /** 表示用の文面の区切り (全角スペース)。 */
     private static final String SEPARATOR = "\u3000";
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code code}、{@code severity}、{@code edgeId}、{@code end}、{@code subjectIds} が null の場合
+     *         ({@code subjectIds} の要素が null の場合も含む)
+     * @throws IllegalArgumentException {@code severity} が {@code code.severity()} と異なる場合、
+     *         {@code diagramId} または {@code message} が空白の場合 ({@code diagramId} と {@code message} が null の場合は
+     *         {@code NullPointerException})
+     */
     public Diagnostic {
         Objects.requireNonNull(code, "code");
         Objects.requireNonNull(severity, "severity");
@@ -60,6 +69,8 @@ public record Diagnostic(DiagnosticCode code, Severity severity, String diagramI
      * @param subjectIds 対象の要素 ID。なければ空
      * @param message    原因。空白でない
      * @return 重大度が {@code code.severity()} の診断
+     * @throws NullPointerException 引数または {@code subjectIds} の要素が null の場合
+     * @throws IllegalArgumentException {@code diagramId} または {@code message} が空白の場合
      */
     public static Diagnostic of(DiagnosticCode code, String diagramId, EdgeId edgeId, Optional<EdgeEnd> end,
             List<String> subjectIds, String message) {

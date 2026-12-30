@@ -19,6 +19,11 @@ import java.util.Objects;
  */
 public record FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd target) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException いずれかの引数が null の場合
+     */
     public FixedEdge {
         Objects.requireNonNull(edgeId, "edgeId");
         Objects.requireNonNull(route, "route");
@@ -28,7 +33,9 @@ public record FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd
 
     /**
      * 自動配線の回避対象として {@link io.github.tsuyoshioiwa.pdk.routing.RoutingRequest#fixedRoutes()} に渡す型。
-     * FIXED は AUTO の {@code edges} には加えない。
+     * 同じエッジ ID と同じ点列を持つ {@link FixedRoute} を返す (点列はコピーしない)。FIXED は AUTO の
+     * {@code edges} には加えない。現行の {@code LibavoidEdgeRouter} は {@code fixedRoutes} を配線に使わない
+     * (ADR-0003 決定7)。
      */
     public FixedRoute toFixedRoute() {
         return new FixedRoute(edgeId, route);

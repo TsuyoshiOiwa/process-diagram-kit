@@ -20,6 +20,12 @@ import java.util.Objects;
  */
 public record Node(NodeId id, Rect body, double margin) implements RoutingShape {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code id} または {@code body} が null の場合
+     * @throws IllegalArgumentException {@code margin} が有限でないか、負の場合
+     */
     public Node {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(body, "body");

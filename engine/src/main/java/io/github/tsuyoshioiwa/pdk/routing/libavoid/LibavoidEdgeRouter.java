@@ -60,14 +60,22 @@ import java.util.Optional;
  *       接続可ノードは本体を渡し (余白込みだと端点が動く)、{@code shapeBufferDistance} には接続可ノードの
  *       「余白 + 0.5」の最大値を明示する (余白 0 なら 0.5。0 は server が異常終了することがある)。
  *       接続できない禁止領域は、その余白がバッファを超える分だけ事前拡張して渡す ({@link ElkGraphMapper})。
- *       検証は要求された余白そのもので行い、探索は必ずそれより 0.5 以上離れる。</li>
+ *       検証は要求された余白そのもので行う。0.5 は探索用の調整値であり、返却経路の最低離隔距離として保証しない
+ *       (G より小さい距離で境界に近づく経路が実図で出るかは未確認)。</li>
  *   <li><b>固定経路は渡さない。</b> server プロトコルに固定経路を指定する指令がない。細い矩形の障害物として
- *       渡すと交差まで禁じられ、接続点に触れるときは経路が直線に退化することを確認したため、PoC では
- *       {@code fixedRoutes} を配線に使わない (設計判断は ADR に残す)。</li>
+ *       渡すと交差まで禁じられ、接続点に触れるときは経路が直線に退化することを確認したため、
+ *       {@code fixedRoutes} を配線に使わない (ADR-0003 決定7)。</li>
  * </ul>
  *
  * <p>失敗の分類は {@link LibavoidFailureClassifier}、接続点の検証は {@link EndpointValidator} による。
  * グラフ全体の失敗では個別の結果を返さない (ADR-0002 決定5)。
+ *
+ * <p>この実装が返す失敗の種別。グラフ全体は {@link RoutingFailureKind} の 5 種別。辺単位は
+ * {@link RouteFailureKind#INVALID_ENDPOINT} (配線の前) と {@link RouteFailureKind#UNSATISFIABLE_CONSTRAINT}
+ * (配線の後の検証) の 2 つ。{@link RouteFailureKind#NO_ROUTE} は返さない (ADR-0003 決定3。経路探索の失敗は
+ * 障害物を横切る直線として返り、{@code UNSATISFIABLE_CONSTRAINT} として検出される)。
+ * {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT} も返さない (現行は経由点の指定を受け付ける手段がない。
+ * VIA を扱えない実装がその辺に返す規則は ADR-0012 決定3 で決まっており、本実装には未反映)。
  *
  * <p>このクラスはスレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため)。
  * インスタンスは不変で、{@link #close()} は冪等。
@@ -99,7 +107,20 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
         this.processTimeout = Objects.requireNonNull(processTimeout, "processTimeout");
     }
 
-    /** プロセス期限だけを変えた別のインスタンスを返す。 */
+    /**
+     * プロセス期限だけを変えた別のインスタンスを返す。元のインスタンスは変わらない。
+     *
+     * <p>ELK へ渡す期限はミリ秒に変換し、0 以上 {@code Integer.MAX_VALUE} 以下に丸める (ミリ秒未満は切り捨て。
+     * 負数は 0、0.5ms は 0、10 秒は 10000、30 日は 2147483647)。期限切れの分類 ({@link LibavoidFailureClassifier}) は
+     * 丸める前の {@link Duration} と経過時間を比べるため、丸められた場合は ELK へ渡す期限と分類に使う期限が
+     * 一致しない。
+     *
+     * @param timeout 1 回の外部プロセスの起動から応答までの期限。{@code route()} の応答時間の上限ではない
+     *                (他のスレッドの配線を待つ時間は含まない)
+     * @return 期限だけが異なる新しいインスタンス
+     * @throws NullPointerException {@code timeout} が null の場合
+     * @throws ArithmeticException {@code timeout} がミリ秒で表せる範囲を超える場合 ({@link Duration#toMillis()} の制約)
+     */
     public LibavoidEdgeRouter withProcessTimeout(Duration timeout) {
         return new LibavoidEdgeRouter(invoker, timeout);
     }
@@ -117,7 +138,10 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
         }
     }
 
-    /** 配線に使ったプロセスを終了する。{@link #route(RoutingRequest)} のあとは常に呼ばれるので、通常は不要。 */
+    /**
+     * 配線に使ったプロセスを終了する。{@link #route(RoutingRequest)} のあとは常に呼ばれるので、通常は不要。
+     * 冪等であり、後始末に失敗しても例外は投げない。
+     */
     @Override
     public void close() {
         synchronized (LOCK) {

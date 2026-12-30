@@ -19,10 +19,15 @@ public sealed interface RouteResult permits RouteResult.Routed, RouteResult.Fail
      * 配線に成功したことを表す。
      *
      * @param edgeId エッジID
-     * @param route  経路。始点は接続元、終点は接続先の接続点に一致する
+     * @param route  経路。始点は接続元、終点は接続先の接続点に一致する。点列は不変で、正規化しない
      */
     record Routed(EdgeId edgeId, Polyline route) implements RouteResult {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code edgeId} または {@code route} が null の場合
+         */
         public Routed {
             Objects.requireNonNull(edgeId, "edgeId");
             Objects.requireNonNull(route, "route");
@@ -33,11 +38,18 @@ public sealed interface RouteResult permits RouteResult.Routed, RouteResult.Fail
      * 配線に失敗したことを表す。
      *
      * @param edgeId エッジID
-     * @param kind   失敗の種別
-     * @param reason 失敗の理由。原因と対象を特定できる内容にする
+     * @param kind   失敗の種別。呼び出し側はこの値で分岐する
+     * @param reason 失敗の理由。原因と対象を特定できる内容にする。診断のための文言であり、呼び出し側は
+     *               この文言に依存した処理分岐をしない (文言は変わり得る)
      */
     record Failed(EdgeId edgeId, RouteFailureKind kind, String reason) implements RouteResult {
 
+        /**
+         * コンストラクタ。
+         *
+         * @throws NullPointerException {@code edgeId}、{@code kind} または {@code reason} が null の場合
+         * @throws IllegalArgumentException {@code reason} が空白の場合
+         */
         public Failed {
             Objects.requireNonNull(edgeId, "edgeId");
             Objects.requireNonNull(kind, "kind");

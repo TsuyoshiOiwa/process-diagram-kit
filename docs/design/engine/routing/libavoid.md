@@ -17,7 +17,7 @@
 - `implements EdgeRouter, AutoCloseable`。インスタンスは不変。`DEFAULT_PROCESS_TIMEOUT` = 10 秒 (ELK の `processTimeout` の既定値)。`withProcessTimeout(Duration)` は期限だけを変えた別のインスタンスを返す。ELK へ渡す期限はミリ秒に変換し、0 以上 `Integer.MAX_VALUE` 以下に丸める (`timeoutMillis`)。負数 → 0、0.5ms → 0 (ミリ秒未満は切り捨て)、10 秒 → 10000、30 日 → 2147483647。失敗の分類 (`LibavoidFailureClassifier`) は変換前の `Duration` と経過時間を比べるため、丸められた場合は ELK へ渡す期限と分類に使う期限が一致しない (備考)。
 - スレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため、静的な排他 `LOCK` で `route` と `close` を直列化する)。
 - `route(RoutingRequest)` のたびに ELK のプロセスプールを破棄する (`finally` で `disposePool`。プロセス終了、一時ファイル削除、Watchdog スレッドの停止)。再現性を優先する (ADR-0003 決定1)。`close()` は冪等で、`route` のあとは通常不要。後始末の失敗 (`RuntimeException`) は配線結果に影響させない。
-- `COORDINATE_OFFSET` = 1000.0。グラフ全体に加える平行移動量 (下記)。
+- `COORDINATE_OFFSET` = 1000.0。グラフ全体に加える平行移動量 (下記)。パッケージ私有の定数 (`static final`。公開 API ではない)。
 
 ### ELK のグラフへの変換 (`ElkGraphMapper`)
 

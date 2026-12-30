@@ -8,12 +8,20 @@ import java.util.Objects;
  * 始点・折れ点・終点を順に並べた折れ線。配線結果の経路を表す。
  *
  * <p>点列は不変で、最低でも始点と終点の2点を含む。連続する同じ点はそのまま保持する。
+ *
+ * @param points 始点・折れ点・終点を順に並べた点列。2 点以上。不変コピーを持つ
  */
 public record Polyline(List<Point> points) {
 
     /** 直交判定で許容する誤差 (px)。外部ライブラリの出力には微小な誤差が含まれ得る。 */
     public static final double ORTHOGONAL_TOLERANCE = 1e-6;
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code points} またはその要素が null の場合
+     * @throws IllegalArgumentException 点数が 2 未満の場合
+     */
     public Polyline {
         Objects.requireNonNull(points, "points");
         points = List.copyOf(points);

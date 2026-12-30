@@ -23,6 +23,12 @@ import java.util.Objects;
  */
 public record Obstacle(String id, Rect body, double margin) implements RoutingShape {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code id} または {@code body} が null の場合
+     * @throws IllegalArgumentException {@code id} が空白のみの場合、{@code margin} が有限でないか負の場合
+     */
     public Obstacle {
         id = Identifiers.requireNonBlank(id, "id");
         Objects.requireNonNull(body, "body");

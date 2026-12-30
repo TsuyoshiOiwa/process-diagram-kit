@@ -8,9 +8,10 @@ import java.util.Objects;
  * 利用者が全折れ点を指定した固定経路 (配線方式 FIXED)。自動配線の回避対象として {@link RoutingRequest#fixedRoutes()}
  * に渡す型。
  *
- * <p>自動配線はこの経路を変更しない。他の辺はこの経路との重複や交差を極力避けるが、
- * 硬い禁止にはしない (線同士の交差を完全に禁じると配線不能になり得るため)。固定経路は AUTO の {@code edges}
- * には加えず、配線を通さない。
+ * <p>自動配線はこの経路を変更しない。設計上は、他の辺はこの経路との重複や交差を極力避け、硬い禁止には
+ * しない (ADR-0002 決定4。線同士の交差を完全に禁じると配線不能になり得るため)。現行の
+ * {@code LibavoidEdgeRouter} はこの経路を配線に渡さないため、回避はしない (下記)。固定経路は AUTO の
+ * {@code edges} には加えず、配線を通さない。
  *
  * <p><b>検査は配線の前に行う。</b> この型は辺 ID と点列だけを持つので、接続先や接続方向の指定有無は分からない。
  * 経路が成立するか、明示した接続方向と矛盾しないか、禁止領域 (本体 + 余白) を通らないかを検査するときは、
@@ -26,6 +27,11 @@ import java.util.Objects;
  */
 public record FixedRoute(EdgeId edgeId, Polyline route) {
 
+    /**
+     * コンストラクタ。
+     *
+     * @throws NullPointerException {@code edgeId} または {@code route} が null の場合
+     */
     public FixedRoute {
         Objects.requireNonNull(edgeId, "edgeId");
         Objects.requireNonNull(route, "route");
