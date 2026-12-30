@@ -41,7 +41,8 @@ sealed interface `RoutingShape` の下に、接続点を持てる `Node(NodeId i
 - `TOLERANCE` = 1e-6 px。辺上の判定と、経路の始点・終点と接続点の一致の比較で使う。規則はこの型に 1 箇所で置き、AUTO の配線前検証 (`EndpointValidator`) と FIXED の検査 (`FixedEndChecker`) が同じ規則を使う (ADR-0009)。
 - `isOnEdge(Rect body)` は接続点が本体 `body` の `side` 側の辺上にあるか。余白は含めない (余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる)。角の点は隣接するどちらの辺にも属するので、指定された `side` を優先する。
 - `matches(Point)` は X・Y ともに `TOLERANCE` 内で一致するか。座標を丸めたり置き換えたりはしない。
-- `NodeId(String value)`、`EdgeId(String value)` は空白 (null または `String.isBlank()`) を認めない。null は `NullPointerException`、空・空白のみは `IllegalArgumentException` (`Identifiers.requireNonBlank`)。
+- `NodeId(String value)`、`EdgeId(String value)` は空白 (null または `String.isBlank()`) を認めない。null は `NullPointerException`、空・空白のみは `IllegalArgumentException` (`Identifiers.requireNonBlank`)。`Obstacle(String id, ...)` の `id` も同じ検査を受ける。
+  - 「空白」は `String.isBlank()`、すなわち `Character.isWhitespace` が真になる文字 (ASCII の空白・タブ・改行、全角空白 U+3000 など) だけで構成される文字列である。ノーブレークスペース (U+00A0) のみ、ゼロ幅スペース (U+200B) のみの文字列はこの判定に含まれないので受理される。前後に空白を含む ID (`" A "` など) も受理され、trim も Unicode 正規化もしないので `" A "` と `"A"` は別の ID であり、図形 ID の重複検査も別々に通る。等価性は `String.equals` だけである (ADR-0011 決定2)。
 
 ### 要求 (`RoutingRequest`、`RouteRequest`)
 
@@ -54,7 +55,7 @@ sealed interface `RoutingShape` の下に、接続点を持てる `Node(NodeId i
   - `edges` と `fixedRoutes` の両方にあるエッジ ID (`edge id used both in edges and fixedRoutes: …`)
   - `fixedRoutes` 内の重複するエッジ ID (`duplicate edge id in fixedRoutes: …`)
 - 個々のエッジの接続点が正しいかはここでは判定せず、配線処理がそのエッジだけの失敗 (`INVALID_ENDPOINT`) として返す。
-- 図形の ID と辺の ID は別々の名前空間。`Node` `A` と `EdgeId` `A` は共存する。予約語はなく、`__pdk_`、`__via__`、`#`、`~` を含む ID も受理する。文字列の比較は `String.equals` で、正規化・trimming をしない (ADR-0011 決定1〜4)。
+- 図形の ID と辺の ID は別々の名前空間。`Node` `A` と `EdgeId` `A` は共存する。予約語はなく、`__pdk_`、`__via__`、`#`、`~` を含む ID も受理する。文字列の比較は `String.equals` で、正規化・trimming をしない (ADR-0011 決定1〜4)。空白とみなされる文字の範囲 (NBSP U+00A0・ZWSP U+200B のみの ID と前後に空白を含む ID は受理される) は「接続点」の `NodeId`・`EdgeId` を参照。
 - `nodesById()` は接続点を持てる `Node` だけを ID で引く不変の `Map<NodeId, Node>`。`Obstacle` は含まれない。順序は `shapes()` の並び。呼び出すたびに組み立てるので、辺ごとではなく要求ごとに 1 回呼ぶ。
 - `RouteRequest(EdgeId edgeId, Endpoint source, Endpoint target)` は AUTO で経路を求めるエッジ 1 本。設計では第 4 引数 `List<Point> viaPoints` が加わる (空なら AUTO、空でなければ VIA。3 引数のコンストラクターは残す。ADR-0012 決定1)。現行実装は 3 引数。
 
@@ -119,7 +120,7 @@ sealed interface `RoutingResult` (`Completed`、`Failed`) と sealed interface `
 
 ## 備考
 
-- 図形と辺の同名 (`Node` `A` と `EdgeId` `A` の共存)、予約語なし (`__pdk_`、`__via__`、`#`、`~` を含む ID の受理) は本番コードで確認できるが、恒久の試験はない。確認に使った一時試験は出力を記録して削除した ([エンジン開発ガイド](../../../../engine/README.md) の「ID の採番・名前空間・互換性 (10)」)。
+- 図形と辺の同名 (`Node` `A` と `EdgeId` `A` の共存)、予約語なし (`__pdk_`、`__via__`、`#`、`~` を含む ID の受理)、NBSP (U+00A0) のみ・ZWSP (U+200B) のみ・前後に空白を含む ID の受理は本番コードで確認できるが、恒久の試験はない。確認に使った一時試験は出力を記録して削除した ([エンジン開発ガイド](../../../../engine/README.md) の「ID の採番・名前空間・互換性 (10)」)。
 - `Obstacle.id` は `String`、`Node.id` は `NodeId` と型が非対称 (ADR-0006 決定1)。`Endpoint.nodeId` は `NodeId` なので、`Obstacle` を指すかどうかは `diagnosticId()` と `value()` の文字列比較になる (`EndpointValidator.unresolvedReason`、`FixedEndChecker.resolveAndLocate`)。
 
 ## 関連資料
