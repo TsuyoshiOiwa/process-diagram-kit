@@ -75,7 +75,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * docs/plans/09b-via-review.md。09・09a の「生成 ID が衝突すれば起動しない」試験は新契約の試験に置き換えた。
  *
  * <p>09c-1 (C01〜C07) は元の辺の端点を仮想ノードを加える前に元の図形だけで検査し、解決できない辺 (未定義の ID、接続できない
- * 禁止領域、辺上にない接続点) だけを起動前に拒否することを確かめる。結果書は docs/plans/09c-via-review.md。
+ * 禁止領域、辺上にない接続点) だけを起動前に拒否することを確かめる。09c-2 (C08) は ID の契約差 (現行 {@code RoutingRequest}
+ * は図形と辺を別々に検査、試作は一つの集合で拒否) を記録する。結果書は docs/plans/09c-via-review.md。
  */
 @Tag("integration")
 class ViaMixedSpikeTest {
@@ -657,7 +658,11 @@ class ViaMixedSpikeTest {
         print("09b-4 B14 collision + pre-rejection", rows);
     }
 
-    /** 元の入力自体の重複は入力契約 (RoutingRequest と同じ) で拒否する。プロセスを起動しない。 */
+    /**
+     * 元の入力自体の重複は例外で拒否する。プロセスを起動しない。同種の重複 (図形どうし、AUTO・VIA・FIXED の辺どうし、
+     * AUTO と FIXED) は現行 {@code RoutingRequest} と同じ規則で拒否する。図形と辺が同名の場合は現行と異なり、試作は
+     * 拒否する (09c-2 の契約差。C08 で表にする。方針は計画 10 で決める)。
+     */
     @Test
     void 元の入力のIDの重複は入力契約で拒否する() {
         Options options = Options.graph(DummyShape.VERTICAL_LINE);
@@ -678,7 +683,7 @@ class ViaMixedSpikeTest {
             assertTrue(rejected.getMessage().contains("duplicate") || rejected.getMessage().contains("edge id used both"), c.what() + ": " + rejected.getMessage());
             assertThrows(IllegalArgumentException.class, () -> ViaCandidateA.plan(c.shapes(), c.inputs(), c.fixed(), options, Set.of()), c.what() + " (plan)");
         }
-        // 既存の名前空間 (RoutingRequest) と同じ規則であることの対照
+        // 同種の重複は現行の名前空間 (RoutingRequest) と同じ規則であることの対照。図形と辺が同名の場合は異なる (C08)
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1, F1), List.of()));
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))));
     }
@@ -1008,6 +1013,76 @@ class ViaMixedSpikeTest {
         assertEquals(1, solo.autoResults().size());
         assertTrue(solo.notes().stream().anyMatch(n -> n.contains("[F]") && n.contains("同時")), solo.notes().toString());
         print("09c-1 C07 all rejected / rejection + graph failure", rows);
+    }
+
+    // ---- 09c-2 ID の契約差を記録する ----
+
+    /**
+     * C08。図形と辺が同名の場合と、同種の重複の場合について、現行 {@code RoutingRequest} の生成と試作 {@code plan} の挙動を
+     * 並べて記録する。現行は図形と辺を別々に検査し、試作は一つの集合で拒否する。表は結果書に残し、方針は計画 10 で決める。
+     * 試作固有の拒否をここで期待値として固定しない (挙動の記録と、差が 2 種類だけであることの確認)。
+     */
+    @Test
+    void C08_図形と辺が同名の場合と同種の重複_現行RoutingRequestと試作planの挙動を並べて記録する() {
+        Options options = LINE;
+        Obstacle obstacleX = new Obstacle("X", new Rect(600, 600, 10, 10), 0);
+        Obstacle obstacleA = new Obstacle("A", new Rect(600, 600, 10, 10), 0);
+        RouteRequest edgeA = new RouteRequest(new EdgeId("A"), A_EAST, B_WEST);
+        RouteRequest edgeX = new RouteRequest(new EdgeId("X"), A_EAST, B_WEST);
+        ViaSpec viaA = spec(DummyShape.VERTICAL_LINE, via("A", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
+        ViaSpec v2OtherPoint = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
+        record Case(String what, List<RoutingShape> shapes, List<Input> inputs, List<RouteRequest> autos, List<FixedRoute> fixed,
+                boolean requestAccepts, boolean planAccepts) {
+        }
+        List<Case> cases = List.of(
+                // 図形と辺が同名 (異種)。現行は受理、試作は拒否
+                new Case("Node A + AUTO 辺 A", List.of(NODE_A, NODE_B), List.of(new AutoInput(edgeA)), List.of(edgeA), List.of(), true, false),
+                new Case("Obstacle X + AUTO 辺 X", List.of(NODE_A, NODE_B, obstacleX), List.of(new AutoInput(edgeX)), List.of(edgeX), List.of(), true, false),
+                new Case("Node A + FIXED A", List.of(NODE_A, NODE_B), List.of(), List.of(), List.of(new FixedRoute(new EdgeId("A"), FIXED_ROUTE)), true, false),
+                // 同種の重複。両方とも拒否
+                new Case("Node A + Obstacle A (図形どうし)", List.of(NODE_A, obstacleA), List.of(), List.of(), List.of(), false, false),
+                new Case("AUTO 辺 F1 が 2 本", LABELED, List.of(new AutoInput(F1), new AutoInput(F1)), List.of(F1, F1), List.of(), false, false),
+                new Case("FIXED F4 が 2 本", LABELED, List.of(), List.of(), List.of(F4, F4), false, false),
+                new Case("AUTO 辺 F1 + FIXED F1", LABELED, List.of(new AutoInput(F1)), List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE)), false, false),
+                // VIA を含む重複。現行には VIA がないので、VIA を AUTO とみなした場合の比較
+                new Case("Node A + VIA 辺 A (VIA は現行にない)", List.of(NODE_A, NODE_B), List.of(new ViaInput(viaA)), List.of(edgeA), List.of(), true, false),
+                new Case("VIA V2 が 2 本 (VIA は現行にない)", LABELED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of(), List.of(), true, false),
+                new Case("VIA V2 + FIXED V2 (VIA は現行にない)", LABELED, List.of(new ViaInput(V2)), List.of(), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE)), true, false),
+                // 同種 (FIXED どうし) は VIA の有無に関係なく同じ
+                new Case("VIA V2 + FIXED F4 + FIXED F4", LABELED, List.of(new ViaInput(V2)), List.of(), List.of(F4, F4), false, false));
+        Map<String, String> rows = new LinkedHashMap<>();
+        int differences = 0;
+        for (Case c : cases) {
+            String request;
+            boolean requestAccepted;
+            try {
+                new RoutingRequest(c.shapes(), c.autos(), c.fixed());
+                request = "受理";
+                requestAccepted = true;
+            } catch (IllegalArgumentException e) {
+                request = "拒否: " + e.getMessage();
+                requestAccepted = false;
+            }
+            String plan;
+            boolean planAccepted;
+            try {
+                ViaCandidateA.plan(c.shapes(), c.inputs(), c.fixed(), options, Set.of());
+                plan = "受理";
+                planAccepted = true;
+            } catch (IllegalArgumentException e) {
+                plan = "拒否: " + e.getMessage();
+                planAccepted = false;
+            }
+            rows.put(c.what(), "RoutingRequest=" + request + " | plan=" + plan);
+            assertEquals(c.requestAccepts(), requestAccepted, c.what() + " (RoutingRequest)");
+            assertEquals(c.planAccepts(), planAccepted, c.what() + " (plan)");
+            if (requestAccepted != planAccepted) {
+                differences++;
+            }
+        }
+        // 差があるのは「図形と辺が同名」の 3 条件だけ (VIA を AUTO とみなすと 6 条件)。同種の重複は同じ
+        assertEquals(6, differences, "差の数");
+        print("09c-2 C08 ID contract differences", rows);
     }
 
     // ---- 模擬応答 ----
