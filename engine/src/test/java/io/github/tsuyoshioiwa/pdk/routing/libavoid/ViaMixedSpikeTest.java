@@ -10,6 +10,7 @@ import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
@@ -20,9 +21,12 @@ import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.AutoInput;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyKey;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EndpointProblem;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EndpointRejection;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Input;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ItemResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Options;
+import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.Plan;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.PortSides;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.RunResult;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.SegmentKey;
@@ -69,6 +73,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>09b-3 (B06〜B10) は AUTO と VIA を混在させた入力列 ({@code runOrdered}) で元の順序を確かめ、09b-4 (B11〜B14) は
  * 生成 ID が利用者の ID と衝突したときに内部で別名にして元の ID で結果を返すことを確かめる。結果書は
  * docs/plans/09b-via-review.md。09・09a の「生成 ID が衝突すれば起動しない」試験は新契約の試験に置き換えた。
+ *
+ * <p>09c-1 (C01〜C07) は元の辺の端点を仮想ノードを加える前に元の図形だけで検査し、解決できない辺 (未定義の ID、接続できない
+ * 禁止領域、辺上にない接続点) だけを起動前に拒否することを確かめる。結果書は docs/plans/09c-via-review.md。
  */
 @Tag("integration")
 class ViaMixedSpikeTest {
@@ -674,6 +681,333 @@ class ViaMixedSpikeTest {
         // 既存の名前空間 (RoutingRequest) と同じ規則であることの対照
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1, F1), List.of()));
         assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))));
+    }
+
+    // ---- 09c-1 元の辺の端点を仮想ノードを加える前に元の図形だけで検査する ----
+
+    /** 09c §1 の V2。A の EAST (100,110) → B の WEST (400,110) を (250,110) で通る。仮想ノードの既定の内部 ID は __via__V2#0。 */
+    private static final ViaSpec V2_LINE = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
+    /** V2 の仮想ノードの既定の内部 ID。元の図形にはない。0x1 の仮想ノードの EAST/WEST ピンは (250,110) に置かれる。 */
+    private static final NodeId DUMMY_ID = new NodeId("__via__V2#0");
+    private static final Endpoint DUMMY_EAST = new Endpoint(DUMMY_ID, p(250, 110), Side.EAST);
+    private static final Endpoint DUMMY_WEST = new Endpoint(DUMMY_ID, p(250, 110), Side.WEST);
+    /** 余白 0 の A・B だけ。09c §1 の再現と同じ図形。 */
+    private static final List<RoutingShape> PLAIN = List.of(NODE_A, NODE_B);
+    private static final Options LINE = Options.graph(DummyShape.VERTICAL_LINE);
+
+    /** 辺 ID ごとの 1 辺 1 結果を引く。 */
+    private static ItemResult itemOf(RunResult run, String edgeId) {
+        return run.results().stream().filter(r -> r.edgeId().value().equals(edgeId)).findFirst().orElseThrow();
+    }
+
+    /**
+     * C01〜C04。未定義の端点参照を AUTO／VIA × 始点／終点で再現する。終点は WEST。別の正常な V2 (仮想ノードが同名・同位置)
+     * を同居させる。修正前は V2 の仮想ノード追加後の検査を通って、AUTO は Routed、VIA は OK になった (09c §1)。
+     * 修正後は不正な辺だけが起動前に失敗し、V2 は成功し、送信内容に不正辺由来の要素がない。
+     */
+    @Test
+    void C01_C04_未定義参照の辺だけ起動前に拒否し_同居するV2は成功する() {
+        // 不正な辺 4 種。AUTO は F、VIA は VX (必須点 (300,110) は V2 の点とは別)
+        record Bad(String id, Input input, boolean via, boolean source) {
+        }
+        List<Bad> bads = List.of(
+                new Bad("C01 AUTO 始点", new AutoInput(new RouteRequest(new EdgeId("F"), DUMMY_EAST, B_WEST)), false, true),
+                new Bad("C02 AUTO 終点", new AutoInput(new RouteRequest(new EdgeId("F"), A_EAST, DUMMY_WEST)), false, false),
+                new Bad("C03 VIA 始点", new ViaInput(spec(DummyShape.VERTICAL_LINE, via("VX", DUMMY_EAST, B_WEST, p(300, 110)), THROUGH_RIGHT)), true, true),
+                new Bad("C04 VIA 終点", new ViaInput(spec(DummyShape.VERTICAL_LINE, via("VX", A_EAST, DUMMY_WEST, p(300, 110)), THROUGH_RIGHT)), true, false));
+        // 対照。V2 単独。不正な AUTO 単独 (仮想ノードがないので現行ルーターが起動前に拒否)
+        RunResult v2Only = ViaCandidateA.runOrdered(PLAIN, List.of(new ViaInput(V2_LINE)), List.of(), LINE, TIMEOUT);
+        RunResult fOnly = ViaCandidateA.runOrdered(PLAIN, List.of(bads.get(0).input()), List.of(), LINE, TIMEOUT);
+        Map<String, String> rows = new LinkedHashMap<>();
+        Polyline v2Route = v2Only.results().get(0).via().joined();
+        rows.put("control V2 alone", summary(v2Only) + " | req=" + ViaVerificationSpikeTest.describeRequest(v2Only) + " | route=" + ViaCandidateA.describePoints(v2Route));
+        rows.put("control F alone (no dummy node)", summary(fOnly) + " | " + fOnly.autoResults().get(0));
+        rows.put("before fix (09c §1, 3bdcbe9)", "validate on [A, B]: Optional[ノード __via__V2#0 が接続可能な図形にない] | runOrdered [V2, F]: starts=1 results=[V2:OK F=Routed] "
+                + "req shapes=[A, B, __via__V2#0] edges=[F, V2#0, V2#1] | F=(250.0, 110.0) → (400.0, 110.0) (誤接続) | runOrdered [F, V2]: results=[F=Routed V2:OK] | F alone: starts=0 results=[F=Failed]");
+        assertEquals(List.of("V2:OK"), described(v2Only));
+        assertEquals(0, fOnly.processStarts(), "仮想ノードがなければ現行ルーターも拒否する");
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, ((RouteResult.Failed) fOnly.autoResults().get(0)).kind());
+
+        for (Bad bad : bads) {
+            Endpoint expectedEndpoint = bad.source() ? DUMMY_EAST : DUMMY_WEST;
+            for (boolean badFirst : new boolean[] {true, false}) {
+                List<Input> inputs = badFirst ? List.of(bad.input(), new ViaInput(V2_LINE)) : List.of(new ViaInput(V2_LINE), bad.input());
+                RunResult run = ViaCandidateA.runOrdered(PLAIN, inputs, List.of(), LINE, TIMEOUT);
+                String expected = bad.via() ? "VX:INVALID_ENDPOINT" : "F=Failed";
+                rows.put(bad.id() + (badFirst ? " bad first" : " bad last"), summary(run) + " | req=" + ViaVerificationSpikeTest.describeRequest(run)
+                        + " | renamed=" + run.plan().renamed() + " | rejected=" + run.plan().endpointRejections());
+                // 不正な辺だけ失敗し、元の位置に返る。V2 は成功
+                assertEquals(badFirst ? List.of(expected, "V2:OK") : List.of("V2:OK", expected), described(run), bad.id());
+                assertEquals(inputs, run.results().stream().map(ItemResult::input).toList(), bad.id());
+                assertFalse(run.graphFailed(), bad.id());
+                // 記録。元の辺 ID、始点か終点か、原因 (未定義)、既存の検査の理由。端点は元の入力のまま
+                assertEquals(List.of(bad.input().edgeId()), run.plan().invalidEndpointEdgeIds(), bad.id());
+                assertEquals(1, run.plan().endpointRejections().size(), bad.id());
+                EndpointRejection rejection = run.plan().endpointRejections().get(0);
+                assertEquals(bad.source(), rejection.source(), bad.id());
+                assertEquals(EndpointProblem.UNDEFINED, rejection.problem(), bad.id());
+                assertEquals(expectedEndpoint, rejection.endpoint(), bad.id());
+                assertTrue(rejection.reason().contains("__via__V2#0") && rejection.reason().contains("接続可能な図形にない"), rejection.reason());
+                String expectedDetail = "辺 " + bad.input().edgeId().value() + " の" + (bad.source() ? "始点" : "終点") + ": " + rejection.reason();
+                ItemResult item = run.results().get(badFirst ? 0 : 1);
+                assertFalse(item.ok(), bad.id());
+                if (bad.via()) {
+                    assertEquals(Status.INVALID_ENDPOINT, item.via().outcome().status(), bad.id());
+                    assertTrue(item.via().outcome().beforeLaunch(), "起動前");
+                    assertTrue(item.via().segments().isEmpty(), "仮想要素・区間を作らない");
+                    assertEquals(expectedDetail, item.via().outcome().detail());
+                    assertEquals(List.of(), run.viaEdges().stream().filter(e -> e.spec().edge().edgeId().equals(bad.input().edgeId()))
+                            .flatMap(e -> e.segments().stream()).toList(), "調査用の報告にも区間はない");
+                } else {
+                    RouteResult.Failed failed = assertInstanceOf(RouteResult.Failed.class, item.auto(), bad.id());
+                    assertEquals(RouteFailureKind.INVALID_ENDPOINT, failed.kind(), "現行ルーターのエッジ単位の失敗と同じ種別");
+                    assertEquals(expectedDetail, failed.reason());
+                }
+                // 送信内容に不正辺由来の要素がない。V2 の仮想ノードの既定の内部 ID __via__V2#0 は端点参照として予約済みなので別名
+                assertEquals(1, run.processStarts(), bad.id());
+                assertEquals(1, run.requests().size(), bad.id());
+                RoutingRequest request = run.requests().get(0);
+                assertEquals(List.of("A", "B", "__via__V2#0~1"), shapeIds(run), bad.id() + ": 不正辺の仮想要素はない。V2 の仮想ノードは別名");
+                assertEquals(List.of("V2#0", "V2#1"), edgeIds(run), bad.id() + ": 不正辺 (AUTO は辺、VIA は区間) は送らない");
+                for (RouteRequest sent : request.edges()) {
+                    assertFalse(sent.source().nodeId().equals(DUMMY_ID) || sent.target().nodeId().equals(DUMMY_ID), bad.id() + ": 送信する辺の端点に未定義参照はない");
+                }
+                assertEquals(List.of("仮想要素 __via__V2#0 → __via__V2#0~1"), run.plan().renamed(), bad.id());
+                assertEquals(new NodeId("__via__V2#0~1"), run.plan().dummyIds().get(new DummyKey(V2_ID, 0)), bad.id());
+                assertEquals(1, run.plan().segmentsByEdge().size(), bad.id());
+                assertTrue(run.plan().dummies().stream().noneMatch(d -> d.id().equals(DUMMY_ID)), bad.id() + ": 予約した名前の仮想ノードはない");
+                // V2 の結果は対照 (V2 単独) と同じ。元の図形は不変
+                assertEquals(v2Route, itemOf(run, "V2").via().joined(), bad.id());
+                assertEquals(PLAIN, run.originalShapes(), bad.id());
+                assertTrue(run.notes().stream().anyMatch(n -> n.contains("端点が元の図形に解決できない") && n.contains(bad.input().edgeId().value())),
+                        run.notes().toString());
+            }
+        }
+        print("09c-1 C01-C04 undefined endpoint reference", rows);
+    }
+
+    /**
+     * C05。生成 ID の元の候補と ~1 が既存 ID または未定義参照に一致するとき、再採番は決定的で誤接続がない。
+     * 実在する同名の通常ノードへの正当な参照は有効。既存 ID に一致する場合の再採番は B12・B13 で確認済み。
+     */
+    @Test
+    void C05_生成IDの候補が未定義参照に一致したら決定的に再採番し_実在するノードへの参照は有効() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        // (a) 実在する同名の通常ノード。図形 __via__V2#0 は利用者のノードで、AUTO F の終点はその本体の WEST 辺上。正当な参照
+        Node userNode = new Node(DUMMY_ID, new Rect(600, 600, 10, 10), 0);
+        Endpoint userWest = new Endpoint(DUMMY_ID, p(600, 605), Side.WEST);
+        List<Input> inputsA = List.of(new AutoInput(new RouteRequest(new EdgeId("F"), A_EAST, userWest)), new ViaInput(V2_LINE));
+        RunResult a = ViaCandidateA.runOrdered(List.of(NODE_A, NODE_B, userNode), inputsA, List.of(), LINE, TIMEOUT);
+        rows.put("(a) real node __via__V2#0", summary(a) + " | req=" + ViaVerificationSpikeTest.describeRequest(a) + " | renamed=" + a.plan().renamed());
+        assertEquals(List.of("F=Routed", "V2:OK"), described(a), "実在するノードへの参照は有効。予約だけで拒否しない");
+        assertTrue(a.plan().endpointRejections().isEmpty());
+        assertEquals(List.of("A", "B", "__via__V2#0", "__via__V2#0~1"), shapeIds(a), "利用者の図形はそのまま。仮想ノードは別名");
+        assertEquals(List.of("F", "V2#0", "V2#1"), edgeIds(a));
+        assertEquals(new NodeId("__via__V2#0~1"), a.plan().dummyIds().get(new DummyKey(V2_ID, 0)));
+        assertEquals(1, a.processStarts());
+
+        // (b) 未定義参照 __via__V2#0 と最初の別名 __via__V2#0~1。両方とも元の図形にない。仮想ノードは ~2 になる
+        Endpoint altRef = new Endpoint(new NodeId("__via__V2#0~1"), p(250, 120), Side.EAST);
+        List<Input> inputsB = List.of(new AutoInput(new RouteRequest(new EdgeId("F1"), DUMMY_EAST, B_WEST)), new ViaInput(V2_LINE),
+                new AutoInput(new RouteRequest(new EdgeId("F2"), altRef, B_WEST)));
+        Set<String> signatures = new HashSet<>();
+        Plan last = null;
+        for (int i = 0; i < 10; i++) {
+            last = ViaCandidateA.plan(PLAIN, inputsB, List.of(), LINE, Set.of());
+            signatures.add(last.toString());
+        }
+        assertEquals(1, signatures.size(), "同一入力なら再採番は常に同じ");
+        assertEquals(new NodeId("__via__V2#0~2"), last.dummyIds().get(new DummyKey(V2_ID, 0)), "元の候補も ~1 も未定義参照として予約済みなので ~2");
+        assertEquals(List.of("仮想要素 __via__V2#0 → __via__V2#0~2"), last.renamed());
+        assertEquals(List.of(new EdgeId("F1"), new EdgeId("F2")), last.invalidEndpointEdgeIds());
+        assertEquals(List.of(EndpointProblem.UNDEFINED, EndpointProblem.UNDEFINED), last.endpointRejections().stream().map(EndpointRejection::problem).toList());
+        RunResult b = ViaCandidateA.runOrdered(PLAIN, inputsB, List.of(), LINE, TIMEOUT);
+        rows.put("(b) undefined refs __via__V2#0 and ~1", summary(b) + " | req=" + ViaVerificationSpikeTest.describeRequest(b) + " | renamed=" + b.plan().renamed());
+        assertEquals(last, b.plan());
+        assertEquals(List.of("F1=Failed", "V2:OK", "F2=Failed"), described(b));
+        assertEquals(List.of("A", "B", "__via__V2#0~2"), shapeIds(b));
+        assertEquals(List.of("V2#0", "V2#1"), edgeIds(b));
+        assertTrue(b.requests().get(0).shapes().stream().noneMatch(s -> s.diagnosticId().equals("__via__V2#0") || s.diagnosticId().equals("__via__V2#0~1")),
+                "予約した名前の仮想ノードはない。未定義参照の受け先にならない");
+        assertEquals(1, b.processStarts());
+
+        // (c) 未定義の端点参照が区間の既定の内部 ID と同じ文字列 (V2#0)。予約集合は 1 つなので区間 0 が別名になる
+        List<Input> inputsC = List.of(new AutoInput(new RouteRequest(new EdgeId("F3"), new Endpoint(new NodeId("V2#0"), p(250, 110), Side.EAST), B_WEST)),
+                new ViaInput(V2_LINE));
+        RunResult c = ViaCandidateA.runOrdered(PLAIN, inputsC, List.of(), LINE, TIMEOUT);
+        rows.put("(c) undefined ref equals segment default id V2#0", summary(c) + " | req=" + ViaVerificationSpikeTest.describeRequest(c) + " | renamed=" + c.plan().renamed());
+        assertEquals(List.of("F3=Failed", "V2:OK"), described(c));
+        assertEquals(List.of("A", "B", "__via__V2#0"), shapeIds(c));
+        assertEquals(List.of("V2#0~1", "V2#1"), edgeIds(c));
+        assertEquals(List.of("区間 V2#0 → V2#0~1"), c.plan().renamed());
+        assertEquals(new EdgeId("V2#0~1"), c.plan().segmentIds().get(new SegmentKey(V2_ID, 0)));
+        assertEquals(1, c.processStarts());
+        print("09c-1 C05 id reservation vs endpoint references", rows);
+    }
+
+    /**
+     * C06。ラベルへの接続 (接続できない禁止領域)、辺外の点、向きの不整合、同一ノードを共有する正常辺。
+     * 原因別の診断を返し、正常辺の順序と件数を維持する。
+     */
+    @Test
+    void C06_原因別の診断_ラベル_辺外_同一ノード共有_正常辺の順序と件数を維持() {
+        // ラベル (接続できない禁止領域) の WEST 辺上の点。位置は正しいが接続できない
+        Endpoint labelWest = new Endpoint(new NodeId("GTW-001002.label"), p(190, 110), Side.WEST);
+        // A の本体 [0,80,100,60] の EAST 辺は x=100, y∈[80,140]。y=150 は辺外
+        Endpoint aOffEdge = new Endpoint(new NodeId("A"), p(100, 150), Side.EAST);
+        // 位置は本体の右端だが向きが NORTH (NORTH 辺は y=80)
+        Endpoint aWrongSide = new Endpoint(new NodeId("A"), p(100, 110), Side.NORTH);
+        RouteRequest fLabel = new RouteRequest(new EdgeId("F_label"), labelWest, B_WEST);
+        RouteRequest fOff = new RouteRequest(new EdgeId("F_off"), aOffEdge, B_WEST);
+        RouteRequest fWrongSide = new RouteRequest(new EdgeId("F_side"), A_EAST, aWrongSide);
+        RouteRequest fBoth = new RouteRequest(new EdgeId("F_both"), labelWest, aOffEdge);
+        RouteRequest share1 = new RouteRequest(new EdgeId("S1"), A_EAST, B_WEST);
+        RouteRequest share2 = new RouteRequest(new EdgeId("S2"), A_EAST, B_WEST);
+        ViaSpec vLabel = spec(DummyShape.VERTICAL_LINE, via("V_label", labelWest, B_WEST, p(250, 110)), THROUGH_RIGHT);
+        ViaSpec vOff = spec(DummyShape.VERTICAL_LINE, via("V_off", A_EAST, aOffEdge, p(250, 110)), THROUGH_RIGHT);
+        // 対照。同じ接続点を共有する 2 辺だけ
+        RunResult control = ViaCandidateA.runOrdered(LABELED, List.of(new AutoInput(share1), new AutoInput(share2)), List.of(), LINE, TIMEOUT);
+        assertEquals(List.of("S1=Routed", "S2=Routed"), described(control), "同じノードを共有する辺は拒否しない");
+
+        List<Input> inputs = List.of(new AutoInput(fLabel), new AutoInput(share1), new ViaInput(vLabel), new AutoInput(fOff),
+                new AutoInput(share2), new ViaInput(vOff), new AutoInput(fWrongSide), new AutoInput(fBoth));
+        RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(), LINE, TIMEOUT);
+        Map<String, String> rows = new LinkedHashMap<>();
+        rows.put("results", summary(run) + " | req=" + ViaVerificationSpikeTest.describeRequest(run));
+        for (ItemResult item : run.results()) {
+            rows.put("  " + item.describe(), item.via() != null ? item.via().outcome().detail() : String.valueOf(item.auto()));
+        }
+        // 元の順序と件数。正常辺 (S1, S2) は Routed
+        assertEquals(List.of("F_label=Failed", "S1=Routed", "V_label:INVALID_ENDPOINT", "F_off=Failed", "S2=Routed",
+                "V_off:INVALID_ENDPOINT", "F_side=Failed", "F_both=Failed"), described(run));
+        assertEquals(inputs, run.results().stream().map(ItemResult::input).toList());
+        assertEquals(8, run.results().size());
+        // 原因別の診断。入力順、辺ごとに始点→終点。F_both は両端で 2 件
+        List<EndpointRejection> rejections = run.plan().endpointRejections();
+        record Expected(String edge, boolean source, EndpointProblem problem, String reasonPart) {
+        }
+        List<Expected> expected = List.of(
+                new Expected("F_label", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
+                new Expected("V_label", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
+                new Expected("F_off", true, EndpointProblem.OFF_EDGE, "辺上にない"),
+                new Expected("V_off", false, EndpointProblem.OFF_EDGE, "辺上にない"),
+                new Expected("F_side", false, EndpointProblem.OFF_EDGE, "辺上にない"),
+                new Expected("F_both", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
+                new Expected("F_both", false, EndpointProblem.OFF_EDGE, "辺上にない"));
+        assertEquals(expected.size(), rejections.size());
+        for (int i = 0; i < expected.size(); i++) {
+            EndpointRejection r = rejections.get(i);
+            assertEquals(expected.get(i).edge(), r.edgeId().value(), "#" + i);
+            assertEquals(expected.get(i).source(), r.source(), "#" + i);
+            assertEquals(expected.get(i).problem(), r.problem(), "#" + i);
+            assertTrue(r.reason().contains(expected.get(i).reasonPart()), "#" + i + ": " + r.reason());
+        }
+        assertEquals(List.of("F_label", "V_label", "F_off", "V_off", "F_side", "F_both"),
+                run.plan().invalidEndpointEdgeIds().stream().map(EdgeId::value).toList());
+        // 理由には要素 ID・座標・向きが出る
+        assertTrue(rejections.get(0).reason().contains("GTW-001002.label"), rejections.get(0).reason());
+        assertTrue(rejections.get(2).reason().contains("(100.0, 150.0)") && rejections.get(2).reason().contains("ノード A"), rejections.get(2).reason());
+        assertTrue(rejections.get(4).reason().contains("NORTH"), rejections.get(4).reason());
+        assertEquals(labelWest, rejections.get(0).endpoint(), "端点は元の入力のまま");
+        // 両端とも不正な辺は「始点 / 終点」を並べる (現行ルーターの endpointProblem と同じ形)
+        RouteResult.Failed both = assertInstanceOf(RouteResult.Failed.class, itemOf(run, "F_both").auto());
+        assertEquals(RouteFailureKind.INVALID_ENDPOINT, both.kind());
+        assertTrue(both.reason().startsWith("辺 F_both の始点: ") && both.reason().contains(" / 辺 F_both の終点: "), both.reason());
+        for (String id : List.of("F_label", "F_off", "F_side")) {
+            assertEquals(RouteFailureKind.INVALID_ENDPOINT, ((RouteResult.Failed) itemOf(run, id).auto()).kind(), id);
+        }
+        for (String id : List.of("V_label", "V_off")) {
+            assertEquals(Status.INVALID_ENDPOINT, itemOf(run, id).via().outcome().status(), id);
+            assertTrue(itemOf(run, id).via().outcome().beforeLaunch(), id);
+            assertTrue(itemOf(run, id).via().segments().isEmpty(), id);
+        }
+        // 正常辺は 2 辺とも配線され、対照と同じ点列。送信内容に不正辺由来の要素がない
+        assertEquals(1, run.processStarts());
+        assertEquals(List.of("S1", "S2"), edgeIds(run));
+        assertEquals(List.of("A", "B", "GTW-001002.label"), shapeIds(run), "不正辺の仮想要素はない");
+        assertEquals(control.results().get(0).auto(), itemOf(run, "S1").auto(), "共有辺 1 は対照と同じ");
+        assertEquals(control.results().get(1).auto(), itemOf(run, "S2").auto(), "共有辺 2 は対照と同じ");
+        assertEquals(6, run.autoResults().size(), "調査用の AUTO の列は元の 6 辺 (拒否 4 + 正常 2)、入力順");
+        assertEquals(List.of("F_label", "S1", "F_off", "S2", "F_side", "F_both"), run.autoResults().stream().map(RouteResult::edgeId).map(EdgeId::value).toList());
+        // V_label・V_off の必須点 (250,110) はラベルの禁止領域の内部でもある。端点が解決しないことを優先し、
+        // 起動前検査の INPUT_CONTRADICTION にはしない (現行ルーターも端点を先に検証する)。上書きしたことは記録に残す
+        assertTrue(run.notes().stream().anyMatch(n -> n.startsWith("起動前検査の理由より端点の不成立を優先した辺") && n.contains("V_label") && n.contains("V_off")),
+                run.notes().toString());
+        assertEquals(2, run.viaEdges().size());
+        assertFalse(run.graphFailed());
+        print("09c-1 C06 diagnostics by cause", rows);
+    }
+
+    /**
+     * C07。全件拒否は起動 0 回で全辺の個別失敗を入力順で返す。拒否とグラフ障害の併発は全体失敗だけを返し、
+     * 事前拒否分を含め公開用の個別結果は返さない (調査用の記録とは区別する)。
+     */
+    @Test
+    void C07_全件拒否は起動0回で個別失敗_拒否とグラフ障害の併発は全体失敗だけ() {
+        Map<String, String> rows = new LinkedHashMap<>();
+        RouteRequest f = new RouteRequest(new EdgeId("F"), DUMMY_EAST, B_WEST);
+        ViaSpec vx = spec(DummyShape.VERTICAL_LINE, via("VX", DUMMY_EAST, B_WEST, p(300, 110)), THROUGH_RIGHT);
+        // (1) 全件拒否 (端点)。AUTO と VIA の両順。起動 0 回、各失敗を入力順で返す
+        for (boolean autoFirst : new boolean[] {true, false}) {
+            List<Input> inputs = autoFirst ? List.<Input>of(new AutoInput(f), new ViaInput(vx)) : List.<Input>of(new ViaInput(vx), new AutoInput(f));
+            RunResult run = ViaCandidateA.runOrdered(PLAIN, inputs, List.of(F4), LINE, TIMEOUT);
+            rows.put("all rejected " + (autoFirst ? "[F, VX]" : "[VX, F]"), summary(run) + " | notes=" + run.notes());
+            assertEquals(autoFirst ? List.of("F=Failed", "VX:INVALID_ENDPOINT") : List.of("VX:INVALID_ENDPOINT", "F=Failed"), described(run));
+            assertEquals(inputs, run.results().stream().map(ItemResult::input).toList());
+            assertEquals(0, run.processStarts(), "起動 0 回");
+            assertTrue(run.requests().isEmpty(), "ルーターに要求を渡さない");
+            assertTrue(run.plan().dummies().isEmpty());
+            assertTrue(run.plan().segmentsByEdge().isEmpty());
+            assertEquals(RoutingResult.Completed.class, run.graphResult().getClass(), "制約違反・端点不正と、グラフ全体の失敗は別");
+            assertTrue(run.results().stream().noneMatch(ItemResult::ok));
+            assertEquals(List.of(F4), run.fixedRoutes(), "FIXED は不変で結果には含まれない");
+            assertEquals(1, run.results().stream().filter(r -> r.via() != null).count());
+            assertEquals(1, run.results().stream().filter(r -> r.auto() != null).count());
+        }
+        // (2) 端点の拒否 (AUTO F) + 起動前検査の拒否 (V3) + グラフ障害の模擬 → 全体失敗だけ
+        List<Input> inputs = List.of(new AutoInput(f), new ViaInput(V3_BAD), new ViaInput(V2));
+        record Mock(String id, UnaryOperator<ElkLayoutInvoker> decorator, RoutingFailureKind kind, int starts) {
+        }
+        List<Mock> mocks = List.of(
+                new Mock("abnormal exit", inner -> root -> {
+                    throw new LibavoidServerException("Libavoid error: libavoid-server: orthogonal.cpp:1561: Assertion 'result.second' failed. "
+                            + "Process terminated with exit value 134");
+                }, RoutingFailureKind.ABNORMAL_EXIT, 0),
+                new Mock("protocol error (segment dropped)", inner -> root -> {
+                    inner.layout(root);
+                    for (ElkEdge edge : root.getContainedEdges()) {
+                        if ("V2#1".equals(edge.getIdentifier())) {
+                            edge.getSections().clear();
+                        }
+                    }
+                }, RoutingFailureKind.PROTOCOL_ERROR, 1));
+        for (Mock mock : mocks) {
+            RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), LINE, TIMEOUT, mock.decorator());
+            rows.put(mock.id(), "graph=" + ((RoutingResult.Failed) run.graphResult()).kind() + " | results=" + run.describeResults()
+                    + " | via=[" + run.viaEdges().stream().map(e -> e.spec().edge().edgeId().value() + ":" + e.outcome().status()).toList()
+                    + "] auto=" + run.autoResults() + " | starts=" + run.processStarts() + " | notes=" + run.notes());
+            assertEquals(mock.kind(), ((RoutingResult.Failed) run.graphResult()).kind());
+            assertEquals(mock.starts(), run.processStarts());
+            // 公開を想定した個別結果は、事前拒否分 (INPUT_CONTRADICTION、INVALID_ENDPOINT) も含めて返さない
+            assertTrue(run.results().isEmpty(), "全体の失敗だけを返す");
+            assertEquals(List.of(Status.INPUT_CONTRADICTION, Status.GRAPH_FAILED), run.viaEdges().stream().map(e -> e.outcome().status()).toList());
+            // 調査用の記録には、端点拒否の AUTO と起動前検査の拒否が残る
+            assertEquals(1, run.autoResults().size());
+            assertEquals(RouteFailureKind.INVALID_ENDPOINT, ((RouteResult.Failed) run.autoResults().get(0)).kind());
+            assertEquals(List.of(new EdgeId("F")), run.plan().invalidEndpointEdgeIds());
+            assertTrue(run.notes().stream().anyMatch(n -> n.contains("V3") && n.contains("F") && n.contains("同時")), run.notes().toString());
+            assertEquals(List.of(F4), run.fixedRoutes());
+        }
+        // (3) 端点の拒否だけで送信対象が V2 だけでも同じ
+        RunResult solo = ViaCandidateA.runOrdered(PLAIN, List.of(new AutoInput(f), new ViaInput(V2_LINE)), List.of(), LINE, TIMEOUT,
+                mocks.get(1).decorator());
+        rows.put("endpoint rejection only + graph failure", "graph=" + ((RoutingResult.Failed) solo.graphResult()).kind() + " | results=" + solo.describeResults()
+                + " | auto=" + solo.autoResults() + " | notes=" + solo.notes());
+        assertEquals(RoutingFailureKind.PROTOCOL_ERROR, ((RoutingResult.Failed) solo.graphResult()).kind());
+        assertTrue(solo.results().isEmpty());
+        assertEquals(1, solo.autoResults().size());
+        assertTrue(solo.notes().stream().anyMatch(n -> n.contains("[F]") && n.contains("同時")), solo.notes().toString());
+        print("09c-1 C07 all rejected / rejection + graph failure", rows);
     }
 
     // ---- 模擬応答 ----

@@ -9,7 +9,9 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
+import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
+import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
@@ -43,10 +45,19 @@ import java.util.function.UnaryOperator;
  * {@link ElkGraphMapper} のままである。
  *
  * <p>仮想要素と区間は、元の辺 ID と必須点番号・区間番号の対応キー ({@link DummyKey}、{@link SegmentKey}) で管理する。
- * ELK に渡す文字列は別途発行し ({@link IdIssuer})、元の図形・AUTO・VIA・FIXED の ID (事前拒否した辺の ID も含む)
- * と衝突するときだけ決定的な順で別名にする (09b-4)。既定の内部 ID は {@code __via__{辺 ID}#{通過点番号}} と
+ * ELK に渡す文字列は別途発行し ({@link IdIssuer})、元の図形・AUTO・VIA・FIXED の ID (事前拒否した辺の ID も含む) と
+ * 衝突するときだけ決定的な順で別名にする (09b-4)。既定の内部 ID は {@code __via__{辺 ID}#{通過点番号}} と
  * {@code {辺 ID}#{区間番号}}。結果は対応表から元の ID で戻す。利用者が {@code #} や {@code __via__} を使っていても、
  * 文字列の見た目で仮 ID を判別しない。元の入力自体の重複は入力契約 ({@code RoutingRequest} と同じ) で拒否する。
+ *
+ * <p><b>元の辺の端点は、仮想ノードを加える前に元の図形だけで検査する</b> (09c-1)。{@link #plan} が元の図形だけの索引で
+ * AUTO・VIA の始点と終点に既存の端点検査 ({@code EndpointValidator.validate}) を適用し、解決できない辺 (未定義の ID、
+ * 接続できない禁止領域、辺上の位置・向きの不整合) は {@link Status#INVALID_ENDPOINT} として起動前に拒否する
+ * ({@link EndpointRejection})。その辺の仮想要素・区間は作らず、送信もしない。内部で生成した端点 (仮想要素のポート) の検査は、
+ * 展開後の図形で現行ルーターが行う。仮想ノードを加えたあとの検査だけだと、元の図形にない ID への参照が、同名・同位置の
+ * 仮想ノードに接続されて通ってしまう (09c §1 の再現)。全入力の端点参照 ID (拒否した辺の未定義参照も含む) は生成 ID の
+ * 予約集合に加えるので、仮想要素の内部 ID がどの端点参照とも一致しない。予約は衝突の回避だけで、参照先の実在は認めない。
+ * 元の入力 (端点の ID・座標) は書き換えない。
  *
  * <p>区間の連結では、前の区間の終点と次の区間の始点が完全に一致したときだけ重複をまとめる。離れた区間を線で
  * 補完しない。一致しなければ {@link Status#JOINT_MISMATCH} にしてずれ (生の値) を返す。
@@ -241,6 +252,12 @@ final class ViaCandidateA {
         NON_ORTHOGONAL, REVERIFY_FAILED, VIA_ORDER_FAILED,
         /** 起動前検査。仮想要素の寸法とポート方向の組合せが方式の対象外 (ピンが NaN になり server が異常終了する)。 */
         UNSUPPORTED_DUMMY,
+        /**
+         * 起動前検査 (09c-1)。元の辺の始点・終点が元の図形に解決できない。未定義の ID、接続できない禁止領域への参照、
+         * 本体の辺上にない接続点 ({@link EndpointProblem})。現行ルーターのエッジ単位の {@code INVALID_ENDPOINT} に相当する。
+         * 仮想ノードを加える前に判定するので、仮想要素が未定義の参照の受け先になることはない。
+         */
+        INVALID_ENDPOINT,
         /** グラフ全体の失敗 (異常終了・タイムアウトなど)。個別の結果はなく、元の分類を {@code detail} に置く。 */
         GRAPH_FAILED
     }
@@ -274,6 +291,39 @@ final class ViaCandidateA {
     }
 
     /**
+     * 元の辺の端点が元の図形に解決できない原因 (09c-1)。{@code EndpointValidator} の理由を 3 つに分ける。
+     * 要素の種類の指定の誤り (NOT_CONNECTABLE)、図の指定か application の実装の誤り (UNDEFINED)、座標か向きの指定の誤り
+     * (OFF_EDGE) で、直し方が違うので混ぜない。
+     */
+    enum EndpointProblem {
+        /** 接続点を持てる図形にも禁止領域にもない ID を指している。 */
+        UNDEFINED,
+        /** 接続できない禁止領域 ({@link Obstacle}) の ID を指している。 */
+        NOT_CONNECTABLE,
+        /** ノードはあるが、接続点がそのノードの本体の指定辺上にない (位置か向きの不整合)。 */
+        OFF_EDGE
+    }
+
+    /**
+     * 元の辺の端点が元の図形に解決できない記録 (09c-1)。{@link Plan#endpointRejections()} に入力順で並ぶ。
+     * 公開を想定した 1 辺 1 結果では、AUTO は {@code RouteResult.Failed (INVALID_ENDPOINT)}、VIA は
+     * {@link Status#INVALID_ENDPOINT} になって元の位置に返る。
+     *
+     * @param edgeId   元の辺 ID
+     * @param source   始点なら true、終点なら false
+     * @param endpoint 指定された端点。元の入力のまま (書き換えない)
+     * @param problem  原因
+     * @param reason   既存の端点検査 ({@code EndpointValidator.validate}) が返した理由
+     */
+    record EndpointRejection(EdgeId edgeId, boolean source, Endpoint endpoint, EndpointProblem problem, String reason) {
+
+        /** 診断の文言。「辺 F の始点: ノード X が接続可能な図形にない」。 */
+        String describe() {
+            return "辺 " + edgeId.value() + " の" + (source ? "始点" : "終点") + ": " + reason;
+        }
+    }
+
+    /**
      * 元の辺の区間。{@code index} は 0 から。{@code endsAtVia} は終点が何番目の必須点か (最後の区間は −1)。
      *
      * @param originalEdgeId 元の辺 ID。区間は {@link SegmentKey} (元の辺 ID と区間番号) で対応付ける
@@ -293,15 +343,24 @@ final class ViaCandidateA {
     }
 
     /**
-     * 内部 ID の発行 (09b-4)。予約済みの名前 (元の図形・AUTO・VIA・FIXED の ID) と、発行済みの内部 ID を使わない。
-     * 候補は「希望する名前」「希望する名前~1」「希望する名前~2」… の決定的な順で選び、発行時に予約する。
+     * 内部 ID の発行 (09b-4)。予約済みの名前 (元の図形・AUTO・VIA・FIXED の ID、全入力の端点参照 ID) と、発行済みの内部 ID を
+     * 使わない。候補は「希望する名前」「希望する名前~1」「希望する名前~2」… の決定的な順で選び、発行時に予約する。
      * UUID、ハッシュ集合の走査順、区切り文字の分解には依存しない。生成物同士の衝突も防ぐ。
+     *
+     * <p>予約は生成 ID が既存の名前を使わないためだけのもの (09c-1)。予約した名前の参照先が実在するかは、ここでは判定しない
+     * ({@link ViaCandidateA#endpointProblem} が元の図形だけで判定する)。端点参照を予約するとき、同じ名前が既に予約済みでも
+     * 重複ではない (同じノードを複数の辺が参照するのは正常)。{@link #reserve(String)} の戻り値は、元の入力の ID の重複を
+     * 拒否するときだけを見る。
      */
     static final class IdIssuer {
 
         private final Set<String> used = new HashSet<>();
 
-        /** 元の ID を予約する。既に予約済みなら false (元の入力の重複)。 */
+        /**
+         * 名前を予約する。既に予約済みなら false。
+         * 元の入力の ID (図形・AUTO・VIA・FIXED) の場合は false が重複を意味する ({@link #plan} が拒否する)。
+         * 端点参照 ID の場合は戻り値を見ない。同じノードを複数の辺が参照するのは正常だからである。
+         */
         boolean reserve(String id) {
             return used.add(id);
         }
@@ -321,16 +380,17 @@ final class ViaCandidateA {
     }
 
     /**
-     * 配線の前に決まる計画 (09b-4)。プロセスを起動しない。同一入力から常に同じ計画になる。
+     * 配線の前に決まる計画 (09b-4、09c-1)。プロセスを起動しない。同一入力から常に同じ計画になる。
      *
-     * @param dummies        仮想要素。入力順 (辺ごとに必須点番号順)。事前拒否した辺の分はない
-     * @param segmentsByEdge 配線する VIA の辺ごとの区間。入力順
-     * @param segmentIds     区間の対応表。{@link SegmentKey} → ELK に渡す ID
-     * @param dummyIds       仮想要素の対応表。{@link DummyKey} → ELK に渡す ID
-     * @param renamed        別名にした内部 ID (元の ID と衝突したもの)。「既定 → 別名」。入力順。記録用
+     * @param dummies             仮想要素。入力順 (辺ごとに必須点番号順)。事前拒否した辺と端点が解決しない辺の分はない
+     * @param segmentsByEdge      配線する VIA の辺ごとの区間。入力順
+     * @param segmentIds          区間の対応表。{@link SegmentKey} → ELK に渡す ID
+     * @param dummyIds            仮想要素の対応表。{@link DummyKey} → ELK に渡す ID
+     * @param renamed             別名にした内部 ID (元の ID や端点参照と衝突したもの)。「既定 → 別名」。入力順。記録用
+     * @param endpointRejections  元の図形に解決できなかった端点 (09c-1)。入力順、辺ごとに始点→終点。両方とも不正なら 2 件
      */
     record Plan(List<Node> dummies, Map<EdgeId, List<Segment>> segmentsByEdge, Map<SegmentKey, EdgeId> segmentIds,
-            Map<DummyKey, NodeId> dummyIds, List<String> renamed) {
+            Map<DummyKey, NodeId> dummyIds, List<String> renamed, List<EndpointRejection> endpointRejections) {
 
         Plan {
             dummies = List.copyOf(dummies);
@@ -340,6 +400,18 @@ final class ViaCandidateA {
             segmentIds = ordered(segmentIds);
             dummyIds = ordered(dummyIds);
             renamed = List.copyOf(renamed);
+            endpointRejections = List.copyOf(endpointRejections);
+        }
+
+        /** 端点が元の図形に解決できなかった元の辺の ID。入力順、辺ごとに 1 件。 */
+        List<EdgeId> invalidEndpointEdgeIds() {
+            List<EdgeId> ids = new ArrayList<>();
+            for (EndpointRejection rejection : endpointRejections) {
+                if (!ids.contains(rejection.edgeId())) {
+                    ids.add(rejection.edgeId());
+                }
+            }
+            return List.copyOf(ids);
         }
 
         private static <K, V> Map<K, V> ordered(Map<K, V> source) {
@@ -348,9 +420,19 @@ final class ViaCandidateA {
     }
 
     /**
-     * 元の ID を予約し、配線する VIA の仮想要素と区間を作る (09b-4)。元の入力自体の重複 (図形 ID、AUTO・VIA・FIXED
-     * の辺 ID) は入力契約 ({@code RoutingRequest} と同じ) で拒否する。事前拒否した辺 ({@code rejected}) の ID も
+     * 元の ID を予約し、元の辺の端点を元の図形だけで検査し、配線する VIA の仮想要素と区間を作る (09b-4、09c-1)。
+     * プロセスを起動しない。
+     *
+     * <p>元の入力自体の重複 (図形 ID、AUTO・VIA・FIXED の辺 ID) は例外で拒否する。事前拒否した辺 ({@code rejected}) の ID も
      * 予約するが、仮想要素と区間は作らない。
+     *
+     * <p>全入力の端点参照 ID も予約する ({@code rejected} の辺も含む。戻り値は見ない)。仮想ノードの内部 ID がどの端点参照とも
+     * 一致しないので、参照が未定義でも仮想要素が受け先になることはない。予約しただけで参照先の実在は認めない。
+     * 実在は {@link #endpointProblem} が元の図形だけで判定する。全入力 (AUTO・VIA、{@code rejected} の辺も含む) の始点と
+     * 終点を検査し、解決できない辺は {@link Plan#endpointRejections()} に記録して、仮想要素と区間を作らない。
+     * 端点が解決しないことは必須点や仮想要素の不成立より基本的なので、{@code run} は {@code rejected} の理由よりこちらを
+     * 優先する (現行ルーターも端点を先に検査する)。内部で生成した端点 (仮想要素のポート) はここでは検査しない。
+     * 展開後の図形で現行ルーターが検査する。
      */
     static Plan plan(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
             Options options, Set<EdgeId> rejected) {
@@ -371,13 +453,43 @@ final class ViaCandidateA {
                         + fixed.edgeId().value());
             }
         }
+        // 端点参照 ID の予約 (09c-1)。拒否した辺も含む全入力。戻り値は見ない (同じノードを複数の辺が参照するのは正常)。
+        // 別名の候補 (~1、~2…) と同じ文字列の参照も、ここで予約されるので発行されない
+        for (Input input : inputs) {
+            for (Endpoint endpoint : endpointsOf(input)) {
+                issuer.reserve(endpoint.nodeId().value());
+            }
+        }
+        // 元の図形だけの索引で端点を検査する (09c-1)。仮想要素はまだない。全入力 (rejected の辺も含む) を検査する。
+        // 端点が解決しないことの方が基本的な不成立なので、起動前検査 (必須点・仮想要素) より優先する (run が反映する)
+        Map<NodeId, Node> nodesById = new LinkedHashMap<>();
+        for (RoutingShape shape : originalShapes) {
+            if (shape instanceof Node node) {
+                nodesById.put(node.id(), node);
+            }
+        }
+        List<EndpointRejection> endpointRejections = new ArrayList<>();
+        for (Input input : inputs) {
+            List<Endpoint> endpoints = endpointsOf(input);
+            for (int e = 0; e < endpoints.size(); e++) {
+                endpointProblem(input.edgeId(), e == 0, endpoints.get(e), nodesById, originalShapes)
+                        .ifPresent(endpointRejections::add);
+            }
+        }
+        List<EdgeId> invalidEndpoints = new ArrayList<>();
+        for (EndpointRejection rejection : endpointRejections) {
+            if (!invalidEndpoints.contains(rejection.edgeId())) {
+                invalidEndpoints.add(rejection.edgeId());
+            }
+        }
         List<Node> dummies = new ArrayList<>();
         Map<EdgeId, List<Segment>> segmentsByEdge = new LinkedHashMap<>();
         Map<SegmentKey, EdgeId> segmentIds = new LinkedHashMap<>();
         Map<DummyKey, NodeId> dummyIds = new LinkedHashMap<>();
         List<String> renamed = new ArrayList<>();
         for (Input input : inputs) {
-            if (!(input instanceof ViaInput viaInput) || rejected.contains(input.edgeId())) {
+            if (!(input instanceof ViaInput viaInput) || rejected.contains(input.edgeId())
+                    || invalidEndpoints.contains(input.edgeId())) {
                 continue;
             }
             ViaSpec spec = viaInput.spec();
@@ -415,7 +527,46 @@ final class ViaCandidateA {
             }
             segmentsByEdge.put(edgeId, List.copyOf(segments));
         }
-        return new Plan(dummies, segmentsByEdge, segmentIds, dummyIds, renamed);
+        return new Plan(dummies, segmentsByEdge, segmentIds, dummyIds, renamed, endpointRejections);
+    }
+
+    /** 元の入力の始点と終点。AUTO は要求の両端、VIA は元の辺の両端 (必須点は含めない)。 */
+    static List<Endpoint> endpointsOf(Input input) {
+        if (input instanceof AutoInput auto) {
+            return List.of(auto.request().source(), auto.request().target());
+        }
+        ViaEdge edge = ((ViaInput) input).spec().edge();
+        return List.of(edge.source(), edge.target());
+    }
+
+    /**
+     * 元の辺の端点を元の図形だけで検査する (09c-1)。既存の端点検査 ({@code EndpointValidator.validate}) を再利用する。
+     * 索引 {@code nodesById} は元の図形の {@link Node} だけなので、仮想ノードや展開後の図形は含まれない。
+     * そのため、元の図形にない ID への参照が、同名・同位置の仮想ノードに接続されて通ることはない。
+     *
+     * @param edgeId         元の辺 ID
+     * @param source         始点なら true、終点なら false
+     * @param endpoint       検査する端点
+     * @param nodesById      元の図形の接続点を持てる図形を ID で引いたもの
+     * @param originalShapes 元の図形。ノードが見つからないときに、接続できない禁止領域を指しているかの確認にだけ使う
+     * @return 不正な場合だけ、元の辺 ID・端点・原因・理由。正しい場合は空
+     */
+    static Optional<EndpointRejection> endpointProblem(EdgeId edgeId, boolean source, Endpoint endpoint,
+            Map<NodeId, Node> nodesById, List<? extends RoutingShape> originalShapes) {
+        Optional<String> reason = EndpointValidator.validate(endpoint, nodesById, originalShapes);
+        if (reason.isEmpty()) {
+            return Optional.empty();
+        }
+        EndpointProblem problem;
+        if (nodesById.containsKey(endpoint.nodeId())) {
+            problem = EndpointProblem.OFF_EDGE;
+        } else if (originalShapes.stream().anyMatch(shape -> shape instanceof Obstacle obstacle
+                && obstacle.diagnosticId().equals(endpoint.nodeId().value()))) {
+            problem = EndpointProblem.NOT_CONNECTABLE;
+        } else {
+            problem = EndpointProblem.UNDEFINED;
+        }
+        return Optional.of(new EndpointRejection(edgeId, source, endpoint, problem, reason.get()));
     }
 
     record SegmentOutcome(Segment segment, RouteResult routerResult, Polyline raw, String rawProblem,
@@ -461,12 +612,14 @@ final class ViaCandidateA {
      * 実行結果。
      *
      * @param viaEdges   元の VIA の辺ごとの詳細な報告。入力順。グラフ単位の失敗では {@link Status#GRAPH_FAILED} を置く
-     *                   (調査用)。公開を想定した 1 辺 1 結果は {@code results}
-     * @param autoResults 他の AUTO の辺の結果。入力順。グラフ単位の失敗では空 (個別の結果はない)
+     *                   (調査用)。公開を想定した 1 辺 1 結果は {@code results}。端点が元の図形に解決しない VIA は
+     *                   起動前の {@link Status#INVALID_ENDPOINT} (区間なし)
+     * @param autoResults 他の AUTO の辺の結果。入力順。グラフ単位の失敗では空 (個別の結果はない)。端点が元の図形に
+     *                   解決しない AUTO は {@code RouteResult.Failed (INVALID_ENDPOINT)} (09c-1)
      * @param results    元の AUTO・VIA ごとに 1 件の結果。入力順 (09b-3)。グラフが完了したときだけ作り、グラフ単位の
-     *                   失敗では空。事前拒否された辺も元の位置に返る。仮の区間や FIXED は含まない
-     * @param plan       元の ID と内部 ID の対応表、仮想要素、区間 (09b-4)。元の入力の重複で拒否したときは呼び出しが
-     *                   例外で終わるので、ここでは空にならない
+     *                   失敗では空。事前拒否された辺 (端点が解決しない辺を含む) も元の位置に返る。仮の区間や FIXED は含まない
+     * @param plan       元の ID と内部 ID の対応表、仮想要素、区間 (09b-4)、端点が解決しなかった記録 (09c-1)。元の入力の
+     *                   重複で拒否したときは呼び出しが例外で終わるので、ここでは空にならない
      * @param requests   ルーターに渡した要求。仮想要素と区間を含む内部のグラフ (09a-7 の確認用)
      */
     record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<Input> inputs,
@@ -601,23 +754,50 @@ final class ViaCandidateA {
                 preflight(spec, options.dummy(), originalShapes).ifPresent(outcome -> rejected.put(spec.edge().edgeId(), outcome));
             }
         }
-        List<ViaSpec> active = viaSpecs.stream().filter(spec -> !rejected.containsKey(spec.edge().edgeId())).toList();
         if (!rejected.isEmpty()) {
             notes.add("起動前検査で除外した辺: " + rejected.keySet().stream().map(EdgeId::value).toList());
         }
 
-        // 2. 元の ID を予約し、仮想要素と区間を作る (09b-4)。元の入力の重複はここで入力契約どおり拒否する (例外)。
-        //    事前拒否した辺の ID も予約する。生成 ID が元の ID と衝突するときは内部で別名にし、対応表で戻す
+        // 2. 元の ID と端点参照 ID を予約し、元の辺の端点を元の図形だけで検査し、仮想要素と区間を作る (09b-4、09c-1)。
+        //    元の入力の重複はここで拒否する (例外)。事前拒否した辺の ID も予約する。生成 ID が元の ID や端点参照と
+        //    衝突するときは内部で別名にし、対応表で戻す
         Plan plan = plan(originalShapes, inputs, fixedRoutes, options, rejected.keySet());
         if (!plan.renamed().isEmpty()) {
             notes.add("元の ID と衝突した内部 ID を別名にした: " + plan.renamed());
         }
+        // 端点が元の図形に解決できない辺 (AUTO・VIA) も起動前に拒否する。その辺の仮想要素・区間はなく、送信しない。
+        // 両端とも不正なら現行ルーターと同じく「始点 / 終点」を並べる。端点が解決しないことは必須点や仮想要素の不成立より
+        // 基本的なので、1. の起動前検査が拒否していてもこちらの理由で返す (現行ルーターも端点を先に検査する)
+        Map<EdgeId, List<EndpointRejection>> rejectionsByEdge = new LinkedHashMap<>();
+        for (EndpointRejection rejection : plan.endpointRejections()) {
+            rejectionsByEdge.computeIfAbsent(rejection.edgeId(), id -> new ArrayList<>()).add(rejection);
+        }
+        List<EdgeId> overridden = new ArrayList<>();
+        for (Map.Entry<EdgeId, List<EndpointRejection>> entry : rejectionsByEdge.entrySet()) {
+            if (rejected.containsKey(entry.getKey())) {
+                overridden.add(entry.getKey());
+            }
+            String detail = entry.getValue().stream().map(EndpointRejection::describe)
+                    .collect(java.util.stream.Collectors.joining(" / "));
+            rejected.put(entry.getKey(), Outcome.beforeLaunch(Status.INVALID_ENDPOINT, detail));
+        }
+        if (!plan.endpointRejections().isEmpty()) {
+            notes.add("端点が元の図形に解決できないため起動前に除外した辺: "
+                    + rejectionsByEdge.entrySet().stream()
+                    .map(e -> e.getKey().value() + " ← " + e.getValue().stream().map(EndpointRejection::describe).toList()).toList());
+        }
+        if (!overridden.isEmpty()) {
+            notes.add("起動前検査の理由より端点の不成立を優先した辺: " + overridden.stream().map(EdgeId::value).toList());
+        }
+        List<ViaSpec> active = viaSpecs.stream().filter(spec -> !rejected.containsKey(spec.edge().edgeId())).toList();
+        List<RouteRequest> routableAutos = autoEdges.stream().filter(auto -> !rejected.containsKey(auto.edgeId())).toList();
         Map<EdgeId, List<Segment>> segmentsByEdge = plan.segmentsByEdge();
 
         List<RoutingShape> shapes = new ArrayList<>(originalShapes);
         shapes.addAll(plan.dummies());
 
-        // 3. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)
+        // 3. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)。
+        //    端点が解決しない AUTO は送らない。正常な辺は続行し、送信対象がなければ起動しない
         List<RouteRequest> allSegments = active.stream().flatMap(s -> segmentsByEdge.get(s.edge().edgeId()).stream())
                 .map(Segment::request).toList();
         Recorder recorder = new Recorder();
@@ -629,10 +809,10 @@ final class ViaCandidateA {
         Map<EdgeId, RoutingResult.Failed> edgeFailures = new LinkedHashMap<>();
         Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
         if (options.mode() == Mode.GRAPH) {
-            List<RouteRequest> edges = new ArrayList<>(autoEdges);
+            List<RouteRequest> edges = new ArrayList<>(routableAutos);
             edges.addAll(allSegments);
             if (edges.isEmpty()) {
-                // 配線する辺がない (すべて起動前検査で除外された) ときは、ルーターに渡さず結果なしで完了 (起動 0 回)
+                // 配線する辺がない (すべて起動前に除外された) ときは、ルーターに渡さず結果なしで完了 (起動 0 回)
                 graphResult = new RoutingResult.Completed(List.of());
             } else {
             RoutingRequest request = new RoutingRequest(shapes, edges, fixedRoutes);
@@ -648,7 +828,7 @@ final class ViaCandidateA {
             }
             }
         } else {
-            List<RouteRequest> edges = new ArrayList<>(autoEdges);
+            List<RouteRequest> edges = new ArrayList<>(routableAutos);
             edges.addAll(allSegments);
             for (RouteRequest edge : edges) {
                 RoutingRequest request = new RoutingRequest(shapes, List.of(edge), fixedRoutes);
@@ -682,12 +862,18 @@ final class ViaCandidateA {
                         graphFailure, edgeFailures));
             }
         }
-        // AUTO の結果。グラフ単位の失敗では個別の結果を返さず、「結果なし」を理由にした制約違反も作らない (ADR-0002 決定5)
+        // AUTO の結果。端点が解決しない AUTO は現行ルーターのエッジ単位の失敗と同じ形 (INVALID_ENDPOINT) で元の位置に返す
+        // (09c-1)。グラフ単位の失敗では個別の結果を返さず、「結果なし」を理由にした制約違反も作らない (ADR-0002 決定5)
         Map<EdgeId, RouteResult> autoById = new LinkedHashMap<>();
         for (RouteRequest auto : autoEdges) {
-            RouteResult result = results.get(auto.edgeId());
-            if (result != null) {
-                autoById.put(auto.edgeId(), result);
+            Outcome rejection = rejected.get(auto.edgeId());
+            if (rejection != null) {
+                autoById.put(auto.edgeId(), new RouteResult.Failed(auto.edgeId(), RouteFailureKind.INVALID_ENDPOINT, rejection.detail()));
+            } else {
+                RouteResult result = results.get(auto.edgeId());
+                if (result != null) {
+                    autoById.put(auto.edgeId(), result);
+                }
             }
         }
         List<EdgeReport> viaEdges = viaSpecs.stream().map(spec -> viaReports.get(spec.edge().edgeId())).toList();
