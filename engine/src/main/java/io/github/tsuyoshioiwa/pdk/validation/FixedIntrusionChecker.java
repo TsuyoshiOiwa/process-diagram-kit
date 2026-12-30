@@ -16,13 +16,12 @@ import java.util.Map;
 
 /**
  * 固定経路の余白からの退出と禁止領域への侵入の幾何判定 (パッケージ私有、ADR-0009 決定5〜9、ADR-0010)。
- * 禁止領域は図ごとに {@link RouteConstraints#forbiddenAreas} で一度計算したものを、線分は経路ごとに一度だけ
- * 作ったものを受け取り、ここでは作り直さない。内部交差は {@link Intersections#crossesInterior} に委譲する。
- * AUTO の {@link RouteConstraints#check} の向きと出口の走査は直交前提なので使わない (ADR-0009)。
+ * 禁止領域は図ごとに、線分は経路ごとに一度だけ作ったものを受け取り、ここでは作り直さない。内部交差は
+ * {@link Intersections#crossesInterior} に委譲する。AUTO の {@link RouteConstraints#check} の向きと出口の走査は
+ * 直交前提なので使わない (斜線を誤検出する)。
  *
- * <p>出口の走査に使う方向は、各端の {@link FixedEnd#effectiveSide()} (明示方向があればそれ、なければ解決済みの辺)
- * である。明示方向と経路の整合の検査 ({@link FixedEndChecker}) と同じ方向を使う (ADR-0010)。角の接続点で
- * EAST と解決されても NORTH が明示されていれば NORTH への退出として許容する。
+ * <p>出口の走査の方向は各端の {@link FixedEnd#effectiveSide()} である (明示方向の検査と同じ値。ADR-0010)。
+ * 出口規則の全文は {@code docs/design/engine/validation/fixed.md}「余白からの退出と侵入」。
  */
 final class FixedIntrusionChecker {
 
@@ -44,7 +43,7 @@ final class FixedIntrusionChecker {
      */
     static List<String> crossedIds(List<Segment> segments, List<RouteConstraints.ForbiddenArea> areas,
             FixedEndChecker.EndState source, FixedEndChecker.EndState target, Map<NodeId, Rect> forbiddenByNodeId) {
-        // 出口規則の走査。接続元は先頭から、接続先は末尾から逆向きに読む。方向は明示方向の検査と同じ
+        // 出口規則の走査。方向は明示方向の検査と同じ effectiveSide にする
         ExitScan fromSource = exitScan(segments, source.fixedEnd().effectiveSide(),
                 source.resolved() ? forbiddenByNodeId.get(source.node().id()) : null, true);
         ExitScan fromTarget = exitScan(segments, target.fixedEnd().effectiveSide(),
@@ -71,7 +70,7 @@ final class FixedIntrusionChecker {
      * 出口規則の走査。接続元 ({@code forward}) なら先頭から、接続先なら末尾から逆向きに読む。最初の長さ 0 でない
      * 区間が {@code outward} の外向きの成分を持てば、そこから最初の区間と同一直線上の同方向へ進む連続した区間を
      * 許容する (斜めでもよい)。区間の先端が禁止領域 {@code forbidden} の内部になければ抜けたとみなして
-     * ({@link ExitScan#reached()}) 止まる。折れる・逆行するか、点列の端に達んで止まれば未到達。
+     * ({@link ExitScan#reached()}) 止まる。折れる・逆行するか、点列の端に達して止まれば未到達。
      * 長さ 0 の区間は読み飛ばす (許容する)。最初の区間が外向きでなければ何も許容しない。
      * {@code forbidden} が null (接続先が解決できない) なら何も許容しない。
      */
@@ -130,9 +129,9 @@ final class FixedIntrusionChecker {
      * {@code area} の図形が辺の接続元または接続先のノードなら、出口規則で許容された区間。そうでなければ null
      * (許容なし)。
      *
-     * <p>接続元と接続先が異なるノードなら、それぞれの走査の許容をそのまま使う (異なるノードの直接接続に境界への
-     * 到達は要求しない。ADR-0006 決定8)。同じノード (自己ループ) なら、抜けたとみなせた走査だけを許容する。
-     * 未到達の走査の直進区間は検査に戻す (ADR-0008 決定2)。長さ 0 の区間は走査の成否に関係なく許容したままにする。
+     * <p>接続元と接続先が異なるノードなら、それぞれの走査の許容をそのまま使う (ADR-0006 決定8)。同じノード
+     * (自己ループ) なら、抜けたとみなせた走査だけを許容し、未到達の走査の直進区間は検査に戻す (ADR-0008 決定2)。
+     * 長さ 0 の区間は走査の成否に関係なく許容したままにする。
      */
     private static BitSet ownAreaAllows(RouteConstraints.ForbiddenArea area, Node sourceNode, Node targetNode,
             ExitScan fromSource, ExitScan fromTarget) {

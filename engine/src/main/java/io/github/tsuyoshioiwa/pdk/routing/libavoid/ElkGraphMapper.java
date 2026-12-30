@@ -33,26 +33,10 @@ import java.util.Set;
 
 /**
  * {@link RoutingRequest} と ELK のグラフ ({@code ElkNode}、{@code ElkPort}、{@code ElkEdge}) を相互に変換する。
- * ELK 固有の型はこのクラス内に閉じる (ADR-0001)。
- *
- * <p>変換の規則 (ELK 0.12.2 の実動作で確認)。
- * <ul>
- *   <li>{@link RoutingShape} ({@link Node}、{@link Obstacle}) は 1 つの {@code ElkNode} にする。クラスタは使わない。
- *       ポートを持てるのは {@link Node} だけである。</li>
- *   <li>libavoid には本体を渡し、余白は探索用バッファ {@code shapeBufferDistance} で表す (ADR-0006 決定6)。
- *       バッファ B は接続可ノードの「余白 + G」の最大値 (G = {@value #SEARCH_GAP}。余白がすべて 0 なら 0.5) を明示する。
- *       {@link Node} は本体 {@code body()} を渡し、ポートは本体の辺上に置く (余白込みの矩形を渡すと端点がその辺へ
- *       動く)。{@link Obstacle} は「余白 + G − B」が正のときだけその分を事前拡張した矩形を渡す。PDK の検証は
- *       すべての図形で {@code forbidden()} (= 本体 + 要求余白) を使う。</li>
- *   <li>{@code Endpoint} はノードに属する {@code ElkPort} にする。ポート座標は親ノードの相対座標に直し、
- *       {@code Side} は {@code PortSide} に変換する。同じ接続点を共有する辺は 1 つのポートを共有する。</li>
- *   <li>{@code RouteRequest} はポート間の {@code ElkEdge} にする。1 グラフを 1 回の {@code layout()} にまとめる。</li>
- *   <li>座標系全体を {@code offset} だけ平行移動する。ルートに親がないとき ELK は原点に幅 0 のダミーノードを
- *       4 つ書き、libavoid はその周囲 (バッファ込みで約 8×8px) を障害物として扱う。原点付近の配線が
- *       不自然に迂回するのを避けるため、内容を原点から十分離す。結果は平行移動について不変だった。</li>
- *   <li>ノードのマイクロレイアウト (ポート位置・寸法の再計算) は省略する。既定ではポート座標が
- *       書き換えられる (例: {@code 0.0 → -0.0}) ため。</li>
- * </ul>
+ * ELK 固有の型はこのクラス内に閉じる (ADR-0001)。変換の規則 (図形は 1 つの {@code ElkNode} でポートを持てるのは
+ * {@link Node} だけ、余白は探索用バッファで表す、座標系全体を平行移動する、マイクロレイアウトは省く) と、
+ * ELK 0.12.2 の実動作で確認した事項は {@code docs/design/engine/routing/libavoid.md}「ELK のグラフへの変換」
+ * 「探索用バッファ」にまとめている。
  */
 final class ElkGraphMapper {
 
@@ -137,9 +121,9 @@ final class ElkGraphMapper {
     }
 
     /**
-     * 探索の最小すき間 G (px)。要求余白に加算して探索用バッファにする。経路がどの図形の禁止領域の境界からも
-     * 少なくとも G だけ離れるので、小数座標で経路が境界にちょうど載り、丸め誤差で侵入と判定されることを
-     * 検証に許容を置かずに避けられる (ADR-0006 決定6。06 C-05、C-07)。
+     * 探索の最小すき間 G (px)。要求余白に加算して探索用バッファにする。探索時に要求余白へ G を加えることで、
+     * 経路が禁止領域の境界付近を通ったときの丸め誤差による誤検出を、検証に許容を置かずに抑制する
+     * (ADR-0006 決定6。06 C-05、C-07)。G は探索用の調整値であり、返却経路の最低離隔距離として保証しない。
      */
     static final double SEARCH_GAP = 0.5;
 
@@ -191,13 +175,14 @@ final class ElkGraphMapper {
         Objects.requireNonNull(edges, "edges");
 
         ElkNode root = ElkGraphUtil.createGraph();
+        // 既定では ELK がポート座標を書き換える (0.0 → -0.0) ので、マイクロレイアウトを省く
         root.setProperty(LibavoidOptions.OMIT_NODE_MICRO_LAYOUT, true);
         root.setProperty(LibavoidOptions.EDGE_ROUTING, EdgeRouting.ORTHOGONAL);
         root.setProperty(CoreOptions.DEBUG_MODE, false);
         double buffer = shapeBufferDistance(request.shapes());
         root.setProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE, buffer);
 
-        // 接続点を持てる図形だけ。ポートの親はここから引くので、ラベルや見出しが接続先になることはない
+        // 接続点を持てる図形だけ。ポートの親はここから引く
         Map<NodeId, ElkNode> nodesById = new LinkedHashMap<>();
         Set<String> identifiers = new HashSet<>();
         double maxX = 0;

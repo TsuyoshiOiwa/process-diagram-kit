@@ -14,9 +14,6 @@ import java.util.Objects;
  *
  * <p>経路は禁止領域 {@code forbidden()} (= 本体 + 余白) の内部を通らない。余白は呼び出し側で矩形に加算しない。
  *
- * <p>固定経路は硬い制約にしない。交差まで禁じると配線不能になり得るため、{@link FixedRoute} として
- * 分けて渡す。
- *
  * @param id     診断文言に使う要素ID。{@link RoutingRequest} 内で一意 ({@link Node} の ID を含む)
  * @param body   図全体の座標系における本体の矩形 (ラベルの描画領域、見出しの領域など)
  * @param margin 余白 (px)。有限で 0 以上。本体の四周への一様な幅

@@ -27,9 +27,9 @@ import java.util.Set;
  * <p>斜線と任意の角度の折れを許容する。禁止領域への侵入は利用者が確認できる警告として報告し、描画を続ける。
  * いずれの場合も経路を補正・削除・再配線しない。ELK を起動しない。{@code routing.libavoid} に依存しない。
  *
- * <p>このクラスは要求単位の準備 (禁止領域・ノードの表を図ごとに 1 回)、辺ごとの呼び出し、結果の集計だけを担う。
- * 端と明示方向の検査は {@link FixedEndChecker}、余白からの退出と侵入の幾何判定は {@link FixedIntrusionChecker}
- * (どちらもパッケージ私有) に置く。同一直線と外向きの純粋な述語だけをここで共有する。
+ * <p>このクラスは要求単位の準備、辺ごとの呼び出し、結果の集計だけを担う。端と明示方向の検査は {@link FixedEndChecker}、
+ * 余白からの退出と侵入は {@link FixedIntrusionChecker} (どちらもパッケージ私有)。判定規則の詳細は
+ * {@code docs/design/engine/validation/fixed.md}。
  *
  * <h2>判定と重大度</h2>
  * 重大度は {@link DiagnosticCode} が持つ。検査処理は {@link Diagnostic#of} で診断を生成する。
@@ -50,26 +50,10 @@ import java.util.Set;
  * {@link Result#drawable()} から除く。ERROR があっても他の検査は続け、独立した ERROR と WARNING を両方返す。
  * 図全体の出力可否はここでは決めない。
  *
- * <h2>経路の成立条件</h2>
- * <ul>
- *   <li>Node だけに接続できる。指定辺の判定は {@link io.github.tsuyoshioiwa.pdk.routing.Endpoint#isOnEdge(Rect)}
- *       (本体矩形、許容 {@link io.github.tsuyoshioiwa.pdk.routing.Endpoint#TOLERANCE})。AUTO と同じ規則である。</li>
- *   <li><b>角の接続点。</b> 解決済みの辺は必須。明示方向が解決済みの辺と違うときは明示方向の辺も必須で、同じ
- *       ノード ID・同じ位置で明示方向を持つ Endpoint を {@code isOnEdge} で検査する (元の Endpoint は書き換えない)。
- *       両方に属すれば明示方向を優先する ({@link FixedEnd#effectiveSide()})。どちらかが不成立なら
- *       {@code FIXED_END_OFF_EDGE} 1 件で、同じ原因の方向の不一致は重ねない。明示方向で元の配置の不整合を隠さない。</li>
- *   <li>始点・終点と接続点の一致は {@link io.github.tsuyoshioiwa.pdk.routing.Endpoint#matches}。座標を置き換えない。
- *       ELK 応答用の端点補正は FIXED に適用しない。</li>
- *   <li>始点から順に、終点からは逆順に、最初の長さ 0 でない区間を探す。なければ有効区間なしの ERROR を返し、
- *       向きも侵入も判定しない (派生診断を作らない)。独立に判定できる端点不一致や他端の問題は残す。
- *       長さ 0 は両端の座標の完全一致で判定する。</li>
- *   <li>{@link Polyline#isOrthogonal()} は合否判定に使わない。AUTO の主軸による方向判定も斜線には使わない。</li>
- * </ul>
- *
  * <h2>明示方向の判定</h2>
- * 明示した端だけ、各端点から経路の内側に向かって次の異なる点までの変位を使う (座標系は右が正の X、下が正の Y)。
- * 終点側では「終点から直前の有効な点へ」の変位にする。指定辺の外側へ進む成分があれば傾きの大きさを問わない。
- * 辺に沿う移動や内向きの移動は明示方向と矛盾する (ERROR)。方向が未指定の端には報告しない。
+ * 明示した端だけ、各端点から経路の内側に向かって次の有効な点までの変位を使う (座標系は右が正の X、下が正の Y)。
+ * 指定辺の外側へ進む成分があれば傾きの大きさを問わない。辺に沿う移動や内向きの移動は明示方向と矛盾する (ERROR)。
+ * 方向が未指定の端には報告しない。
  *
  * <table>
  *   <caption>明示方向と、最初 (最後) の有効区間の変位の許容条件</caption>
@@ -80,18 +64,10 @@ import java.util.Set;
  *   <tr><td>SOUTH</td><td>dy &gt; 0</td></tr>
  * </table>
  *
- * <p>明示方向の検査と、接続ノードの余白からの退出の走査では同じ方向 ({@link FixedEnd#effectiveSide()}) を使う。
- * 角の接続点で EAST と解決されても NORTH が明示されていれば、NORTH への退出として許容する。
- *
  * <h2>禁止領域への侵入</h2>
- * 禁止領域は {@link RoutingShape#forbidden()} (本体 + 余白) で、図ごとに {@link RouteConstraints#forbiddenAreas}
- * で一度計算し、全辺で再利用する。ラベル横断と余白侵入は同じ警告として扱う。図形 ID は図形の入力順で重複なし。
- * 出口規則の詳細 (斜線の許容、同一直線の判定、自己ループ、余白の重なる直接接続) は {@link FixedIntrusionChecker}。
- * ERROR 併発時も侵入警告は保持し、表示文は「経路を変更しないこと」だけを述べ、描画対象への採否は
- * {@link EdgeValidation#drawable()} が別に返す。
- *
- * <p>AUTO の {@link RouteConstraints#check} の違反を一括で WARNING に変換しない。あれは直交を前提に成分の大きい
- * 軸で向きを決めるので、斜線を誤検出する。
+ * 禁止領域 (本体 + 余白。ラベル・見出しを含む) の内部を通る辺には {@code FIXED_FORBIDDEN_AREA_INTRUSION} (WARNING)
+ * を 1 辺 1 件返す。図形 ID は図形の入力順で重複なし。接続ノードの余白からの退出を許容する出口規則の詳細は
+ * {@link FixedIntrusionChecker}。
  */
 public final class FixedRouteValidator {
 
@@ -291,7 +267,7 @@ public final class FixedRouteValidator {
             return List.copyOf(drawable);
         }
 
-        /** ERROR がある辺の ID。入力順。これらの辺は正常な描画対象に含めない。各辺を 1 回だけ判定する。 */
+        /** ERROR がある辺の ID。入力順。これらの辺は正常な描画対象に含めない。 */
         public List<EdgeId> rejected() {
             List<EdgeId> rejected = new ArrayList<>();
             for (EdgeValidation validation : edgeValidations) {
@@ -351,27 +327,27 @@ public final class FixedRouteValidator {
         Polyline route = edge.route();
         List<Segment> segments = route.segments();
 
-        // 1. 接続先の解決、2. 指定辺上 (解決済みの辺と明示方向)。解決できない端は辺上の判定をしない
+        // 1. 接続先の解決、2. 指定辺上 (解決済みの辺と明示方向)
         FixedEndChecker.EndState source = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.SOURCE, shapes,
                 nodesById, found);
         FixedEndChecker.EndState target = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.TARGET, shapes,
                 nodesById, found);
-        // 3. 始点・終点の一致。補正はしない
+        // 3. 始点・終点の一致
         FixedEndChecker.checkMatch(diagramId, edge, EdgeEnd.SOURCE, route.start(), found);
         FixedEndChecker.checkMatch(diagramId, edge, EdgeEnd.TARGET, route.end(), found);
-        // 4. 有効な区間。始点から順に、終点からは逆順に、最初の長さ 0 でない区間を探す
+        // 4. 有効な区間
         Optional<Segment> first = firstEffective(segments, true);
         Optional<Segment> last = firstEffective(segments, false);
         if (first.isEmpty() || last.isEmpty()) {
-            // 向きも侵入も判定しない (架空の向きや侵入 ID を作らない)。端点不一致など独立な診断は残す
+            // 向きも侵入も判定しない (架空の診断を作らない)。端点不一致など独立な診断は残す
             found.add(Diagnostic.of(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, diagramId, edge.edgeId(), Optional.empty(),
                     List.of(), "辺 " + edge.edgeId().value() + " の固定経路に長さ 0 でない区間がない"));
             return found;
         }
-        // 5. 明示方向。明示した端だけ。指定辺が不成立の端には重ねて報告しない
+        // 5. 明示方向
         FixedEndChecker.checkDirection(diagramId, edge, source, first.get(), found);
         FixedEndChecker.checkDirection(diagramId, edge, target, last.get(), found);
-        // 6. 禁止領域への侵入 (警告)。ERROR があっても検査して重大度を保つ。経路は変更しない
+        // 6. 禁止領域への侵入 (警告)。ERROR があっても検査する
         List<String> crossed = FixedIntrusionChecker.crossedIds(segments, areas, source, target, forbiddenByNodeId);
         if (!crossed.isEmpty()) {
             found.add(Diagnostic.of(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, diagramId, edge.edgeId(),

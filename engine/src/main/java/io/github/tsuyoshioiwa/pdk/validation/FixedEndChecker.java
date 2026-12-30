@@ -18,22 +18,12 @@ import java.util.Optional;
 /**
  * 固定経路の端ごとの検査 (パッケージ私有、ADR-0010)。接続先の解決、指定辺上の判定、始点・終点の一致、
  * 明示方向の矛盾を担当する。余白からの退出と禁止領域への侵入は {@link FixedIntrusionChecker}。
- * 診断は呼び出し側のリストに検査の順で追加し、点列は変更しない。ELK を起動せず、{@code routing.libavoid} に
- * 依存しない。
+ * 診断は呼び出し側のリストに検査の順で追加し、点列は変更しない。
  *
- * <h2>角の接続点と明示方向</h2>
- * 角の接続点は隣接する 2 つの辺のどちらにも属す ({@link Endpoint#isOnEdge(Rect)} は指定された {@code side} を
- * 優先する)。利用者が明示した方向を優先するが、明示方向で元の配置の不整合を隠さない。そこで解決済みの辺は常に
- * 必須とし、明示方向が解決済みの辺と違うときは明示方向の辺も必須とする。同じノード ID・同じ位置で明示方向を
- * 持つ {@link Endpoint} を作って {@code isOnEdge} で検査する (元の {@link Endpoint} は書き換えない)。
- * 両方の辺に属すれば {@link FixedEnd#effectiveSide()} (明示方向) を採用し、必要な辺に属さなければ
- * {@code FIXED_END_OFF_EDGE} を 1 件返す。同じ原因から方向の不一致を重ねて報告しない。
- *
- * <h2>明示方向の矛盾</h2>
- * 明示した端だけ、最初 (最後) の有効区間が指定辺の外側へ向かうかを検査する。始点は順方向、終点は逆方向
- * (「終点から直前の点へ」) に読む。EAST は dx &gt; 0、WEST は dx &lt; 0、NORTH は dy &lt; 0、SOUTH は dy &gt; 0。
- * 傾きの大きさは問わない。未指定の端には報告しない。解決できない端には辺上の判定をしないが、明示方向と経路の
- * 矛盾は独立に判定できるので報告する。
+ * <p>角の接続点は隣接する 2 つの辺のどちらにも属す。利用者が明示した方向を優先するが、明示方向で元の配置の
+ * 不整合を隠さない。そこで解決済みの辺は常に必須とし、明示方向が解決済みの辺と違うときは明示方向の辺も必須とする
+ * (元の {@link Endpoint} は書き換えない)。端の状態ごとの判定は {@code docs/design/engine/validation/fixed.md}
+ * 「端の解決と角の接続点」の表。
  */
 final class FixedEndChecker {
 
@@ -68,8 +58,7 @@ final class FixedEndChecker {
      *       {@code FIXED_END_NOT_CONNECTABLE} と {@code FIXED_END_UNRESOLVED} を分ける。辺上の判定はしない。</li>
      *   <li>解決済みの辺 ({@link Endpoint#side()}) で {@link Endpoint#isOnEdge(Rect)} (本体矩形)。明示方向が
      *       解決済みの辺と違えば、明示方向の {@link Endpoint} でも検査する。</li>
-     *   <li>不成立の辺があれば {@code FIXED_END_OFF_EDGE} を 1 件返す。対象の端・ノード ID・座標・解決済みの辺・
-     *       明示方向と不成立の辺を文言に含める。</li>
+     *   <li>不成立の辺があれば {@code FIXED_END_OFF_EDGE} を 1 件返す (文言は {@link #offEdge})。</li>
      * </ol>
      *
      * @param diagramId 図の ID
@@ -128,6 +117,7 @@ final class FixedEndChecker {
     /**
      * 明示した端だけ、最初 (最後) の有効区間が明示方向の外側へ向かうかを検査する。
      * 指定辺が不成立の端 ({@link EndState#offEdge()}) には同じ原因として報告しない。未指定の端には報告しない。
+     * 解決できなかった端 ({@code offEdge} は false) には報告する。経路と明示方向だけから判定できるからである。
      *
      * @param effective  始点から順方向の、または終点から逆方向の最初の長さ 0 でない区間
      */

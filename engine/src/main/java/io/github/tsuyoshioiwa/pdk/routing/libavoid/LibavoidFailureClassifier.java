@@ -14,24 +14,8 @@ import java.util.regex.Pattern;
  *
  * <p>ELK 0.12.2 の例外を {@code javap} と実動作で確認した。ELK は原因を例外の型では区別せず、
  * ほとんどを {@code LibavoidServerException} の文言で伝える。そのため文言と経過時間で分類する。
- *
- * <table>
- *   <tr><th>ELK の例外</th><th>種別</th></tr>
- *   <tr><td>"Unsupported operating system." / "Libavoid binary could not be located."</td>
- *       <td>{@code EXECUTABLE_MISSING}</td></tr>
- *   <tr><td>"Failed to set executable permission for ..." / "Failed to start libavoid server process."</td>
- *       <td>{@code START_FAILED}</td></tr>
- *   <tr><td>"No output from the Libavoid process. ..." (標準エラー出力なし)</td>
- *       <td>経過時間がプロセス期限以上なら {@code TIMEOUT}、満たなければ {@code ABNORMAL_EXIT}</td></tr>
- *   <tr><td>"Libavoid error: ..." (標準エラー出力つき、終了コードを含む)</td>
- *       <td>期限以上なら {@code TIMEOUT}、終了コード 126 / 127 なら {@code START_FAILED}、
- *           それ以外は {@code ABNORMAL_EXIT}</td></tr>
- *   <tr><td>{@code WrappedException} (入出力の失敗、プロセスが途中で終了した場合など)</td>
- *       <td>期限以上なら {@code TIMEOUT}、満たなければ {@code ABNORMAL_EXIT}</td></tr>
- *   <tr><td>{@code IllegalStateException} ("An edge retrieved from Libavoid has less than 2 points." など)</td>
- *       <td>{@code PROTOCOL_ERROR}</td></tr>
- *   <tr><td>上記以外</td><td>{@code PROTOCOL_ERROR}</td></tr>
- * </table>
+ * 例外の文言と種別、{@code reason} の形の対応は {@code docs/design/engine/routing/libavoid.md}
+ * 「ELK の例外の分類」の表。
  *
  * <p>期限切れを経過時間で判別する理由: ELK の Watchdog は期限に達するとプロセスを破棄し、
  * Java 側は標準出力の終端を読んで "No output" の例外を投げる。異常終了で標準エラー出力がない場合も
@@ -63,7 +47,7 @@ final class LibavoidFailureClassifier {
      *
      * @param failure       {@code layout()} が投げた例外
      * @param elapsed       {@code layout()} の呼び出しから例外までの経過時間
-     * @param processTimeout ELK に設定したプロセス期限
+     * @param processTimeout 要求のプロセス期限 ({@code Duration})。ELK へ渡すミリ秒値に丸めた後の値ではない
      */
     static Outcome classify(RuntimeException failure, Duration elapsed, Duration processTimeout) {
         Objects.requireNonNull(failure, "failure");

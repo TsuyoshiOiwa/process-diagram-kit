@@ -252,7 +252,7 @@ class LibavoidEdgeRouterIntegrationTest {
             assertTrue(differences.isEmpty(),
                     iteration + " 回目: 初回と結果が違う辺が " + differences.size() + " 本\n" + String.join("\n", differences));
         }
-        // 05c 向けの記録: 反復回数、入力規模、結果の種類数、実行環境。指紋は別の実行・環境との照合用で、合否には使わない。
+        // 反復回数、入力規模、結果の種類数、実行環境を記録する。指紋は別の実行・環境との照合用で、合否には使わない。
         System.out.println("repeatability (same JVM, fresh process per request): grid 10x10 nodes="
                 + request.shapes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
                 + ", distinct results=" + distinct.size() + ", " + first.summary()

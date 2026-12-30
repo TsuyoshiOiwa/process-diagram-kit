@@ -10,14 +10,12 @@ import java.util.Optional;
  * 検証処理が返す診断 1 件。図 ID・辺 ID・検査コード・重大度・原因を含む (ADR-0009)。
  *
  * <p>対象の端 ({@link #end()}) と対象の要素 ID ({@link #subjectIds()}) は構造化して持つので、
- * {@link #message()} を解析しなくても追跡できる。{@code subjectIds} は検査ごとに意味が決まる。
- * 禁止領域への侵入なら侵入した図形 ID (図形の入力順、重複なし)、接続先の解決や辺上の判定ならノード ID か
- * 接続できない要素の ID、始点・終点の不一致や方向の矛盾、有効な区間がないことなら空である。
+ * {@link #message()} を解析しなくても追跡できる。{@code subjectIds} は検査ごとに意味が決まる
+ * (各コードの Javadoc に記す)。
  *
  * <p>重大度は {@link DiagnosticCode#severity()} からだけ決まる (ADR-0010)。検査処理は {@link #of} で生成する。
  * 重大度を引数に取るコンストラクターは、コードと矛盾する値を拒否する。呼び出し側が任意に上書きする経路はない。
- * {@link #severity()}、{@link #isError()}、{@link #display()} と描画可否
- * ({@link FixedRouteValidator.EdgeValidation#drawable()}) は同じ判定に従う。
+ * {@link #severity()}、{@link #isError()}、{@link #display()} と描画可否は同じ判定に従う。
  *
  * <p>診断は違反を報告するだけで、入力を修正しない。「経路を変更しないこと」と「描画対象に採るか」は別の判断で、
  * 後者は {@link FixedRouteValidator.Result} が辺ごとに返す。

@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Q = (400, 110) は B の WEST。各ケースは独立させ、記載がなければ他の図形は置かない。期待値は手書きの点列・
  * 重大度・対象 ID で、本番判定から生成していない。
  *
- * <p>08a では角のポートと明示方向の扱い (A01〜A07、四隅、逆方向、片端だけの明示) を加えた。辺ごとの結果と集計は
+ * <p>角のポートと明示方向の扱い (A01〜A07、四隅、逆方向、片端だけの明示) を含む。辺ごとの結果と集計は
  * {@code FixedRouteResultTest}、重大度の一元化は {@code DiagnosticTest}、同一直線判定の比較は
  * {@code FixedRouteCollinearityEvaluationTest}。
  */

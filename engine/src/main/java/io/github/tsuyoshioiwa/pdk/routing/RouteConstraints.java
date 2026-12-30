@@ -16,33 +16,23 @@ import java.util.Optional;
 /**
  * 経路が配線の制約を満たしているかを判定する (ADR-0006 決定4・5)。配線エンジンに依存しないので、
  * {@code routing.libavoid} の検証 (エッジ単位の {@code UNSATISFIABLE_CONSTRAINT}) が使う。違反を見つけたあとの
- * 扱い (失敗にするか診断として報告するか) は呼び出し側の責務。線分と矩形の交差と矩形の拡張は geometry のままで、
- * ここでは呼ぶだけである。
+ * 扱い (失敗にするか診断として報告するか) は呼び出し側の責務。
  *
- * <p>この判定は AUTO の返却経路を前提とし、区間の向きを成分の大きい方の軸で決める (許容誤差
- * {@code Polyline.ORTHOGONAL_TOLERANCE} を超えて直交していない応答は、検証の前にグラフ全体の
- * {@code PROTOCOL_ERROR} になる。許容内のずれで両軸に成分を持つ区間は、成分の大きい方の軸の向きとして扱う。
- * 同値のときは X 軸を優先する)。斜線と任意の角度の折れを許容する FIXED の固定経路の検査
- * (validation) は、このクラスの {@link #forbiddenAreas} (禁止領域の計算) と geometry の内部交差の判定を
- * 再利用するが、{@link #check} の向きと出口の走査は使わない (ADR-0009)。
+ * <p>この判定は AUTO の返却経路 (直交する経路) を前提とし、区間の向きを成分の大きい方の軸で決める。斜線と任意の
+ * 角度の折れを許容する FIXED の検査 (validation) は {@link #forbiddenAreas} だけを再利用し、{@link #check} の向きと
+ * 出口の走査は使わない (ADR-0009)。
  *
- * <p>判定は次のとおり。
+ * <p>判定は次のとおり (規則の詳細、処理順、守る条件は {@code docs/design/engine/routing/constraints.md})。
  * <ol>
  *   <li><b>接続方向の一致。</b> 最初の長さ 0 でない区間が接続元の {@link Endpoint#side()} の外向きに直進し、
  *       最後の長さ 0 でない区間が接続先の {@code side} から入る (指定方向の逆に進む)。余白に関係なく常に行う。
  *       長さ 0 でない区間が一つもなければ向きを判定できないので、それ自体を違反にする
  *       ({@link Violations#noEffectiveSegment()}。架空の向きは作らない)。</li>
  *   <li><b>禁止領域の内部は通らない。</b> 禁止領域は {@link RoutingShape#forbidden()} (= 本体 + 余白)。
- *       本体の内部は常に禁止し、出口規則の許容は本体の外側の余白の帯にだけ当たる。
  *       境界に触れるだけ、境界上を走るだけなら違反にしない。</li>
  *   <li><b>出口規則。</b> 自分の接続ノードの禁止領域に限り、接続点から指定方向へ直進してその領域を抜けるまでの
- *       連続した区間だけを許容する。接続元については点列を先頭から、接続先については末尾から (逆向きに) 読む。
- *       抜ける前の折れ・逆行、抜けたあとの再侵入は違反。他の図形は常に検査する。接続元と接続先が同じノード
- *       (自己ループ) なら、禁止領域の境界に達した走査だけを許容する。異なるノードの直接接続 (余白の重なり) では
- *       到達を要求しない。</li>
- *   <li><b>長さ 0 の区間は読み飛ばす。</b> 出口の走査では長さ 0 の区間を許容する。返却点列は正規化せず、
- *       点を削除・並べ替えしない (VIA など意味のある点を保つ)。長さ 0 かどうかは両端の座標の一致で判定し、
- *       微小な正の長さを許容値で切り捨てない。</li>
+ *       連続した区間だけを許容する。本体の内部は出口規則の許容に関係なく常に禁止する。</li>
+ *   <li><b>長さ 0 の区間は読み飛ばす。</b> 返却点列は正規化せず、点を削除・並べ替えしない。</li>
  * </ol>
  *
  * <p>許容を置かず、禁止領域を縮小しない。検証は要求された余白そのもので行う。
@@ -56,8 +46,8 @@ public final class RouteConstraints {
     private static final BitSet EMPTY = new BitSet();
 
     /**
-     * 検証に使う図形の禁止領域。{@link RoutingShape#forbidden()} を図形について 1 回だけ計算したもの。
-     * 辺の数だけ計算し直さないよう、{@link #forbiddenAreas} で要求について 1 回作り、全辺で使い回す。
+     * 検証に使う図形の禁止領域。{@link RoutingShape#forbidden()} を図形について 1 回だけ計算したもの
+     * ({@link #forbiddenAreas} の戻り値の要素)。
      *
      * @param shape     図形
      * @param forbidden その図形の禁止領域
@@ -186,8 +176,7 @@ public final class RouteConstraints {
 
         List<String> crossed = new ArrayList<>();
         for (ForbiddenArea area : areas) {
-            // 自分の接続ノードの禁止領域だけ、出口規則で許容された区間を除いて検査する。他の図形は常に検査する。
-            // 本体の内部は許容なしで常に禁止する (出口の向きが正しくても、本体の中から出た経路は通さない)。
+            // 本体の内部は許容なしで常に禁止する (出口の向きが正しくても、本体の中から出た経路は通さない)
             BitSet allowed = ownAreaAllows(area, edge, fromSource, fromTarget);
             boolean inside = allowed == null
                     ? crossesAnySegment(segments, area.forbidden(), EMPTY)
@@ -244,7 +233,7 @@ public final class RouteConstraints {
      *
      * @param allowed  走査で許容した全区間 ({@code straight} と長さ 0 の区間)
      * @param straight 許容した区間のうち、接続点から指定方向へ直進した長さ 0 でない区間
-     * @param reached  直進の先端が禁止領域の境界に達したか。折れる・逆行するか、点列の端に達んで止まれば false
+     * @param reached  直進の先端が禁止領域の境界に達したか。折れる・逆行するか、点列の端に達して止まれば false
      */
     private record ExitScan(BitSet allowed, BitSet straight, boolean reached) {
     }
@@ -261,17 +250,13 @@ public final class RouteConstraints {
 
     /**
      * {@code area} の図形が辺の接続元または接続先のノードなら、出口規則で許容された区間。そうでなければ null
-     * (許容なし)。途中の再侵入は検出される。
+     * (許容なし)。
      *
-     * <p>接続元と接続先が異なるノードなら、それぞれの走査の許容をそのまま使う。直進が境界に達しないまま
-     * 相手のポートで終わる直接接続 (余白の重なり。ADR-0006 決定8) を許すためで、異なるノードの直接接続に
-     * 境界への到達は要求しない。
-     *
-     * <p>接続元と接続先が同じノード (自己ループ) なら、境界に達した走査の直進区間だけを許容する。両端の許容を
-     * そのまま合わせると、折り返しの区間が逆向きの走査では「接続点から指定方向への直進」に見えるので、どちらの
-     * 走査も境界まで進んでいないのに全区間が許容される (例: (100,110) → (102,110) → (100,110)。余白 4 で
-     * 禁止領域の右端は 104)。未到達の走査の直進区間は検査に戻す。長さ 0 の区間は走査の成否に関係なく許容した
-     * ままにする (区間がないことは {@link Violations#noEffectiveSegment()} で別に返す)。
+     * <p>接続元と接続先が異なるノードなら、それぞれの走査の許容をそのまま使う (境界への到達は要求しない。
+     * ADR-0006 決定8)。同じノード (自己ループ) なら、境界に達した走査の直進区間だけを許容する。両端の許容を
+     * そのまま合わせると、折り返しの区間が逆向きの走査では「接続点からの直進」に見えて、どちらの走査も境界まで
+     * 進んでいないのに全区間が許容される (例は {@code constraints.md}「自己ループと直接接続」。ADR-0008 決定2)。
+     * 未到達の走査の直進区間は検査に戻す。長さ 0 の区間は走査の成否に関係なく許容したままにする。
      */
     private static BitSet ownAreaAllows(ForbiddenArea area, RouteRequest edge, ExitScan fromSource, ExitScan fromTarget) {
         if (!(area.shape() instanceof Node node)) {

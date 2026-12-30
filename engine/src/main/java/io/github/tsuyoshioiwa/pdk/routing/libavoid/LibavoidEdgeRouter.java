@@ -37,35 +37,14 @@ import java.util.Optional;
  * 1回の要求でグラフ全体を渡し、結果は入力の辺一覧から組み立てる。OSGi 外で動かす場合は
  * {@code LayoutMetaDataService.getInstance()} を先に呼ぶ必要がある ({@link ElkLayoutInvoker#DEFAULT} の説明)。
  *
- * <h2>実測で決めた実装上の規則</h2>
- * <ul>
- *   <li><b>要求ごとに新規プロセスで配線する。</b> ELK のプロセスプールを再利用すると、複数の辺が
- *       相互作用するグラフで同じ入力から毎回異なる経路が返った (グリッド 5×5・29 辺で 20 回中 6 種類)。
- *       要求ごとにプロセスを破棄すると同一入力の結果が一致した (同 20 回中 1 種類)。再現性を優先し、
- *       {@link #route(RoutingRequest)} のたびにプールを破棄する。1 回あたりプロセス起動の費用
- *       (実測 50〜90ms) が加わる。</li>
- *   <li><b>座標系を平行移動する。</b> ルートに親がないとき ELK は原点に幅 0 のダミーノードを 4 つ書き、
- *       その周囲が障害物になる。原点を通るはずの直線が迂回するのを防ぐため、内容を {@link #COORDINATE_OFFSET}
- *       だけずらして渡し、結果を戻す ({@link ElkGraphMapper})。</li>
- *   <li><b>マイクロレイアウトを省く。</b> 既定では ELK がポート位置を書き換えるため
- *       {@code omitNodeMicroLayout} を指定し、配線の前後でノードとポートの位置・寸法が変わらないことを検証する。</li>
- *   <li><b>返った経路を検証する。</b> libavoid は経路を見つけられないとき、失敗を返さず障害物を横切る
- *       直線を返す。接続点への一致、長さ 0 でない区間があること、禁止領域 (本体 + 余白) の非通過、接続方向の一致を
- *       {@link RouteValidator} と {@link io.github.tsuyoshioiwa.pdk.routing.RouteConstraints} で確認し、
- *       満たさなければ黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT} とする (その辺だけ)。始点・終点は、
- *       平行移動から戻したときの丸め誤差 (例: {@code 100.1 + 1000 - 1000}) を許容誤差内だけ接続点に
- *       合わせてから検証する ({@link RouteValidator#snapEndpoints})。補正で非直交の応答を隠さないよう、
- *       補正の前後で直交性を検査する。</li>
- *   <li><b>余白は本体に含めず、探索用バッファで表す。</b> 図形は本体と余白を別に持つ (ADR-0006)。libavoid には
- *       接続可ノードは本体を渡し (余白込みだと端点が動く)、{@code shapeBufferDistance} には接続可ノードの
- *       「余白 + 0.5」の最大値を明示する (余白 0 なら 0.5。0 は server が異常終了することがある)。
- *       接続できない禁止領域は、その余白がバッファを超える分だけ事前拡張して渡す ({@link ElkGraphMapper})。
- *       検証は要求された余白そのもので行う。0.5 は探索用の調整値であり、返却経路の最低離隔距離として保証しない
- *       (G より小さい距離で境界に近づく経路が実図で出るかは未確認)。</li>
- *   <li><b>固定経路は渡さない。</b> server プロトコルに固定経路を指定する指令がない。細い矩形の障害物として
- *       渡すと交差まで禁じられ、接続点に触れるときは経路が直線に退化することを確認したため、
- *       {@code fixedRoutes} を配線に使わない (ADR-0003 決定7)。</li>
- * </ul>
+ * <h2>実装上の規則</h2>
+ * 実測で決めた 6 つの規則 (要求ごとに新規プロセスで配線する、座標系を {@link #COORDINATE_OFFSET} だけ
+ * 平行移動する ({@link ElkGraphMapper})、マイクロレイアウトを省く、返った経路を検証する ({@link RouteValidator})、
+ * 余白は探索用バッファで表す、固定経路は渡さない (ADR-0003 決定7)) の条件と、守らないときの影響は
+ * {@code docs/design/engine/routing/libavoid.md}「守る条件」にまとめている。返った経路の検証は、libavoid が経路を
+ * 見つけられないときに失敗を返さず障害物を横切る直線を返すため、黙って受け入れず {@code UNSATISFIABLE_CONSTRAINT}
+ * とする (その辺だけ)。始点・終点は平行移動から戻したときの丸め誤差を許容誤差内だけ接続点に合わせてから検証する
+ * ({@link RouteValidator#snapEndpoints})。
  *
  * <p>失敗の分類は {@link LibavoidFailureClassifier}、接続点の検証は {@link EndpointValidator} による。
  * グラフ全体の失敗では個別の結果を返さない (ADR-0002 決定5)。
@@ -132,7 +111,7 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             try {
                 return routeLocked(request);
             } finally {
-                // 再現性のため、要求ごとにプロセスを破棄する (クラスの説明)。一時ファイルもここで削除される。
+                // 再現性のため、要求ごとにプロセスを破棄する。一時ファイルもここで削除される。
                 disposePool();
             }
         }
@@ -163,7 +142,7 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             return new RoutingResult.Completed(List.of());
         }
 
-        // 接続点を持てる図形だけを引く。ラベルや見出しの ID はここに現れないので、接続先に解決できない
+        // 接続点を持てる図形だけ。ポートの親はここから引く
         Map<NodeId, Node> nodesById = request.nodesById();
         List<RouteRequest> routable = new ArrayList<>();
         Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
@@ -222,7 +201,7 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
                 // 端点の補正で隠さない。非直交の応答は補正の前にグラフ全体の失敗にする。
                 return nonOrthogonal(edge.edgeId(), raw.points());
             }
-            // 平行移動から戻した端点の丸め誤差を接続点に合わせる。中間点は変わらない。
+            // 平行移動から戻した端点の丸め誤差を接続点に合わせる
             Polyline polyline = RouteValidator.snapEndpoints(edge, raw);
             if (!polyline.isOrthogonal()) {
                 return nonOrthogonal(edge.edgeId(), polyline.points());

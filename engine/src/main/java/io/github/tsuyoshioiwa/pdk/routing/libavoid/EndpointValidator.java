@@ -21,11 +21,8 @@ import java.util.Optional;
  *
  * <p>{@link Endpoint#nodeId()} が解決するのは接続点を持てる {@link Node} だけである (ADR-0006 決定1)。
  * 解決できない場合は、接続できない禁止領域 ({@link Obstacle}) を指しているのか、図形のどこにもない ID なのかを
- * 理由で区別する。前者は要素の種類の指定の誤り、後者は図の指定か application の実装の誤りである。
- *
- * <p>接続点はノードの本体 ({@code Node.body()}) の辺上になければならない (ADR-0006 決定2)。余白は本体に
- * 含めない。余白を加えた矩形の辺と比べると、余白があるノードの正しい接続点まで弾かれる。
- * 判定は {@link Endpoint#isOnEdge(Rect)} に置き、FIXED の固定経路の検査 (validation) と同じ規則を使う。
+ * 理由で区別する (前者は要素の種類の指定の誤り、後者は図の指定か application の実装の誤りである)。
+ * 辺上の判定は {@link Endpoint#isOnEdge(Rect)} (本体。余白は含めない) に委譲する。
  */
 final class EndpointValidator {
 
