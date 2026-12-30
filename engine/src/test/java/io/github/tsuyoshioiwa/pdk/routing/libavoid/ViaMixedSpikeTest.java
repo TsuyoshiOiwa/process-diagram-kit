@@ -76,7 +76,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>09c-1 (C01〜C07) は元の辺の端点を仮想ノードを加える前に元の図形だけで検査し、解決できない辺 (未定義の ID、接続できない
  * 禁止領域、辺上にない接続点) だけを起動前に拒否することを確かめる。09c-2 (C08) は ID の契約差 (現行 {@code RoutingRequest}
- * は図形と辺を別々に検査、試作は一つの集合で拒否) を記録する。結果書は docs/plans/09c-via-review.md。
+ * は図形と辺を別々に検査、試作は一つの集合で拒否) を記録し、09c-3 (C09) は V12x を元のグリッド順の混列入力で
+ * {@code runOrdered} に渡す。結果書は docs/plans/09c-via-review.md。
  */
 @Tag("integration")
 class ViaMixedSpikeTest {
@@ -1156,6 +1157,11 @@ class ViaMixedSpikeTest {
     record GridVia(EdgeId edgeId, List<Point> vias, List<PortSides> sides) {
     }
 
+    /**
+     * V12x (09a-7)。10×10・119 辺。C09 では元の {@code grid.edges} を順に AUTO または VIA に変換した入力列を
+     * {@code runOrdered} に渡し、119 辺 (VIA 8、AUTO 111) の順序が毎回元のグリッドと一致することを確かめる。
+     * 水平だけのセット (E0〜E7) と縦横・複数点のセット (E0〜E3、E9、E19、E29、E39) × 余白 0・4 × 元の経路上・経路外。
+     */
     @Test
     void V12拡張_10x10の縦横複数点VIA混在_余白0と4_経路上と経路外_各10回() {
         for (double margin : new double[] {0, 4}) {
@@ -1179,21 +1185,43 @@ class ViaMixedSpikeTest {
 
                 for (String set : new String[] {"horizontal", "mixed"}) {
                     List<GridVia> vias = set.equals("horizontal") ? horizontal : mixed;
-                    List<ViaSpec> specs = new ArrayList<>();
-                    Set<EdgeId> viaIds = new HashSet<>();
+                    Map<EdgeId, ViaSpec> viaById = new LinkedHashMap<>();
                     for (GridVia gv : vias) {
                         RouteRequest original = grid.edges().stream().filter(e -> e.edgeId().equals(gv.edgeId())).findFirst().orElseThrow();
-                        specs.add(new ViaSpec(new ViaEdge(gv.edgeId(), original.source(), original.target(), gv.vias()), gv.sides(),
+                        viaById.put(gv.edgeId(), new ViaSpec(new ViaEdge(gv.edgeId(), original.source(), original.target(), gv.vias()), gv.sides(),
                                 gv.sides().stream().map(ViaCandidateA::lineFor).toList()));
-                        viaIds.add(gv.edgeId());
                     }
-                    List<RouteRequest> rest = grid.edges().stream().filter(e -> !viaIds.contains(e.edgeId())).toList();
+                    // C09。元の grid.edges を順に AUTO または VIA に変換した入力列。VIA を先頭にまとめる旧ラッパー (run) は使わない
+                    List<Input> inputs = new ArrayList<>(grid.edges().size());
+                    for (RouteRequest edge : grid.edges()) {
+                        ViaSpec spec = viaById.get(edge.edgeId());
+                        inputs.add(spec == null ? new AutoInput(edge) : new ViaInput(spec));
+                    }
+                    List<Input> orderedInputs = List.copyOf(inputs);
+                    List<Integer> viaPositions = new ArrayList<>();
+                    for (int i = 0; i < orderedInputs.size(); i++) {
+                        if (orderedInputs.get(i) instanceof ViaInput) {
+                            viaPositions.add(i);
+                        }
+                    }
+                    assertEquals(grid.edges().size(), orderedInputs.size());
+                    assertEquals(8, viaPositions.size(), "VIA は 8 本");
+                    assertEquals(grid.edges().size() - 8, orderedInputs.size() - viaPositions.size(), "AUTO は 111 本");
+                    // 混在していること。縦横混在のセットは VIA の間に AUTO がある (E0〜E3、E9、E19、E29、E39)。水平だけのセットは
+                    // 先頭 8 本 (E0〜E7) が VIA で、このセットに限っては旧ラッパーと同じ列になる
+                    if (set.equals("mixed")) {
+                        assertEquals(List.of(0, 1, 2, 3, 9, 19, 29, 39), viaPositions, "AUTO を挟んで混在する");
+                    } else {
+                        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7), viaPositions);
+                    }
+                    List<ViaSpec> specs = new ArrayList<>(viaById.values());
+                    List<RouteRequest> rest = grid.edges().stream().filter(e -> !viaById.containsKey(e.edgeId())).toList();
 
                     // 同一 JVM から 10 回 (要求ごとに新規プロセス)。全反復で全辺の結果件数・ID・順序・成功・失敗・点列を比べる
                     List<RunResult> runs = new ArrayList<>();
                     List<Long> millis = new ArrayList<>();
                     for (int i = 0; i < 10; i++) {
-                        RunResult run = ViaCandidateA.run(grid.shapes(), specs, rest, Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                        RunResult run = ViaCandidateA.runOrdered(grid.shapes(), orderedInputs, List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
                         runs.add(run);
                         millis.add(run.nanos() / 1_000_000);
                     }
@@ -1214,9 +1242,10 @@ class ViaMixedSpikeTest {
                             changed.add(result.edgeId().value());
                         }
                     }
-                    System.out.println("via 09a-7 V12x: margin=" + margin + " " + (onRoute ? "on-route" : "off-route") + " set=" + set
+                    System.out.println("via 09c-3 C09 V12x: margin=" + margin + " " + (onRoute ? "on-route" : "off-route") + " set=" + set
                             + " vias=" + specs.stream().mapToInt(s -> s.edge().viaPoints().size()).sum() + " points on " + specs.size() + " edges"
-                            + " of " + grid.edges().size() + " | statuses(run1)=" + statuses
+                            + " of " + grid.edges().size() + " viaPositions=" + viaPositions
+                            + " | statuses(run1)=" + statuses
                             + " | starts/run=" + first.processStarts() + " B=" + first.buffer()
                             + " | ms median=" + median + " max=" + max + " | distinct signatures across 10 runs=" + distinct.size()
                             + " | other edges changed vs all-AUTO baseline=" + changed.size() + "/" + rest.size()
@@ -1227,10 +1256,9 @@ class ViaMixedSpikeTest {
                                 + (report.joined() == null ? "" : " overlap " + SelfOverlapAnalyzer.analyze(report.joined()).summary())
                                 + " | baseline=" + outcome(baselineById.get(report.spec().edge().edgeId())));
                     }
-                    // 不変条件 (全反復・全辺)
-                    List<EdgeId> expectedIds = new ArrayList<>();
-                    specs.forEach(s -> expectedIds.add(s.edge().edgeId()));
-                    rest.forEach(e -> expectedIds.add(e.edgeId()));
+                    // 不変条件 (全反復・全辺)。C09: 結果の列は元のグリッド (grid.edges) の 119 辺の ID と順序に一致
+                    List<EdgeId> gridIds = grid.edges().stream().map(RouteRequest::edgeId).toList();
+                    assertEquals(119, gridIds.size());
                     for (RunResult run : runs) {
                         assertEquals(specs.size(), run.viaEdges().size(), "元の VIA の辺ごとに 1 件");
                         assertEquals(rest.size(), run.autoResults().size(), "残りの AUTO の辺ごとに 1 件");
@@ -1238,13 +1266,17 @@ class ViaMixedSpikeTest {
                                 run.viaEdges().stream().map(e -> e.spec().edge().edgeId()).toList(), "ID は入力順");
                         assertEquals(rest.stream().map(RouteRequest::edgeId).toList(), run.autoResults().stream().map(RouteResult::edgeId).toList());
                         assertEquals(specs.size() + rest.size(), grid.edges().size());
-                        // 09b-3。1 辺 1 結果の列でも、全 119 辺の ID と順序が入力 (VIA の列 + 残りの AUTO の列) と同じ
-                        assertEquals(expectedIds, run.results().stream().map(ItemResult::edgeId).toList(), "結果の列は元の 119 辺、入力順");
+                        // 各回で元 ID 列と照合。119 辺 (VIA 8、AUTO 111) の順序は毎回元のグリッドと一致する
+                        assertEquals(orderedInputs, run.inputs(), "入力列は元のグリッド順のまま");
+                        assertEquals(gridIds, run.results().stream().map(ItemResult::edgeId).toList(), "結果の列は元の 119 辺、グリッド順");
+                        assertEquals(orderedInputs, run.results().stream().map(ItemResult::input).toList(), "各結果は元の入力を指す");
+                        assertEquals(viaPositions, positionsOf(run.results(), true), "VIA の位置は毎回同じ");
                         assertEquals(grid.edges().size(), run.results().size());
                         assertTrue(run.results().stream().allMatch(ItemResult::ok), "すべて成功: " + run.describeResults());
                         assertEquals(1, run.processStarts(), "1 グラフ = 1 起動");
                         assertEquals(ElkGraphMapper.shapeBufferDistance(grid.shapes()), run.buffer());
                         assertFalse(run.graphFailed(), "グラフ全体の失敗はない");
+                        assertTrue(run.plan().endpointRejections().isEmpty(), "グリッドの端点はすべて元の図形に解決する");
                         for (EdgeReport report : run.viaEdges()) {
                             assertFalse(report.spec().edge().edgeId().value().contains("__via__"));
                             if (report.ok()) {
@@ -1258,6 +1290,17 @@ class ViaMixedSpikeTest {
                 }
             }
         }
+    }
+
+    /** 1 辺 1 結果の列のうち VIA (または AUTO) の位置 (0 から)。 */
+    private static List<Integer> positionsOf(List<ItemResult> results, boolean via) {
+        List<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < results.size(); i++) {
+            if ((results.get(i).via() != null) == via) {
+                positions.add(i);
+            }
+        }
+        return positions;
     }
 
     /** 辺 ID ごとの「状態 + 点列」の署名。1 辺 1 結果の列 (09b-3) と、調査用の VIA・AUTO の列 (全辺、入力順) を並べる。 */
