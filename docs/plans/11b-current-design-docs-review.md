@@ -299,3 +299,14 @@
 2. **VIA 本実装の受入試験に加える座標の境界値** (計画 12)。999001 (999000 に戻る、ずれ 1)、999000 (戻る)、9000.005 (9000.0 に戻る)、250.125 (0.005 ずれる)。ADR-0012 決定11 の判定は往復変換後の誤差と `Endpoint.TOLERANCE` なので、刻みの表は期待値に使わない。
 3. **ADR の断定の補足・改訂の検討** (developer のみ)。ADR-0006 決定6「探索の最小すき間 G」および「常に余白 + 0.5 以上になる」は検証で確認された保証ではなく探索用の調整値 (開発ガイド「未検証」に 0.5 未満の接近が未確認とある)。ADR-0012 決定11 の「99000 以上は整数」は 999000 まで。`ElkGraphMapper.SEARCH_GAP` の Javadoc「経路が…少なくとも G だけ離れる」、`RouteConstraints` の Javadoc「直交していない応答は検証前に PROTOCOL_ERROR になる」、`RouteFailureKind.UNSUPPORTED_CONSTRAINT` の Javadoc「現バージョンで対応していない必須通過点 (VIA)」(旧設計) は 11d のコメント削減時に設計書に合わせる。
 4. `reason` に依存しない契約の Javadoc 1 行追加 (引き続き未実施、11c)。
+
+## 追記 12　残存指摘への対応 (2026-12-31、依頼者の指示)
+
+コミット `b083701` の残存指摘 2 件。文書の修正のみ。
+
+| 指摘 | 対応 |
+|---|---|
+| ① 座標精度の説明がまだ不正確。刻みの表の最終行「999,000 以上で 10」が開放で、大きい座標で同じ問題が起きる。冒頭の「6 桁で表せない座標はずれ、AUTO の端点では UNSATISFIABLE_CONSTRAINT になる」は許容以内なら補正されるという後半と矛盾 | `libavoid.md` 備考と `routing/overview.md` 6.3 を「平行移動後の座標は有効 6 桁で出力されるため、座標の絶対値が 10 倍になるごとに表現可能な刻みも 10 倍になる。目安: 0〜9,000 で 0.01、〜99,000 で 0.1、〜999,000 で 1、〜9,999,000 で 10、〜99,999,000 で 100 (以降も同様)。AUTO の端点は往復変換後の誤差が `Endpoint.TOLERANCE` を超えた場合にだけ端点不一致となり、以内なら端点補正の対象になる」に |
+| ② `constraints.md` の追加文「FixedEndChecker と FixedIntrusionChecker が独自の検査結果から Diagnostic を生成する (共有は forbiddenAreas と Intersections だけ)」は誤り。`FixedIntrusionChecker` は侵入した図形 ID を返すだけで、有効区間なしと侵入の診断は `FixedRouteValidator` が生成する。共有には `Endpoint.isOnEdge` / `matches` も含まれる | 依頼者の案「FIXED は check を使用せず、validation 内で独自に検査・診断生成を行う。AUTO と共有する判定規則は forbiddenAreas、Intersections.crossesInterior、Endpoint.isOnEdge、Endpoint.matches」に。クラス単位の説明は `validation/fixed.md` に委ねた。責務と境界の「だけを再利用」も同じ誤りなので修正。`Diagnostic.of` の呼び出し元 (FixedEndChecker 5 件、FixedRouteValidator 2 件) と `crossedIds` の戻り値を確認 |
+
+追記 11 の「共有は forbiddenAreas と Intersections のみ」は誤りだったため、本追記で訂正する。

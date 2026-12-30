@@ -6,7 +6,7 @@
 
 - 呼び出し側は `routing.libavoid.RouteValidator` (AUTO の辺単位 `UNSATISFIABLE_CONSTRAINT` の理由への組み立て) と `validation.FixedRouteValidator` (禁止領域の計算 `forbiddenAreas` だけ)。違反を見つけたあとの扱い (失敗にするか診断として報告するか) は呼び出し側の責務 (ADR-0006 決定5)。
 - 配線エンジン (ELK) に依存しない。線分と矩形の内部交差と矩形の拡張は geometry に委譲し、ここでは呼ぶだけ。
-- `check` の向きと出口の走査は直交する返却経路を前提とする (区間の向きを成分の大きい方の軸で決める)。斜線と任意の角度の折れを許容する FIXED の検査は `check` を使わず、`forbiddenAreas` と `Intersections.crossesInterior` だけを再利用し、斜線を許容する走査は validation に置く (ADR-0009)。
+- `check` の向きと出口の走査は直交する返却経路を前提とする (区間の向きを成分の大きい方の軸で決める)。斜線と任意の角度の折れを許容する FIXED の検査は `check` を使わず、`forbiddenAreas`、`Intersections.crossesInterior`、`Endpoint.isOnEdge` / `matches` を再利用し、斜線を許容する走査と診断の生成は validation に置く (ADR-0009)。
 - 判定の誤りやすい区別
   - 境界接触と内部侵入。禁止領域の境界に触れるだけ、境界上を走るだけなら違反にしない (`Intersections.crossesInterior` の内部判定)。
   - 本体と余白。本体の内部は出口規則の許容に関係なく常に禁止。出口規則の許容は本体の外側の余白の帯にだけ当たる。
@@ -84,7 +84,7 @@
 
 ## エラーの種別と文言
 
-`RouteConstraints` は違反 (`Violations`) を返すだけで、失敗にはしない。呼び出し側が次のエラーに変える。次の表は **AUTO の違反とエラーの対応、および FIXED における同種の検査との比較**。FIXED は `RouteConstraints.check` を使わず、`FixedEndChecker` と `FixedIntrusionChecker` が独自の検査結果から `Diagnostic` を生成する (共有するのは `forbiddenAreas` と `Intersections` だけ)。
+`RouteConstraints` は違反 (`Violations`) を返すだけで、失敗にはしない。呼び出し側が次のエラーに変える。次の表は **AUTO の違反とエラーの対応、および FIXED における同種の検査との比較**。FIXED は `RouteConstraints.check` を使用せず、validation 内で独自に検査・診断生成を行う。AUTO と共有する判定規則は `RouteConstraints.forbiddenAreas`、`Intersections.crossesInterior`、`Endpoint.isOnEdge`、`Endpoint.matches` である。詳細は [FIXED の配線前検査](../validation/fixed.md) を参照する。
 
 | `Violations` の成分 | AUTO (`RouteValidator.validate` → `RouteFailureKind.UNSATISFIABLE_CONSTRAINT` の文言) | FIXED (`DiagnosticCode`、重大度) |
 |---|---|---|
