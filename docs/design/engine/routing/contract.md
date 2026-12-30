@@ -4,7 +4,7 @@
 
 ## 責務と境界
 
-- 呼び出し側は application。配線方式 (AUTO / VIA / FIXED) の振り分けは application が行い、routing は現行実装では AUTO だけを受け持つ (ADR-0002 決定10)。VIA は設計上は routing が受け持つ (ADR-0012・0013) が未実装で、現行は routing を呼ぶ前に application が `UNSUPPORTED_CONSTRAINT` として集約する。
+- 呼び出し側は application。配線方式の振り分けは application が行う (ADR-0002 決定10)。現行の routing は AUTO のみ対応し、`RouteRequest` は経由点を保持できない。VIA は routing が配線を担当することが決定している (ADR-0012・0013)。本番実装には未反映である。VIA を扱えない `EdgeRouter` 実装は、対象の辺に `UNSUPPORTED_CONSTRAINT` を返す。application が VIA を一律に未対応とする旧設計は ADR-0012 で改訂され、一度も本番実装されていない。
 - routing は「接続点を持てるか」だけを知り、何を接続先にできるか (業務上の接続可否) は呼び出し側が決めて渡す。
 - 外部ライブラリ固有の型 (`ElkNode`、`ElkPort` など) は `routing.libavoid` に閉じ、このパッケージの外へ出さない。`RouteConstraints` は配線エンジンに依存しない。
 - 座標系は図全体。レーン相対座標を使う場合は layout が geometry の変換で揃え、routing は親コンテナをたどって再加算しない。
@@ -81,7 +81,7 @@ sealed interface `RoutingResult` (`Completed`、`Failed`) と sealed interface `
 - `Completed` は配線処理が完了したことを表し、個々のエッジの成功までは保証しない。応答にエッジが欠落していても成功扱いにしない (欠落は経路探索失敗と確認できない限りグラフ全体の失敗)。`FixedRoute` はこの契約の対象外。
 - `RouteResult.Routed(EdgeId edgeId, Polyline route)`。始点は接続元、終点は接続先の接続点に一致する。設計では VIA の警告 `List<RouteWarning> warnings` が第 3 引数に加わる (ADR-0012 決定14)。現行実装は 2 引数。
 - `RouteResult.Failed(EdgeId edgeId, RouteFailureKind kind, String reason)`、`RoutingResult.Failed(RoutingFailureKind kind, String reason)`。種別と空白でない理由が必須。失敗を直線や空の経路で表さない。受け取り側はパターンマッチで成功と失敗を区別する。
-- `RoutingResult.Failed` は個別結果を持たない。application が routing の呼び出し前に検出した診断 (VIA の未対応など) は、グラフ全体の `Failed` が返った場合でも捨てない (ADR-0002 決定5)。
+- `RoutingResult.Failed` は個別結果を持たない。application が routing の呼び出し前に検出した診断 (routing が扱えない指定など。ADR-0012 決定3) は、グラフ全体の `Failed` が返った場合でも捨てない (ADR-0002 決定5)。
 
 ### パッケージ私有の検証 (`Identifiers`、`Margins`)
 
@@ -113,7 +113,7 @@ sealed interface `RoutingResult` (`Completed`、`Failed`) と sealed interface `
 | `NO_ROUTE` | 辺 | 経路探索の結果、このエッジの経路が見つからなかった。応答欠落とは意味が異なる | 返さない。libavoid は経路を見つけられないとき障害物を横切る直線を返すため、`UNSATISFIABLE_CONSTRAINT` として検出される (ADR-0003 決定3) |
 | `INVALID_ENDPOINT` | 辺 | 接続点が不正。ノードが図形にない、接続元・接続先が接続点を持てない要素 (`Obstacle`) を指している、接続点がノードの本体の指定の向きの辺上にない | 返す |
 | `UNSATISFIABLE_CONSTRAINT` | 辺 | 制約を充足する経路がない。返った経路が禁止領域を横切る、接続方向に合わない | 返す |
-| `UNSUPPORTED_CONSTRAINT` | 辺 | 未対応の指定。現行実装では VIA が該当し、application が配線を呼ぶ前に判定して同じ種別で集約する。設計では VIA を扱えない `EdgeRouter` 実装だけが返す (ADR-0012 決定3) | 返さない |
+| `UNSUPPORTED_CONSTRAINT` | 辺 | 未対応の指定。VIA を扱えない `EdgeRouter` 実装が、経由点の指定された辺に返す (ADR-0012 決定3。本番実装に未反映)。routing が判定できない指定は application が配線を呼ぶ前に判定し、同じ種別で集約する | 返さない (現行は経由点の指定を受け付ける手段がない) |
 
 文言 (`reason`) の例と発生条件は [配線 (routing) の概要](overview.md#5-エラー仕様) と [ELK Libavoid との接続](libavoid.md#エラーの種別と文言)。
 

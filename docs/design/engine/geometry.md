@@ -21,7 +21,7 @@
 
 ## 契約
 
-共通。原点は左上、右が正の X、下が正の Y、単位は図内の px。座標値は有限値だけを受け付ける。すべて不変 (record)。例外は「エラーの種別と文言」。
+共通。原点は左上、右が正の X、下が正の Y、単位は図内の px。座標値は有限値だけを受け付ける。値オブジェクト (`Point`、`Rect`、`Segment`、`Polyline`) は不変の record。`Side` は列挙、`Intersections` は静的ユーティリティ。例外は「エラーの種別と文言」。
 
 ### `Point(double x, double y)`
 
@@ -63,7 +63,7 @@
 
 | 条件 | 守らないと起きること |
 |---|---|
-| 境界接触と内部侵入を区別する。`contains` は境界を含み、`crossesInterior` は境界を含まない。FIXED の検査の「抜けた」の判定 (`strictlyInside`) と同じ境界扱いにする | 内部判定に境界を含めると、接続先ノードの境界に触れる正常な経路が侵入と誤検出される。逆に「抜けた」の判定と境界扱いがずれると、禁止領域の境界上で折れ返す経路の警告が AUTO と FIXED で食い違う (ADR-0009 決定7) |
+| 境界接触と内部侵入を区別する。`contains` は境界を含み、`crossesInterior` は境界を含まない。FIXED の検査の「抜けた」の判定 (`strictlyInside`) と同じ境界扱いにする | 内部判定に境界を含めると、接続先ノードの境界に触れる正常な経路が侵入と誤検出される。逆に「抜けた」の判定と境界扱いがずれると、禁止領域の境界上で折れ返す経路の侵入判定が AUTO と FIXED で食い違う (AUTO は失敗、FIXED は警告) (ADR-0009 決定7) |
 | 長さ 0 の判定は座標の完全一致。`Segment.isDegenerate()` と `RouteConstraints.hasLength` ([経路の検証](routing/constraints.md)) が同じ規則を使う。微小な正の長さを許容値で切り捨てない | 許容値を置くと 1 ULP などの微小な正の区間が消え、有効区間の判定が変わり、意味のある点 (必須通過点) が失われる (ADR-0008 決定1) |
 | `expand` は新しい矩形を返し、呼び出し側で余白を重ねて加算しない | 余白が二重に広がり、禁止領域が要求より大きくなる (ADR-0006 決定2) |
 | `segments()` は呼ぶたびに全線分を作る。図形数 × 辺数だけ呼ばない | `RouteConstraints.check` と `FixedRouteValidator.check` は経路ごとに 1 回だけ作り全図形で使い回す。呼ぶたびに作ると大きな図で遅くなる |
@@ -77,7 +77,7 @@ geometry は例外で返す。null は `NullPointerException`。
 | `Point`、`Rect` の座標・幅・高さ、`Rect.expand` の余白が有限でない | `IllegalArgumentException` | 「x must be finite but was NaN」 |
 | `Rect` の幅・高さ、`Rect.expand` の余白が負 | `IllegalArgumentException` | 「width must be >= 0 but was -1.0」「margin must be >= 0 but was -1.0」 |
 | `Polyline` の点数が 2 未満 | `IllegalArgumentException` | 「points must contain at least a start and an end but was 1」 |
-| `Rect.contains`、`Segment`、`Polyline`、`Intersections` の引数が null | `NullPointerException` | — |
+| `Rect.contains`、`Point.distanceTo`、`Segment`、`Polyline`、`Intersections` の引数が null | `NullPointerException` | — |
 
 ## 関連資料
 

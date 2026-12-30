@@ -20,30 +20,27 @@ flowchart TD
     A["application<br/>配線方式の振り分け"]
     R["routing<br/>自動配線"]
     V["validation<br/>固定経路の検査"]
-    U["application<br/>未対応エラーの生成"]
     M["application<br/>結果の統合"]
     S["scene<br/>描画情報の構築"]
 
     L --> A
     A -->|AUTO| R
-    A -. "VIA (実装後)" .-> R
-    A -->|"VIA (現行: 未実装)"| U
+    A -. "VIA (設計上は routing。未実装)" .-> R
     A -->|FIXED| V
     R -->|RoutingResult| M
     V -->|検査結果| M
-    U -->|RouteResult.Failed| M
     M --> S
 
     style R fill:#1168bd,color:#fff
 ```
 
-呼び出し側 (application) が実装することは、図の指定から各辺の配線方式を読み、AUTO と VIA (実装後) を routing へ、FIXED を validation へ渡し、それぞれの結果を辺の ID で突き合わせて図にまとめること。
+呼び出し側 (application) が実装することは、図の指定から各辺の配線方式を読み、AUTO (実装後は VIA も) を routing へ、FIXED を validation へ渡し、それぞれの結果を辺の ID で突き合わせて図にまとめること。
 
 ### 1.3 担当しないこと
 
 | やらないこと | 担当 |
 |---|---|
-| 配線方式 (AUTO / VIA / FIXED) の振り分け、VIA 未実装の間の未対応エラーの生成 | application |
+| 配線方式 (AUTO / VIA / FIXED) の振り分け | application |
 | FIXED の固定経路の検査、禁止領域への侵入の警告 | validation (`FixedRouteValidator`) |
 | 業務上の接続可否 (何を接続先にできるか)、境界への接触を許容するかの業務上の判断 | application、validation |
 | 未指定の接続方向を決める、文字計測、配置 | layout |
@@ -57,7 +54,7 @@ flowchart TD
 | 方式 | 現行実装 | 設計上の担当 | 設計 |
 |---|---|---|---|
 | AUTO | 対応済み | routing | — |
-| VIA | 未実装。application が未対応エラー (`UNSUPPORTED_CONSTRAINT`) として集約する | routing | ADR-0012・0013。契約は 3.1 |
+| VIA | 未実装。`RouteRequest` は経由点を保持できず、`LibavoidEdgeRouter` は AUTO のみ対応。本番実装に未反映 | routing | ADR-0012・0013。契約は 3.1 |
 | FIXED | 検査のみ対応 (`validation.FixedRouteValidator`) | validation | [FIXED の配線前検査](../validation/fixed.md) |
 | 固定経路の「極力回避」 | 未実装。`fixedRoutes` を渡しても配線結果は変わらない | 未決定 | ADR-0003 決定7 |
 
@@ -183,10 +180,10 @@ classDiagram
 | 方式 | 呼び出し側がすること (現行実装) | routing へ渡すもの | routing から返るもの |
 |---|---|---|---|
 | AUTO | `RouteRequest` を `edges` に入れる | `edges` | `Routed` または `Failed` |
-| VIA | `edges` に入れない。`RouteRequest` は経由点を持たず、routing は AUTO と VIA を区別できない。呼び出し側がその辺を `RouteResult.Failed(edgeId, UNSUPPORTED_CONSTRAINT, reason)` として結果に加える | 何も渡さない | 何も返らない |
+| VIA | 現行の `RouteRequest` には経由点がないので渡せない。VIA を扱えない `EdgeRouter` 実装は、経由点の指定があればその辺に `UNSUPPORTED_CONSTRAINT` を返す (ADR-0012 決定3。本番実装に未反映) | — | — |
 | FIXED | `validation.FixedEdge` として [FIXED の配線前検査](../validation/fixed.md) に渡す。固定経路があれば `FixedRoute` を `fixedRoutes` に登録する | `fixedRoutes` | 何も返らない |
 
-**VIA (設計決定済み・未実装)。** 実装後は VIA の辺も `edges` に入れ、application が一律に未対応エラーを作る処理はなくなる。
+**VIA (設計決定済み・未実装)。** VIA を routing が配線することが決定している (ADR-0012・0013)。本番実装には未反映で、現行の `RouteRequest` は経由点を保持できない。実装後は VIA の辺も `edges` に入れる。application が VIA を一律に未対応とする旧設計 (ADR-0002 決定10) は ADR-0012 で改訂され、一度も本番実装されていない。
 
 - `RouteRequest` に順序付きの `viaPoints` を追加する。
 - `viaPoints` が空の場合は AUTO、指定された場合は VIA として扱う。
@@ -259,7 +256,7 @@ flowchart TD
 ```
 
 - `Completed` は配線処理が完了したことを表し、個々の辺の成功までは保証しない。辺ごとに `Routed` か `Failed` かを見る。入力 `edges` の各エッジに同じ ID の結果がちょうど 1 件、入力と同じ順序で入る。`find(EdgeId)` で引ける。`edges` が空なら結果なしの `Completed`。
-- `Failed` のとき、routing 内部で判定した辺単位の結果は返らない。呼び出し側は図全体を配線できなかったものとして扱う。ただし、**application が routing の呼び出し前に検出した診断情報は、グラフ全体の失敗時にも保持する** (ADR-0002 決定5)。例: F1 (VIA、application が未対応と判定)、F2 (AUTO、routing が接続点不正と判定)、F3 (AUTO、タイムアウト) のとき、最終的に残るのは F1 の `UNSUPPORTED_CONSTRAINT` とグラフ全体の `TIMEOUT`。F2 の `INVALID_ENDPOINT` は routing からは返らない。
+- `Failed` のとき、routing 内部で判定した辺単位の結果は返らない。呼び出し側は図全体を配線できなかったものとして扱う。ただし、**application が routing の呼び出し前に検出した診断情報は、グラフ全体の失敗時にも保持する** (ADR-0002 決定5)。例: F1 (routing が扱えない指定で、application が未対応と判定)、F2 (AUTO、routing が接続点不正と判定)、F3 (AUTO、タイムアウト) のとき、最終的に残るのは F1 の `UNSUPPORTED_CONSTRAINT` とグラフ全体の `TIMEOUT`。F2 の `INVALID_ENDPOINT` は routing からは返らない。
 - `Routed.route()` は `Polyline`。始点・折れ点・終点の順の点列 (`points()`)。連続する同じ点はそのまま残る。
 - **呼び出し側は `kind` を使って処理を分岐する。`reason` は診断情報として使い、メッセージ文字列に依存した処理分岐は行わない。**
 
@@ -301,7 +298,7 @@ flowchart TD
 |---|---|
 | `INVALID_ENDPOINT` | 接続点の指定が不正。図形にないノードを指す、接続点を持てない要素 (`Obstacle`) を指す、本体の指定辺上にない。配線前に判定 |
 | `UNSATISFIABLE_CONSTRAINT` | 制約を満たす経路が得られなかった。返却経路と接続点の不一致、禁止領域の内部を通る、接続方向の不一致、長さ 0 でない区間がない。経路が塞がれている、帯の中で折れ返すなど。VIA では経由点を通れない場合も (3.1) |
-| `UNSUPPORTED_CONSTRAINT` | 未対応の指定。現行実装の routing は返さず、application が VIA に対して作る (1.4) |
+| `UNSUPPORTED_CONSTRAINT` | 未対応の指定。VIA を扱えない `EdgeRouter` 実装が、経由点の指定された辺に返す (ADR-0012 決定3)。現行の `LibavoidEdgeRouter` は経由点の指定を受け付ける手段がないので返さない |
 | `NO_ROUTE` | 定義されているが `LibavoidEdgeRouter` は返さない。経路がないことは libavoid が伝えないため、`UNSATISFIABLE_CONSTRAINT` として検出される (ADR-0003 決定3) |
 
 ## 6. 実行特性と制約
@@ -332,8 +329,8 @@ flowchart TD
 
 ### 6.3 既知の制約
 
-- 余白はグラフ全体に一律の探索用バッファ (接続可ノードの最大余白 + 0.5) で確保する。余白の小さいノードも最大の余白と同じだけ離される。バッファ B に対して隙間が B 以上 2B 未満の 2 図形は直接接続も通過もできないことがある (余白 0 なら隙間 0.5〜1 px 未満、余白 4 なら 4.5〜9 px 未満)。整数の位置に小数の寸法のノードを置くと隙間が小数になり、この帯に入ることがある (ADR-0006「この決定が受け入れる制約」)。
-- 配線エンジンは座標を有効 6 桁で出力する。平行移動 (+1000) 後に 6 桁で表せない細かい小数の接続点 (例: 250.125) は 1e-6 の許容を超えてずれ、その辺は `UNSATISFIABLE_CONSTRAINT` (始点・終点の不一致) になる。保てる刻みは原座標 −900〜0 で 0.001、0〜9000 で 0.01、9000〜99000 で 0.1。座標は丸めない。AUTO の端点には起動前の判定はない (VIA の経由点に対する起動前判定は ADR-0012 決定11)。
+- 探索ではグラフ全体に一律のバッファ (接続可ノードの最大余白 + 0.5) を図形の回避幅として使う (探索用の調整値であり、返却経路の最低離隔距離を保証する値ではない)。余白の小さいノードも最大の余白 + 0.5 だけ離す扱いになる。バッファ B に対して隙間が B 以上 2B 未満の 2 図形は直接接続も通過もできないことがある (余白 0 なら隙間 0.5〜1 px 未満、余白 4 なら 4.5〜9 px 未満)。整数の位置に小数の寸法のノードを置くと隙間が小数になり、この帯に入ることがある (ADR-0006「この決定が受け入れる制約」)。
+- 配線エンジンは座標を有効 6 桁で出力する。平行移動 (+1000) 後に 6 桁で表せない座標はずれる。ずれが許容 (1e-6) を超えると、AUTO の端点では `UNSATISFIABLE_CONSTRAINT` (始点・終点の不一致) になる (例: 250.125 は 0.005 ずれる)。刻みの目安は元の座標 0〜9,000 で 0.01、9,000〜99,000 で 0.1、99,000〜999,000 で 1、999,000 以上は 10 (例: 999001 は 999000 に戻る)。目安にかかわらず、最終的な判定は往復変換後の誤差が許容を超えるかどうか。座標は丸めない。AUTO の端点には起動前の判定はない (VIA の経由点に対する起動前判定は ADR-0012 決定11)。
 - 同じ接続点から出る複数の辺は始点側の区間を共有する。同じポートに戻る自己ループに長さ 0 や帯の中で折れ返す経路が返ると `UNSATISFIABLE_CONSTRAINT` になる。
 
 ## 7. 関連資料

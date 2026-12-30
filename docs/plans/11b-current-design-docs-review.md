@@ -275,3 +275,27 @@
 | 軽微② 再探索の用語 (clean、retryTargets、advance、保護辺、退行) | VIA の章に用語の表 (5 語) を追加。本実装後の `via.md` でも冒頭に置く |
 
 改名に伴う参照は追記 8 で更新済み (`routing/README.md` への参照は `docs/design/engine/` 配下に残っていないことを再確認)。検証は手順6 の Python `OK 11`、mermaid 4 つ受理、アンカーの不一致 0。
+
+## 追記 11　コミット `dafe257` へのレビュー対応 (同じ日、依頼者の指示)
+
+`docs/design/engine/` 配下 (routing/overview.md、developer-guide.md を除く指定だったが、同じ誤りがあったため 2 ファイルも修正した) のレビュー指摘に対応。文書の修正のみで、Java・試験・ADR は変更していない。
+
+| 優先度 | 指摘 | 対応 |
+|---|---|---|
+| 高 2-1 | VIA の旧設計 (application が一律に未対応エラーに集約) が現行実装として記載されている。application は未実装で、ADR-0012 で改訂済み | `overview.md`、`routing/overview.md` (位置付けの図、担当しないこと、対応状況、配線方式の扱い、4.1 の例、5.2)、`routing/contract.md`、`routing/developer-guide.md` を「現行の routing は AUTO のみで RouteRequest は経由点を保持できない。VIA は routing が配線を担当することが決定している (ADR-0012・0013)。本番実装に未反映。VIA を扱えない EdgeRouter 実装は対象の辺に UNSUPPORTED_CONSTRAINT を返す」に統一。「VIA の未対応判定」を application の責務から除いた |
+| 高 2-2 | 探索用バッファ G を「経路が境界から少なくとも G だけ離れる」と保証として記載 | `libavoid.md` を「探索時に要求余白へ G を加えることで丸め誤差による誤検出を抑制する。G は探索用の調整値であり、返却経路の最低離隔距離として保証しない (check は G を検査しない。接続先ノードの出口区間は通過を許容する)。検証には要求された余白だけを使う」に。`routing/overview.md` 6.3 の「確保する」も「回避幅として使う (保証する値ではない)」に |
+| 高 2-3 | 「99000 以上は整数」は誤り (999001 → 1000001 → 1000000 → 999000)。刻みは目安で、判定は往復変換後の誤差 | `libavoid.md` 備考と `routing/overview.md` 6.3 を、依頼者の表 (0〜9,000 で 0.01、9,000〜99,000 で 0.1、99,000〜999,000 で 1、999,000 以上は 10) と「最終的な判定は往復変換後の誤差が Endpoint.TOLERANCE 以下か」に。BigDecimal による往復変換で 999001 → 999000 (ずれ 1)、9000.005 → 9000.0、250.125 → 0.005 を確認 |
+| 中 3-1 | 直交性検査は 1e-6 以内のずれを許容するので、両軸に成分を持つ区間が入力され得る。同値は X 軸優先 | `constraints.md` の向きの決め方を依頼者の案に (例 (0, 0) → (10, 0.0000005)、`Math.abs(dx) >= Math.abs(dy)`) |
+| 中 3-2 | FIXED の判定表で「明示 = 解決済み」を常に方向検査すると書いたが、`checkDirection` は `offEdge` なら何もしない | `fixed.md` の表を「辺上にある (する)」と「辺上にない (しない、OFF_EDGE)」に分割。「解決できない」の行に「明示があれば FIXED_DIRECTION_MISMATCH が併発し得る」を追記 (`EndState.unresolved` は offEdge=false を確認) |
+| 中 3-3 | プロセス期限の変換 (ミリ秒化、0〜Integer.MAX_VALUE への丸め) と、分類が変換前の Duration を使うことが未記載 | `libavoid.md` の公開面に変換の表 (負数 → 0、0.5ms → 0、10 秒 → 10000、30 日 → 2147483647) と分類との不一致を記載。実測で確認 |
+| 中 3-4 | `RouteConstraints` のエラー表が FIXED も `check` を使うように読める | 表の前に「AUTO の違反とエラーの対応、および FIXED における同種の検査との比較。FIXED は check を使わず FixedEndChecker / FixedIntrusionChecker が独自に Diagnostic を生成する (共有は forbiddenAreas と Intersections のみ)」を明記 |
+| 低 ×8 | 閉じ括弧の欠落 (`overview.md` の developer-guide リンク、追記 8 の改名時の誤り)、「すべて不変 (record)」、`Point.distanceTo(null)` の欠落、「警告が食い違う」→「侵入判定」、「達ん」×2、「別れる」→「分かれる」、端点不一致の文言を `Point[x=…, y=…]` 形式に | すべて修正 |
+
+検証は手順6 の Python `OK 11`、アンカー 97 件で不一致 0、mermaid 3 つ (`routing/overview.md`) 受理。旧設計の文言、`99000 以上は整数`、`少なくとも G だけ離れる`、`達ん`、`別れる` が残っていないことを `grep` で確認。
+
+### 開発担当への引き継ぎ (別タスク)
+
+1. **プロセス期限の変換と失敗分類の不一致。** `LibavoidEdgeRouter.timeoutMillis()` はミリ秒に変換して 0〜`Integer.MAX_VALUE` に丸め、`LibavoidFailureClassifier.classify` は丸める前の `Duration` と経過時間を比べる。0.5ms や 30 日などでは ELK へ渡す期限と分類に使う期限が一致しない (30 日 → ELK は 2147483647ms ≈ 24.8 日、分類は 30 日)。`Duration.toMillis()` は約 2.9 億年を超えると `ArithmeticException` (route() が例外で終わる)。変換後の値を分類にも渡すことを検討。
+2. **VIA 本実装の受入試験に加える座標の境界値** (計画 12)。999001 (999000 に戻る、ずれ 1)、999000 (戻る)、9000.005 (9000.0 に戻る)、250.125 (0.005 ずれる)。ADR-0012 決定11 の判定は往復変換後の誤差と `Endpoint.TOLERANCE` なので、刻みの表は期待値に使わない。
+3. **ADR の断定の補足・改訂の検討** (developer のみ)。ADR-0006 決定6「探索の最小すき間 G」および「常に余白 + 0.5 以上になる」は検証で確認された保証ではなく探索用の調整値 (開発ガイド「未検証」に 0.5 未満の接近が未確認とある)。ADR-0012 決定11 の「99000 以上は整数」は 999000 まで。`ElkGraphMapper.SEARCH_GAP` の Javadoc「経路が…少なくとも G だけ離れる」、`RouteConstraints` の Javadoc「直交していない応答は検証前に PROTOCOL_ERROR になる」、`RouteFailureKind.UNSUPPORTED_CONSTRAINT` の Javadoc「現バージョンで対応していない必須通過点 (VIA)」(旧設計) は 11d のコメント削減時に設計書に合わせる。
+4. `reason` に依存しない契約の Javadoc 1 行追加 (引き続き未実施、11c)。

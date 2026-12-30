@@ -57,7 +57,7 @@
 - 先頭 (逆方向なら末尾) から区間を読む。長さ 0 なら許容して次へ。
 - 区間の向きが指定方向と違えば (折れ・逆行) そこで止め、その区間からは許容しない。
 - 指定方向への直進なら許容し、先端が禁止領域の境界に達したか越えていれば到達 (`reached`) として止まる (`reachesBoundary`、許容なしの比較)。
-- 点列の端に達んで止まれば未到達。
+- 点列の端に達して止まれば未到達。
 
 ### 自己ループと直接接続 (`ownAreaAllows`)
 
@@ -66,7 +66,7 @@
 
 ### 向きの決め方
 
-`direction(from, to)` は水平・垂直の区間についてはその向きそのもの。両軸に成分がある区間 (直交していない応答) については成分の大きい方の軸の向き。直交していない応答はこの検証の前にグラフ全体の `PROTOCOL_ERROR` になる ([ELK Libavoid との接続](libavoid.md))。
+`direction(from, to)` は水平・垂直の区間についてはその向きそのもの。直交性の検査 (`Polyline.isOrthogonal`) は許容誤差 (1e-6) 以内の軸方向のずれを許容するため、両軸に成分を持つ区間 (例: (0, 0) → (10, 0.0000005)) もこの検証に入力され得る。その場合は絶対値の大きい成分の方向を採用し、同値の場合は X 軸を優先する (`Math.abs(dx) >= Math.abs(dy)` で EAST / WEST)。直交性の許容範囲を超える応答は、この検証の前にグラフ全体の `PROTOCOL_ERROR` になる ([ELK Libavoid との接続](libavoid.md))。
 
 ## 守る条件
 
@@ -84,11 +84,11 @@
 
 ## エラーの種別と文言
 
-`RouteConstraints` は違反 (`Violations`) を返すだけで、失敗にはしない。呼び出し側が次のエラーに変える。
+`RouteConstraints` は違反 (`Violations`) を返すだけで、失敗にはしない。呼び出し側が次のエラーに変える。次の表は **AUTO の違反とエラーの対応、および FIXED における同種の検査との比較**。FIXED は `RouteConstraints.check` を使わず、`FixedEndChecker` と `FixedIntrusionChecker` が独自の検査結果から `Diagnostic` を生成する (共有するのは `forbiddenAreas` と `Intersections` だけ)。
 
 | `Violations` の成分 | AUTO (`RouteValidator.validate` → `RouteFailureKind.UNSATISFIABLE_CONSTRAINT` の文言) | FIXED (`DiagnosticCode`、重大度) |
 |---|---|---|
-| (始点・終点の不一致。`check` の外で `Endpoint.matches` により判定) | 「始点 (x, y) が接続元 (x, y) に一致しない」「終点 (x, y) が接続先 (x, y) に一致しない」 | `FIXED_ROUTE_ENDPOINT_MISMATCH` (ERROR) |
+| (始点・終点の不一致。`check` の外で `Endpoint.matches` により判定) | 「始点 Point[x=…, y=…] が接続元 Point[x=…, y=…] に一致しない」「終点 Point[x=…, y=…] が接続先 Point[x=…, y=…] に一致しない」 | `FIXED_ROUTE_ENDPOINT_MISMATCH` (ERROR) |
 | `directions` | 「接続元 A の EAST 辺から出ていない (最初の区間の向き: NORTH)」「接続先 B の WEST 辺から入っていない (最後の区間の向き: SOUTH)」 | FIXED は `check` を使わない。明示方向の矛盾は `FixedEndChecker` が `FIXED_DIRECTION_MISMATCH` (ERROR) として返す |
 | `noEffectiveSegment` | 「経路に長さ 0 でない区間がない (接続方向を確認できない)」 | `FIXED_ROUTE_NO_SEGMENT` (ERROR) |
 | `crossedIds` | 「経路が障害物の内部を通る: [ID...]」(ID は図形の入力順で各 1 回) | FIXED は `check` を使わない。`FixedIntrusionChecker` が `FIXED_FORBIDDEN_AREA_INTRUSION` (WARNING) として返す |

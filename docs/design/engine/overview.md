@@ -31,7 +31,7 @@ geometry ← routing ← routing.libavoid
 |---|---|---|
 | [座標と経路の値](geometry.md) | 座標・矩形・線分・折れ線・向きの値と内部交差の判定 | `Point`、`Rect`、`Segment`、`Polyline`、`Side`、`Intersections` |
 | [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開API一覧、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
-| [配線 (routing) 開発者向け](routing/developer-guide.md | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、VIA の設計 (実装時)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の 3 主題の型 |
+| [配線 (routing) 開発者向け](routing/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、VIA の設計 (実装時)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の 3 主題の型 |
 | [配線の入出力と公開契約](routing/contract.md) | 配線の要求・結果・失敗の種別、図形と接続点の型 | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`RoutingShape`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` |
 | [経路の検証](routing/constraints.md) | 出口規則・接続方向・禁止領域の判定 (AUTO)、禁止領域の計算 (AUTO と FIXED で共有) | `RouteConstraints` |
 | [ELK Libavoid との接続](routing/libavoid.md) | `EdgeRouter` の実装、ELK への変換、応答の検証、失敗の分類 | `LibavoidEdgeRouter`、`ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` |
@@ -58,7 +58,7 @@ application が順序を制御する。
 - `render`。Scene を SVG などへ変換する。
 - `diagram`。図ごとの表示指定、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向。
 - `registry`、`process`。台帳の定義、プロセス内の出現と流れ。座標やフォントを Process に入れない。
-- `application`。配線方式の振り分け、FIXED の Scene への渡し方、VIA の未対応判定、検証で停止する条件。
+- `application`。配線方式の振り分け、FIXED の Scene への渡し方、routing が扱えない指定の判定、検証で停止する条件。
 - `cli`。コマンド、引数、出力形式、終了コード。
 
 ## 関連資料
