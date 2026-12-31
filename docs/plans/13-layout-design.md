@@ -221,7 +221,7 @@ application が診断を集約する。独立して検出できる問題をま�
 
 - `13-layout-design-review.md` — 本書のレビュー結果と合意内容 (追加合意5項目、R1〜R12)
 - ADR-0015、ADR-0016 — 配置を原本に記録する方針、原本の階層、描画順と障害物の選別、意味検査の扱い
-- `engine/README.md` — パッケージの責務、接続方向、描画順。registry・process・diagram と描画順の記述は ADR-0016 の改訂前のまま (13d で更新)
+- `engine/README.md` — パッケージの責務、処理順と依存方向、描画順、「Layout の設計 (13)」
 - `docs/design/engine/geometry.md` — Point、Rect、Side と図全体の座標系
 - `docs/design/engine/routing/contract.md`、`routing/via.md`、`validation/fixed.md`（後二者も同じ設計書ルート）— 配線入力、必須通過点、固定経路の検査
 - ADR-0002、0006、0011〜0014

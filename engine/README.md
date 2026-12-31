@@ -1,6 +1,6 @@
 # process-diagram-kit エンジン開発ガイド
 
-配置先は `engine/README.md`。Java 21を基準に、Mavenの単一モジュール内で責務を分ける。このガイドは起動・ビルド・試験の方法、実装状況、確認済み環境、実測の記録を担う。実装済みパッケージの現行の責務、処理の順序、契約、失敗の扱いは [エンジン設計の索引](../docs/design/engine/README.md) から主題別の設計書を参照する (設計書への移行は 11b〜11d。移行した節には設計書への案内と、実測・経緯だけを残す)。全体の設計はADR-0001と、その配線・描画の一部を改訂したADR-0002に遡る。未着手パッケージのクラス名と内部APIは例であり、すべてを初回に作る必要はない。
+配置先は `engine/README.md`。Java 21を基準に、Mavenの単一モジュール内で責務を分ける。このガイドは起動・ビルド・試験の方法、実装状況、確認済み環境、実測の記録を担う。実装済みパッケージの現行の責務、処理の順序、契約、失敗の扱いは [エンジン設計の索引](../docs/design/engine/README.md) から主題別の設計書を参照する (設計書への移行は 11b〜11d。移行した節には設計書への案内と、実測・経緯だけを残す)。全体の設計はADR-0001と、その配線・描画の一部を改訂したADR-0002、原本と責務の境界を改訂したADR-0016に遡る。未着手パッケージのクラス名と内部APIは例であり、すべてを初回に作る必要はない。
 
 ## 1. 最初に見る場所
 
@@ -35,13 +35,12 @@ CLI以外からも同じ処理を呼べるよう、applicationは終了コード
 
 | パッケージ | 担当する判断 | 型の例 |
 |---|---|---|
-| `registry` | 台帳上にどの要素があるか。定義ID、名称、種類、親参照を管理し、IDから定義を引く。 | ComponentRegistry、TaskDefinition |
-| `process` | 誰がどの作業をどんな順序で行うか。プロセス内の出現、分岐、再試行、通知の発行・受信を表す。 | ProcessModel、TaskOccurrence、SequenceFlow、NotificationFlow |
-| `diagram` | どのプロセスをどの図でどう見せたいか。表示対象、レーンの並び、指定座標・サイズ、エッジごとの配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向を保持する。 | DiagramSpec、NodeSpec、EdgeSpec、RoutingSpec |
+| `registry` | 図形・辺の型 (形状、既定寸法、z、スタイル) と具象要素 (型への参照、名称、アイコン) を管理し、IDから定義を引く (ADR-0016 決定2)。 | ComponentRegistry、ShapeType、ElementDefinition |
+| `diagram` | 図の原本 `diagram.yaml`。出現 (参照する具象要素、親、位置)、辺 (両端の出現ID、型、配線方式 (AUTO / VIA / FIXED) と点列)、任意の接続方向を保持する。registry を引いて参照を解決し、形状・アイコン・スタイル・z を持つ解決済みの図のモデルを組む。参照不成立はここで検出する (ADR-0016 決定2〜4)。 | DiagramSpec、NodeSpec、EdgeSpec、RoutingSpec |
 
-同じ台帳定義 `TSK-001017` を `first` と `retry` の2箇所で参照できる。名称変更はregistry、再試行条件の変更はprocess、詳細図だけの位置変更はdiagramが担当する。単に処理を繰り返す場合は、同じ出現に戻る線でも表現できる。
+同じ具象要素 `TSK-001017` を `first` と `retry` の2箇所で参照できる。図内で一意なら具象要素 ID をそのまま出現 ID にできる (ADR-0016 決定5)。名称変更はregistry、再試行条件の変更と詳細図だけの位置変更はdiagram.yamlが担当する。単に処理を繰り返す場合は、同じ出現に戻る線でも表現できる。
 
-担当者の所属や通知先は業務上の意味を持つ。表示上のLaneを並べ替えても、担当者や通知先は変わらない。意味を変える編集はProcessの変更として扱う。
+`process` は廃止した (ADR-0016 決定1)。出現と接続関係は `diagram.yaml` が持つ。担当者の所属や通知先と Lane の並びの関係は検査しない。業務上の意味検査は実装せず、将来必要になれば diagram に置く (ADR-0016 決定8)。registry・diagram は validation に依存しない。
 
 エッジの指定は配線方式、点列、接続方向の3つに分ける (ADR-0002 決定1・6・9)。配線方式は、全経路を自動配線する AUTO、必須通過点を指定してその間を自動配線する VIA、全折れ点を指定する FIXED である。点列は VIA なら必須通過点、FIXED なら全折れ点で、AUTO は持たない。接続方向は任意指定で、未指定なら layout が決める。FIXED では、向きを明示すれば固定経路との整合性を validation が検査し、未指定なら layout が固定経路の最初と最後の線分から向きを決める。明示した指定同士が矛盾しても自動修正せず、診断として返す。ADR-0001 決定3の「手動経由点」は、FIXED の全折れ点と VIA の必須通過点をまとめた表現だった。
 
@@ -50,7 +49,7 @@ CLI以外からも同じ処理を呼べるよう、applicationは終了コード
 | パッケージ | 担当する判断 | 型の例 |
 |---|---|---|
 | `geometry` | 点、矩形、線分、折れ線、座標変換、交差・距離・包含を計算する。BPMNやエラーの重要度は知らない。現行の契約は設計書 [座標と経路の値](../docs/design/engine/geometry.md)。 | Point、Rect、Segment、Polyline、Side、Intersections |
-| `layout` | 文字計測、改行、タスク寸法、Pool・Laneの整列、ラベル領域、接続点を確定する。指定があれば尊重し、未指定の値を補う。 | TextMeasurer、NodeLayout、PlacedDiagram |
+| `layout` | 解決済みの図のモデルから、型で確定した寸法と配置指定 (20図内pxグリッド) に基づいて絶対矩形、接続点と向き、指定点列の絶対座標を求める。文字計測、改行、図形ラベルの配置を担当する。図形の寸法は内容で変えない (ADR-0015、ADR-0016 決定9)。 | TextMeasurer、NodeLayout、PlacedDiagram |
 | `routing` | グラフ単位で自動配線 (AUTO) するエッジの経路を求める。入力は向き付きで確定した接続点と図形 (接続できる `Node` と接続できない `Obstacle`)、失敗はグラフ全体とエッジ単位に分けて返す。現行の責務、契約、経路の検証、ELK との接続は設計書 [配線 (routing) の概要](../docs/design/engine/routing/overview.md) (利用者向け)、[配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md)、[配線の入出力と公開契約](../docs/design/engine/routing/contract.md)、[経路の検証](../docs/design/engine/routing/constraints.md)、[ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md)。 | `EdgeRouter` (`RoutingResult route(RoutingRequest)`)、`RoutingRequest`、`RouteRequest`、`Endpoint`、`RoutingShape`、`RouteConstraints`、`FixedRoute`、`RoutingResult`、`RouteResult` |
 
 座標系 (左上原点、右が正のX、下が正のY、単位は図内のpx) と、レーン相対座標を layout が図全体の座標に揃えることは設計書 [座標と経路の値](../docs/design/engine/geometry.md) の「契約」と [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「責務と境界」に書いた。
@@ -71,11 +70,11 @@ VIA の契約と現行実装は [配線 (routing) の概要](../docs/design/engi
 
 | パッケージ | 担当する判断 | 型の例 |
 |---|---|---|
-| `scene` | 配置と配線の結果を矩形・円・文字・アイコン・折れ線へ組み立てる。描画順、スタイル、元の出現IDや線IDを保持する。 | Scene、SceneBuilder、TextRun、PathElement |
+| `scene` | 解決済みの図のモデル、LayoutResult、配線結果と検査済み固定経路から矩形・円・文字・アイコン・折れ線へ組み立てる (ADR-0016 決定9)。描画順、スタイル、元の出現IDや線IDを保持する。 | Scene、SceneBuilder、TextRun、PathElement |
 | `render` | SceneをSVGなどの形式に変換する。XMLエスケープ、viewBox、出力形式に固有の属性を処理する。 | SvgRenderer |
-| `validation` | 未解決参照、フロー規則、はみ出し、線と文字の交差を判定する。図ID、要素ID、検査コード、重大度、原因を返す。FIXED の固定経路の配線前検査を実装済み (ADR-0009、ADR-0010)。入出力、検査順、判定と重大度、診断は設計書 [FIXED の配線前検査](../docs/design/engine/validation/fixed.md)。SemanticValidator、GeometryValidator は未着手 | SemanticValidator、GeometryValidator、Diagnostic、DiagnosticCode、Severity、FixedRouteValidator、FixedEdge、FixedEnd |
+| `validation` | 重複、はみ出し、線と文字の交差など、配置・配線・描画の幾何的な整合性を判定する。未解決参照は diagram の参照解決で、業務上の接続規則は検査しない (ADR-0016 決定8)。図ID、要素ID、検査コード、重大度、原因を返す。FIXED の固定経路の配線前検査を実装済み (ADR-0009、ADR-0010)。入出力、検査順、判定と重大度、診断は設計書 [FIXED の配線前検査](../docs/design/engine/validation/fixed.md)。GeometryValidator は未着手 | GeometryValidator、Diagnostic、DiagnosticCode、Severity、FixedRouteValidator、FixedEdge、FixedEnd |
 
-描画順は scene が Category、Position、Layer、ID の順で確定する (ADR-0002 決定7)。Category は要素の種類から決まり変更できない。diagram が指定できるのはカテゴリ内の相対位置 (Position) だけで、カテゴリ間の描画順は変えられない。Layer は種別ごとの既定順で、破線・実線などのスタイルでは決めない。render は確定した描画順を変更せず、validation は描画順にかかわらず重なりや交差を検査する。描画順は配置と配線による重なり解消の代替にしない。
+描画順は scene が z の昇順、同じ z は ID の辞書順で確定する (ADR-0016 決定7。ADR-0002 決定7 を改訂)。大きい z が前面になる。Category・Position・Layer は廃止した。z の既定は型が持ち、application は図形の `z >= 0` を障害物の選別に使う (ADR-0016 決定10)。辺の z を図形より大きくすると、辺は図形より前面に描かれる。render は確定した描画順を変更せず、validation は描画順にかかわらず重なりや交差を検査する。描画順は配置と配線による重なり解消の代替にしない。
 
 Sceneの文字列・改行・座標をrenderが変更すると、検査済みの矩形と実際の描画位置がずれる。文字が収まらない場合はlayoutの計測条件とrenderのフォント指定を比較する。検査結果の文面やJSONへの整形はcliで行う。
 
@@ -85,15 +84,17 @@ Sceneの文字列・改行・座標をrenderが変更すると、検査済みの
 
 ```mermaid
 flowchart TD
-  A["台帳と業務フロー"] --> B["参照解決と業務検査"]
+  R["registry (型と具象要素)"] --> B["diagram による参照解決"]
+  Y["diagram.yaml"] --> B
   B --> C["配置と文字領域の確定"]
-  D["図ごとの表示指定"] --> C
   C --> E["配線方式の振り分け"]
   E -->|FIXED| F["固定経路の検査"]
   E -->|AUTO / VIA| G["自動配線"]
   F -->|回避対象| G
   G --> H["配線結果の検査"]
-  F --> I["Sceneの組み立て"]
+  B --> I["Sceneの組み立て"]
+  C --> I
+  F --> I
   H --> I
   I --> J["幾何検査"]
   J --> K["出力可否を判断"]
@@ -103,11 +104,11 @@ flowchart TD
 
 検査は段階ごとに目的が異なる。FIXED は配線の前に検査を済ませ、変更せず Scene へ渡す (ADR-0002 決定1・10)。VIA は ADR-0012 で自動配線に加わった (現行の application は未実装。12 で `viaPoints` を渡す)。図の「回避対象」の辺 (固定経路の検査 → 自動配線) は設計 (ADR-0002 決定10) であり、現行の `LibavoidEdgeRouter` は `fixedRoutes` を配線に使わない (ADR-0003 決定7)。
 
-段階ごとの確認内容 (業務検査、配線前検査、配線結果検査、Scene幾何検査) と、AUTO と FIXED で共有する規則・共有しない規則は設計書 [概要](../docs/design/engine/overview.md) の「処理の段階と検査」「依存方向」に書いた。配線結果検査の違反がエッジ単位の失敗 (`UNSATISFIABLE_CONSTRAINT`) になることとその文言は [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「エラーの種別と文言」、FIXED の検査が `RouteConstraints.check` の向きと出口の走査を使わずに共有する部分は [FIXED の配線前検査](../docs/design/engine/validation/fixed.md) の「責務と境界」に書いた。
+段階ごとの確認内容 (参照解決、配線前検査、配線結果検査、Scene幾何検査) と、AUTO と FIXED で共有する規則・共有しない規則は設計書 [概要](../docs/design/engine/overview.md) の「処理の段階と検査」「依存方向」に書いた。配線結果検査の違反がエッジ単位の失敗 (`UNSATISFIABLE_CONSTRAINT`) になることとその文言は [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「エラーの種別と文言」、FIXED の検査が `RouteConstraints.check` の向きと出口の走査を使わずに共有する部分は [FIXED の配線前検査](../docs/design/engine/validation/fixed.md) の「責務と境界」に書いた。
 
-- registry・processは、座標、SVG、CLI、外部レイアウトエンジンを参照しない。入力の参照解決はapplicationが調整する。
+- registryは座標、SVG、CLI、外部レイアウトエンジンを参照しない。diagramとregistryはSVG、CLI、外部レイアウトエンジン、validationを参照しない (ADR-0016 決定8)。参照の解決はdiagramが行い、applicationは読込と処理の順序を調整する。
 - geometryからlayout・routing・validationを呼ばない。実装済みパッケージ間の依存方向と判定の置き場所 (出口規則と接続方向は routing の `RouteConstraints`、斜線を許容する向きと出口の走査は validation の `FixedEndChecker`・`FixedIntrusionChecker`) は設計書 [概要](../docs/design/engine/overview.md) の「依存方向」に書いた。validationは `routing.libavoid` に依存しない。
-- layoutとroutingは互いを呼び返さない。配線不能なら結果をapplicationに返し、固定座標を無断で変更しない。固定経路 (FIXED) は配線を通さず、検査を経て Scene へ渡す (現行の `LibavoidEdgeRouter` は回避に使わない。ADR-0003 決定7)。
+- layoutとroutingは互いを呼び返さない。layoutはYAMLや台帳の参照規則を知らず、解決済みの入力だけを受け取る (ADR-0016 決定9)。配線不能なら結果をapplicationに返し、固定座標を無断で変更しない。固定経路 (FIXED) は配線を通さず、検査を経て Scene へ渡す (現行の `LibavoidEdgeRouter` は回避に使わない。ADR-0003 決定7)。
 - 外部型は使用箇所で変換する。例としてJava2Dはlayout、ELK Libavoidはrouting、JTSを使う場合はgeometryに閉じる。将来ELK Layeredを使う場合はlayoutが担当する。
 - renderはSceneを受け取り、元のYAMLや台帳を読み直さない。validationは違反を報告し、入力を修正しない。
 
@@ -129,12 +130,12 @@ flowchart TD
 - 実際の配線プロセスを起動する結合試験と、経路を直接与える幾何の単体試験を区別する。外部プロセスが起動しなかった場合は結合試験を未検証とする。
 - Maven設定後はリポジトリルートで `mvn -f engine/pom.xml verify` を実行する。結合試験が対象に含まれたか、試験レポートで件数とスキップを確認する。
 
-設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、`docs/adr/0006-java-diagram-engine.md`、`docs/adr/0007-java-diagram-engine.md`、`docs/adr/0008-java-diagram-engine.md`、`docs/adr/0009-java-diagram-engine.md`、`docs/adr/0010-java-diagram-engine.md`、ID の名前空間・予約語・内部 ID の契約は `docs/adr/0011-id-policy.md` (ADR-0011)、VIA の公開契約・展開・方向規則・座標の許容範囲・再探索・警告は `docs/adr/0012-via-routing.md` (ADR-0012)、再探索の前進・診断、非直交の応答の分類、保護 VIA 辺の退行は `docs/adr/0013-via-routing.md` (ADR-0013。ADR-0012 の決定7・10・13 の差分)、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
+設計判断は `docs/adr/0001-java-diagram-engine.md` と改訂の `docs/adr/0002-java-diagram-engine.md`、`docs/adr/0003-java-diagram-engine.md`、`docs/adr/0004-java-diagram-engine.md`、`docs/adr/0005-java-diagram-engine.md`、`docs/adr/0006-java-diagram-engine.md`、`docs/adr/0007-java-diagram-engine.md`、`docs/adr/0008-java-diagram-engine.md`、`docs/adr/0009-java-diagram-engine.md`、`docs/adr/0010-java-diagram-engine.md`、ID の名前空間・予約語・内部 ID の契約は `docs/adr/0011-id-policy.md` (ADR-0011)、VIA の公開契約・展開・方向規則・座標の許容範囲・再探索・警告は `docs/adr/0012-via-routing.md` (ADR-0012)、再探索の前進・診断、非直交の応答の分類、保護 VIA 辺の退行は `docs/adr/0013-via-routing.md` (ADR-0013。ADR-0012 の決定7・10・13 の差分)、配線ごとの障害物の扱いの再検討時期は `docs/adr/0014-application-routing.md` (ADR-0014)、図の配置を原本に記録し固定20単位のグリッドで位置を再現する方針は `docs/adr/0015-layout-policy.md` (ADR-0015)、process の廃止と原本の階層、描画順と障害物の選別を z で決める改訂は `docs/adr/0016-java-diagram-engine.md` (ADR-0016。ADR-0001 決定4 と ADR-0002 決定7 の差分)、開発手順は `.opencode/skills/pdk-engine-dev/SKILL.md` を参照する。パスはリポジトリルート基準。
 
 
 ## 6. 現在の実装状況 (2026-12-30)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。VIA (必須通過点) の実現性は 2026-12-29 に実プロセスで調査した (設計は未採用。試作はテスト用の範囲。下記「VIA の実現性の調査 (09)」、結果書 `docs/plans/09-via-review.md`)。その検証 (09a。通過順判定器の誤受理の修正、縦方向と水平・垂直の混在、方向規則・座標の桁数・自己重複の 3 点の推奨案、混在時の失敗の切り分け) も同日に行った (下記「VIA の適用範囲の検証 (09a)」、結果書 `docs/plans/09a-via-review.md`)。09a のレビューが見つけた試作の不具合 (微小な斜線の自己重複、符号付きゼロによる通過回数、AUTO と VIA の交互順、生成 ID の衝突) は 2026-12-30 に修正した (下記「VIA の試作の修正 (09b)」、結果書 `docs/plans/09b-via-review.md`)。そのレビューが見つけた「元の図形にない ID への端点参照が仮想ノード追加後の検査を通る」問題も同日に修正し、ID の契約差 (図形と辺の同名) を記録した (下記「VIA 試作の端点参照の検証 (09c)」、結果書 `docs/plans/09c-via-review.md`)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。ID の名前空間・予約語・内部 ID の契約は 2026-12-30 に決めた (`docs/adr/0011-id-policy.md`、下記「ID の採番・名前空間・互換性 (10)」)。これは設計判断の記録で、本番コードは変わっていない。現行の `RoutingRequest` の受理範囲はそのまま。試作 `ViaCandidateA` の予約を契約に合わせる変更と受入試験は 12 (本実装) で行う。VIA の正式仕様 (公開契約、起動前検査、展開と方向規則、座標の許容範囲、再探索の起動数上限、警告の保持) は 2026-12-30 に決めた (`docs/adr/0012-via-routing.md`、下記「VIA の設計 (11)」、結果書 `docs/plans/11-via-design-review.md`)。これも設計判断の記録で、本番コードは変わっていない。コミット後の第 3 回レビューでは、再探索の前進 (試行の前に候補を進める)、非直交の応答の分類 (グラフ全体)、最良試行の診断 (公開した試行の結果と辺ごとの回数)、保護 VIA 辺の退行を `docs/adr/0013-via-routing.md` (ADR-0013。差分のみ) で改訂した (下記「VIA の設計 (11)」)。本番コードは変わっていない。VIA (必須通過点) を ADR-0011・0012・0013 に従って本番コードに実装した (2026-12-31。下記「VIA の実装 (12)」、結果書 `docs/plans/12-via-review.md`)。そのレビューが見つけた公開時の判定 (再探索の対象外の辺の自己重複)、所見から必須点への追跡、復元時の分割辺の再計算の 3 点は同日に修正した (下記「VIA の実装 (12)」の「レビュー修正 (12a)」、結果書 `docs/plans/12a-via-review.md`)。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、application、cli) は未着手。`process` は廃止した (ADR-0016 決定1)。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。VIA (必須通過点) の実現性は 2026-12-29 に実プロセスで調査した (設計は未採用。試作はテスト用の範囲。下記「VIA の実現性の調査 (09)」、結果書 `docs/plans/09-via-review.md`)。その検証 (09a。通過順判定器の誤受理の修正、縦方向と水平・垂直の混在、方向規則・座標の桁数・自己重複の 3 点の推奨案、混在時の失敗の切り分け) も同日に行った (下記「VIA の適用範囲の検証 (09a)」、結果書 `docs/plans/09a-via-review.md`)。09a のレビューが見つけた試作の不具合 (微小な斜線の自己重複、符号付きゼロによる通過回数、AUTO と VIA の交互順、生成 ID の衝突) は 2026-12-30 に修正した (下記「VIA の試作の修正 (09b)」、結果書 `docs/plans/09b-via-review.md`)。そのレビューが見つけた「元の図形にない ID への端点参照が仮想ノード追加後の検査を通る」問題も同日に修正し、ID の契約差 (図形と辺の同名) を記録した (下記「VIA 試作の端点参照の検証 (09c)」、結果書 `docs/plans/09c-via-review.md`)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。ID の名前空間・予約語・内部 ID の契約は 2026-12-30 に決めた (`docs/adr/0011-id-policy.md`、下記「ID の採番・名前空間・互換性 (10)」)。これは設計判断の記録で、本番コードは変わっていない。現行の `RoutingRequest` の受理範囲はそのまま。試作 `ViaCandidateA` の予約を契約に合わせる変更と受入試験は 12 (本実装) で行う。VIA の正式仕様 (公開契約、起動前検査、展開と方向規則、座標の許容範囲、再探索の起動数上限、警告の保持) は 2026-12-30 に決めた (`docs/adr/0012-via-routing.md`、下記「VIA の設計 (11)」、結果書 `docs/plans/11-via-design-review.md`)。これも設計判断の記録で、本番コードは変わっていない。コミット後の第 3 回レビューでは、再探索の前進 (試行の前に候補を進める)、非直交の応答の分類 (グラフ全体)、最良試行の診断 (公開した試行の結果と辺ごとの回数)、保護 VIA 辺の退行を `docs/adr/0013-via-routing.md` (ADR-0013。差分のみ) で改訂した (下記「VIA の設計 (11)」)。本番コードは変わっていない。VIA (必須通過点) を ADR-0011・0012・0013 に従って本番コードに実装した (2026-12-31。下記「VIA の実装 (12)」、結果書 `docs/plans/12-via-review.md`)。そのレビューが見つけた公開時の判定 (再探索の対象外の辺の自己重複)、所見から必須点への追跡、復元時の分割辺の再計算の 3 点は同日に修正した (下記「VIA の実装 (12)」の「レビュー修正 (12a)」、結果書 `docs/plans/12a-via-review.md`)。Layout の設計は ADR-0015・0016 に決定し、設計書は `docs/plans/13-layout-design.md` に置いた (2026-12-31、下記「Layout の設計 (13)」)。本番コードは変わっていない。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
@@ -146,7 +147,7 @@ flowchart TD
 | `routing.libavoid` | `LibavoidEdgeRouter` | 実装済み。公開クラス。`AutoCloseable`。`new LibavoidEdgeRouter()` で既定 (プロセス期限 10 秒)、`withProcessTimeout(Duration)` で期限を変える |
 | `routing.libavoid` | `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier`、`GraphFailure`、`LaunchResult` | パッケージ私有。ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge`、`KVectorChain`) はここに閉じる。辺上の判定と端点の比較は `Endpoint` に委譲。`LibavoidEdgeRouter.launch` は 1 試行のプロトコル層 (変換、起動、プロセスの破棄、応答の形式)。失敗は `GraphFailure` として構造化して返す |
 | `routing.libavoid` (VIA) | `ViaRouting`、`ViaPreflight`、`ViaPlan`、`IdIssuer`、`ViaDummy`、`ThroughDirection`、`CandidateCursor`、`CoordinatePrecision`、`ViaOrderChecker`、`SelfOverlapAnalyzer` | パッケージ私有 (12)。VIA の起動前検査、展開、内部 ID の対応表、方向候補、復元・再検査、再探索、診断の組み立て。`ViaOrderChecker` と `SelfOverlapAnalyzer` は試作から本番に移した |
-| `validation` | `FixedRouteValidator`、`FixedEdge`、`FixedEnd`、`Diagnostic`、`DiagnosticCode`、`Severity`、`EdgeEnd` | FIXED の固定経路の配線前検査を実装 (ADR-0009、ADR-0010)。`FixedRouteValidator.validate(Request)` が `Result(diagramId, edgeValidations)` を返す。`Result` は入力順の辺ごとの結果 `EdgeValidation(edge, diagnostics)` を集計元にし、`drawable()`、`rejected()`、`hasErrors()`、`diagnostics()`、`diagnosticsFor(EdgeId)` (索引) を導く。重大度は `DiagnosticCode.severity()` からだけ決まる。`FixedEnd.effectiveSide()` は明示方向を優先する。斜線と任意の角度の折れを許容する。`routing.libavoid` に依存せず、ELK を起動しない。SemanticValidator、GeometryValidator は未着手 |
+| `validation` | `FixedRouteValidator`、`FixedEdge`、`FixedEnd`、`Diagnostic`、`DiagnosticCode`、`Severity`、`EdgeEnd` | FIXED の固定経路の配線前検査を実装 (ADR-0009、ADR-0010)。`FixedRouteValidator.validate(Request)` が `Result(diagramId, edgeValidations)` を返す。`Result` は入力順の辺ごとの結果 `EdgeValidation(edge, diagnostics)` を集計元にし、`drawable()`、`rejected()`、`hasErrors()`、`diagnostics()`、`diagnosticsFor(EdgeId)` (索引) を導く。重大度は `DiagnosticCode.severity()` からだけ決まる。`FixedEnd.effectiveSide()` は明示方向を優先する。斜線と任意の角度の折れを許容する。`routing.libavoid` に依存せず、ELK を起動しない。GeometryValidator は未着手。SemanticValidator は作らない (ADR-0016 決定8) |
 | `validation` (パッケージ私有) | `FixedEndChecker`、`FixedIntrusionChecker` | 08a で `FixedRouteValidator` から分割 (ADR-0010)。`FixedEndChecker` は接続先の解決、指定辺上の判定 (解決済みの辺と明示方向の両方)、始点・終点の一致、明示方向の矛盾。`FixedIntrusionChecker` は余白からの退出の走査と禁止領域への侵入 |
 
 ### 実装済みの動作
@@ -698,7 +699,7 @@ switch (result) {
 - 必須点そのものの 90 度の折れは表現できない (折れは点の外 0.5px の先)。必須点がポートと同じ X/Y にないとき、仮想要素のバッファ (0.5) の外周を回る 0.5px 単位の折れが出ることがある (09a の手動方向の M02 で (220,170)→(220,170.5) の 0.5px 区間を観測。主軸規則の候補 0 では M02・M03 には出なかった)。見た目は未確認。
 - 仮想要素は他の AUTO 辺の経路を変え得る (P11 で縦横混在のセットは 111 辺中 9 辺)。変わった経路も制約は満たす。
 
-**application への接続点。** application は未実装 (diagram、layout も未実装)。実装時には diagram の RoutingSpec から `viaPoints` (図全体の座標系、layout が接続点を確定したあと) を作り、AUTO と同じ `edges` に渡し、`Routed.warnings()` を validation (`Diagnostic` WARNING) と Scene (DEBUG カテゴリ) へ渡す。`DiagnosticCode` のコード名と表示形式はそのときに決める。VIA を一律に `UNSUPPORTED_CONSTRAINT` とする処理はコードに存在しなかった (本ガイドの表だけ) ので、コードの変更はない。
+**application への接続点。** application は未実装 (diagram、layout も未実装)。実装時には diagram の RoutingSpec から `viaPoints` (図全体の座標系、layout が接続点を確定したあと) を作り、AUTO と同じ `edges` に渡し、`Routed.warnings()` を validation (`Diagnostic` WARNING) と Scene (デバッグ表示) へ渡す。`DiagnosticCode` のコード名と表示形式はそのときに決める。VIA を一律に `UNSUPPORTED_CONSTRAINT` とする処理はコードに存在しなかった (本ガイドの表だけ) ので、コードの変更はない。
 
 **レビュー修正 (12a、2026-12-31)。** 12 のレビューが見つけた 3 点を直した (計画 `docs/plans/12a-via-review-fixes.md`、結果書 `docs/plans/12a-via-review.md`)。(R1) 試行 1 で自己重複以外の理由で失敗した辺 (再探索の対象外) が後続の試行で自己重複を出すと `Routed` として公開されていた。採用・最良のどちらの試行でも、正の長さの自己重複を含む成功はすべて `Failed(UNSATISFIABLE_CONSTRAINT)` に変え、対象外の辺には所見だけを付ける (再探索の回数・不採用の理由は付けない)。(R2) 警告と失敗理由の必須点番号を表示文字列の照合で決めていたため、同一座標の必須点 (非連続の再訪) を区別できず、符号付きゼロの必須点を取り逃がしていた。所見に位置の座標と頂点の添字を持たせ、区間の開始位置 (`partOffsets[k+1]` = 必須点 k) から特定する。再訪は「(初回は必須点 0、再訪は必須点 2)」のように初回と再訪を別々に示し、点接触・交差・折り返しも必須点の頂点にあれば「必須点 k」を添える。警告種別・検出条件・成否は変わらない。(R4) 復元が区間ごとに主軸規則の候補を計算し直していたため、再探索で主軸と違う候補を送った試行では分割辺の両端のピンの辺が送信内容と一致しなかった (局所検査は座標だけを見るので結果には現れなかった)。グラフが送った分割辺を内部 ID で引ける表を持ち、復元はそれを使う。
 
@@ -706,8 +707,15 @@ switch (result) {
 
 **P11 の実測 (V12x。10×10・119 辺、VIA 8 ・AUTO 111)。** 余白 0・4 × 経路上・経路外 × 水平だけのセット・縦横複数点のセットの 8 条件を各 10 回 (要求ごとに新規プロセス)。すべての条件で全辺 `Routed`、119 辺の ID・順序が毎回元のグリッドと一致、1 回 1 起動 (初回で全 VIA が clean)、10 回で結果 1 種類、警告 0。対照 (すべて AUTO) から変わった他辺は水平だけのセットで 0/111、縦横混在で 9/111 (09a〜09c と同じ 9 辺)。所要時間は中央値 25〜36ms、最大 29〜53ms (09b の 23〜37ms・25〜55ms と同程度。閾値にはしない)。
 
+### Layout の設計 (13、2026-12-31)
+
+配置を原本に記録し固定20単位のグリッドで位置を再現する方針を `docs/adr/0015-layout-policy.md` (ADR-0015) に、process の廃止と原本の階層、描画順と障害物の選別を z で決める改訂を `docs/adr/0016-java-diagram-engine.md` (ADR-0016) に記録した。設計書は `docs/plans/13-layout-design.md`、レビュー結果と合意内容は `docs/plans/13-layout-design-review.md`。本ガイドの §2 のパッケージの責務、§3 の処理順と依存方向に反映した (13d)。本番コードは変わっていない (layout、diagram、registry、scene、application は未着手)。実装は 13e。
+
+原本は registry が管理する図形・辺の型と具象要素と、図ごとの `diagram.yaml`。diagram が参照を解決し、layout は解決済みの入力から絶対矩形、接続点と向き、指定点列の絶対座標を求める。業務上の意味検査は実装しない。描画順は z の昇順、同値なら ID 順で、図形の `z >= 0` を障害物の選別条件とする。配線API (`RoutingResult route(RoutingRequest)` と図全体で共有する `shapes`) は変えない。
+
 ### 未検証
 
+- 13 の Layout の設計は未実装。再現性、順序への非依存、局所編集と参照の独立性、診断の集約、z の境界 (図形の z が −1 と 0) の各シナリオ (`docs/plans/13-layout-design.md` §7) は未検証。負の z の図形を接続先に指定した場合の扱いは application の設計時に ADR-0014 と合わせて確認する。
 - macOS / Windows での起動。実行ファイルの欠落、起動失敗、異常終了の実プロセスでの再現 (分類規則は単体試験で固定済み)。
 - `shapeBufferDistance = 0` を `LibavoidEdgeRouter` 経由で渡したときの `RoutingFailureKind`。分類規則からは `ABNORMAL_EXIT` が期待できるが、起こしていない。A-12 の入力 (ラベルあり 1 辺) で 2 回再現しただけで、他の入力・OS では確認していない。
 - G (0.5) より小さい距離で禁止領域の境界に近づく経路 (nudge など) が実図で出るか。0.5 未満のバッファの挙動。
@@ -717,7 +725,7 @@ switch (result) {
 - 同一ポートから複数辺 + 余白、Pool・Lane の見出しを禁止領域にした実図。同一ポート 2 辺は余白 0 での測定。
 - 余白 0 (バッファ 0.5) で実図を描いたときの見た目。線がノードの境界から 0.5px を通る。
 - 診断の表示層 (cli) と Scene。FIXED の検査の診断は `Diagnostic.display()` の文面を試験の呼び出し側で確認しただけで、実画面への表示は未接続 (上記「固定経路の検査 (08)」)。図全体の出力可否の方針 (ERROR がある辺を除いて図を出力するか) は未決定。
-- 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする)。diagram の RoutingSpec から `FixedEnd` を作る処理 (明示の有無、layout が最初と最後の変位から向きを決める処理) は application が未実装。08a で `FixedEnd` は明示方向と解決済みの辺が違っても拒否しなくなったので、角の接続点では layout の解決結果と利用者の明示をそのまま渡せる (検査が不整合を返す)。SemanticValidator、GeometryValidator は未着手。
+- 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする)。diagram の RoutingSpec から `FixedEnd` を作る処理 (明示の有無、layout が最初と最後の変位から向きを決める処理) は application が未実装。08a で `FixedEnd` は明示方向と解決済みの辺が違っても拒否しなくなったので、角の接続点では layout の解決結果と利用者の明示をそのまま渡せる (検査が不整合を返す)。GeometryValidator は未着手。SemanticValidator は作らない (ADR-0016 決定8)。
 - `COLLINEARITY_TOLERANCE` (1e-9) がツール生成の小数座標で適切か。08a で座標差の誤差伝播に基づく方式と比較した (上記「同一直線判定の比較」)。現行は変位 < ulp(座標) / 1e-9 (≈ 座標 × 1〜2e-7) の短い区間があると丸め誤差を折れと誤る。座標 1e7 では変位 2 px 程度から、通常の座標 (始点 X = 9000) では 1e-4 px 程度の区間で WARNING になることをレビューで確認した。2e-9 px 程度の意図的なずれは比較版だけが折れとして検出する。採否は未判断で、layout が小数座標を自動生成する状況 (そのような短い区間が実図に出るか) と、実図でツールから 1e-9 rad 以下のずれが出るかを見てから決める。
 - 実プロセスが自己ループ (同じポートに戻る辺、同じノードの別ポートに戻る辺) に返す経路。07a の入力は模擬応答だけで、libavoid-server が長さ 0 の点列や帯の中での折り返しを返すかは確認していない (上記「出口規則の訂正」)。
 - VIA と余白 (経由点が帯の中にある場合)。09 では A の余白 4 の帯の中の直進 (V07 (102,110)) と、帯の中で折れが必要な点 (V07 (102,112)、再検証で拒否) だけを測り、12 で本番 API でも同じ結果を確認した (上記「VIA の実装 (12)」)。仮想要素に余白を付けた場合 (B が変わる) は未実施。仮想要素の余白は未決定。

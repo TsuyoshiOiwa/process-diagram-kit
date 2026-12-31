@@ -2,7 +2,7 @@
 
 - 文書を追加する、コメントを見直す → [文書・コメント規約](documentation-policy.md)
 - 実装状況、使い方、ビルド・試験を確認する → [エンジン開発ガイド](../../../engine/README.md)
-- 設計判断の根拠を確認する → 各設計書の「関連資料」(ADR の決定番号)。改訂は後続番号の差分で追う (例: ADR-0013 は ADR-0012 の決定7・10・13 の一部を、ADR-0012 は ADR-0002 の決定2・5・10 を、ADR-0010 は ADR-0009 の決定3・10 を、それぞれ改訂)。ADR 本体は `docs/adr/` ([エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)
+- 設計判断の根拠を確認する → 各設計書の「関連資料」(ADR の決定番号)。改訂は後続番号の差分で追う (例: ADR-0016 は ADR-0001 の決定4 と ADR-0002 の決定7 を、ADR-0013 は ADR-0012 の決定7・10・13 の一部を、ADR-0012 は ADR-0002 の決定2・5・10 を、ADR-0010 は ADR-0009 の決定3・10 を、それぞれ改訂)。ADR 本体は `docs/adr/` ([エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)
 - 再現条件や実測が必要 → 設計書の「関連資料」が指す [エンジン開発ガイド](../../../engine/README.md) の実測の節 (「試験結果」「ADR-0006 の実装と実測」「出口規則の訂正 (07a)」「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」「VIA の実現性の調査 (09)」〜「VIA の実装 (12)」「未検証」) と `docs/plans/` の結果書 (例: `docs/plans/09a-via-review.md`、`docs/plans/11-via-design-review.md`、`docs/plans/12-via-review.md`)。試験の期待値の由来は開発ガイドの各節
 
 ## 機能別の参照先
@@ -14,6 +14,7 @@
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
 | パッケージ間の依存方向、AUTO と FIXED で共有する規則 | [概要](overview.md) の「依存方向」 | — | — |
+| 原本の階層 (registry と `diagram.yaml`)、process の廃止、意味検査なし、描画順 (z → ID)、障害物の選別 (`z >= 0`) | ADR-0016 (本体は `docs/adr/`、[エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)、[概要](overview.md) の「依存方向」「その他のパッケージ」 | — | — |
 | 段階ごとの検査の目的 (配線前検査、配線結果検査) | [概要](overview.md) の「処理の段階と検査」 | — | — |
 | 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)) | — | — |
 | 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみなど) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)) | — | — |

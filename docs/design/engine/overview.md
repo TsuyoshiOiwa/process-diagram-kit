@@ -15,6 +15,8 @@ geometry ← routing ← routing.libavoid
 - routing.libavoid は routing と geometry に依存し、ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge` など) はここに閉じる。
 - validation は routing (型と `RouteConstraints.forbiddenAreas`) と geometry (`Intersections`) に依存し、`routing.libavoid` には依存しない。斜線を許容する向きと出口の走査は validation に持つ。
 - layout と routing は互いを呼び返さない。外部型は使用箇所で変換する。
+- registry・diagram は validation に依存しない (ADR-0016 決定8)。参照不成立は diagram の参照解決で検出し、業務上の意味検査は行わない。
+- layout は YAML や台帳の参照規則を知らず、diagram が解決した図のモデルだけを受け取る (ADR-0016 決定9)。
 - 実装間で共有する規則と、共有しないもの。
 
 | 規則 | 置き場所 | 使う側 |
@@ -51,21 +53,24 @@ application が順序を制御する。
 | 配線前検査 (VIA) | 接続点の検証 (`INVALID_ENDPOINT`)、必須点の位置 (前の点・始点・終点と同じ地点、本体や第三者の禁止領域の内部)、座標の表現可能性。1 辺 1 理由、プロセスを起動しない | [必須通過点 (VIA) の配線](routing/via.md#起動前検査-viapreflightcheckviaroutingpreflight) |
 | 配線結果の検査 (AUTO) | 始点・終点が接続点と一致すること、水平・垂直であること、長さ 0 でない区間があること、禁止領域の内部を通らないこと (出口規則で許容される区間を除く)、接続方向に合っていること | [経路の検証](routing/constraints.md)、[ELK Libavoid との接続](routing/libavoid.md) |
 | 配線結果の検査 (VIA) | 区間ごと: 応答があること、有限、直交 (補正の前後)、長さ 0 でない区間、両端がポートに一致。連結後 (元の辺・元の図形): 接合の一致、出口規則・接続方向・禁止領域、必須点を指定順に通ること、正の長さの自己重複がないこと (あれば方向候補を変えて再探索、最大 16 起動)。点接触・自己交差・再訪は警告 | [必須通過点 (VIA) の配線](routing/via.md#復元再検査-viaroutingrestore) |
-| 業務検査、Scene 幾何検査 | 未解決参照、業務上の接続可否 / ラベルとの交差、重なり、はみ出し | validation (`SemanticValidator`、`GeometryValidator`)、scene |
+| 参照解決 | 未登録の型、不明な出現ID、親参照の循環 | diagram (未着手)。validation を呼ばない (ADR-0016 決定8) |
+| Scene 幾何検査 | ラベルとの交差、重なり、はみ出し | validation (`GeometryValidator`)、scene |
+
+業務上の接続可否 (フロー種別、通知の規約、到達可能性) は検査しない (ADR-0016 決定8)。
 
 ## その他のパッケージ
 
-- `validation` の `SemanticValidator`、`GeometryValidator`。`Diagnostic` などの型は使える。
-- `layout`。文字計測、改行、タスク寸法、Pool・Lane の整列、ラベル領域、接続点 (未指定の接続方向) の確定。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
-- `scene`。配置と配線の結果を矩形・円・文字・アイコン・折れ線へ組み立てる。描画順は Category、Position、Layer、ID の順 (ADR-0002 決定7)。
+- `validation` の `GeometryValidator`。`Diagnostic` などの型は使える。業務上の意味検査 (`SemanticValidator`) は作らない (ADR-0016 決定8)。
+- `layout`。diagram が解決した図のモデルから、型で確定した寸法と配置指定に基づく絶対矩形、文字計測・改行・図形ラベルの配置、接続点 (未指定の接続方向) の確定、指定点列の絶対座標化 (ADR-0016 決定9)。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
+- `scene`。解決済みの図のモデル、LayoutResult、配線結果と検査済み固定経路から矩形・円・文字・アイコン・折れ線へ組み立てる。描画順は z の昇順、同値なら ID 順 (ADR-0016 決定7。ADR-0002 決定7 を改訂)。
 - `render`。Scene を SVG などへ変換する。
-- `diagram`。図ごとの表示指定、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向。
-- `registry`、`process`。台帳の定義、プロセス内の出現と流れ。座標やフォントを Process に入れない。
-- `application`。配線方式の振り分け、FIXED の Scene への渡し方、routing が扱えない指定の判定、検証で停止する条件。
+- `diagram`。図の原本 `diagram.yaml` (出現、辺、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向) と、registry を引いて参照を解決した図のモデル。参照不成立はここで検出する (ADR-0016 決定2〜4)。
+- `registry`。図形・辺の型 (形状、既定寸法、z、スタイル) と具象要素。出現の座標は registry に入れない。`process` は廃止 (ADR-0016 決定1・2)。
+- `application`。配線方式の振り分け、図形の `z >= 0` による障害物の選別、FIXED の Scene への渡し方、routing が扱えない指定の判定、診断の集約と続行・停止の判断。
 - `cli`。コマンド、引数、出力形式、終了コード。
 
 ## 関連資料
 
 - [エンジン設計の索引](README.md)、[文書・コメント規約](documentation-policy.md)。
 - [エンジン開発ガイド](../../../engine/README.md) の「2. パッケージの責務」「3. 処理順と依存方向」(パッケージ全体の責務と処理順の図)、「6. 現在の実装状況」(ビルド・試験のコマンド、確認済み環境)。
-- ADR-0001 (責務と依存方向)、ADR-0002 決定7・10 (描画順、振り分け)、ADR-0006 決定5 (判定の場所)、ADR-0009 決定12 (validation の依存)、ADR-0010 決定5 (検査処理の分割)。
+- ADR-0001 (責務と依存方向)、ADR-0016 (ADR-0001 決定4 と ADR-0002 決定7 の差分。process の廃止、原本の階層、意味検査の扱い、描画順、障害物の選別)、ADR-0002 決定10 (振り分け)、ADR-0006 決定5 (判定の場所)、ADR-0009 決定12 (validation の依存)、ADR-0010 決定5 (検査処理の分割)。

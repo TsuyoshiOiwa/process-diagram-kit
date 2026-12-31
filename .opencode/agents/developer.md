@@ -16,9 +16,9 @@ mode: primary
 
 ## 採択済みの方針
 
-Java 21を基準とし、既存リポジトリ内の `engine/` にMaven単一モジュールを置く。業務定義（Process）、図ごとの配置（Diagram）、描画情報（Scene）を分け、外部ライブラリ固有の型を業務モデルに持ち込まない。
+Java 21を基準とし、既存リポジトリ内の `engine/` にMaven単一モジュールを置く。図形・辺の型と具象要素（registry）、図ごとの配置・接続・配線（`diagram.yaml` と diagram が参照を解決した図のモデル）、描画情報（Scene）を分け、外部ライブラリ固有の型を業務モデルに持ち込まない。process は廃止し、業務上の意味検査は行わない (ADR-0016)。
 
-初期の目標はノードの手動配置とエッジの自動配線。明示した経由点を優先する。ELK・libavoid等は検証候補であり、実測結果を基に採用を判断する。新エンジンのビルドにD2を要求しない。既存の図や作図用スキルの変更は依頼された範囲に限る。
+初期の目標はノードの手動配置とエッジの自動配線。配置は20図内pxグリッドで `diagram.yaml` に記録し、明示した経由点を優先する (ADR-0015)。描画順と図形の障害物判定には z を使い、図形は `z >= 0` を障害物とする (ADR-0016)。ELK・libavoid等は検証候補であり、実測結果を基に採用を判断する。新エンジンのビルドにD2を要求しない。既存の図や作図用スキルの変更は依頼された範囲に限る。
 ドキュメントポリシーは `docs/design/engine/documentation-policy.md` 参照。
 
 ## 技術選定の優先順位
@@ -39,22 +39,18 @@ Java 21を基準とし、既存リポジトリ内の `engine/` にMaven単一モ
 ## アーキテクチャ
 ```
 flowchart TD
-    YAML["業務プロセス定義<br/>YAML"]
-    JSON["業務要素台帳<br/>JSON"]
-    CONFIG["図の表示設定<br/>YAML"]
+    REGDEF["registry<br/>図形・辺の型と具象要素"]
+    DIA["diagram.yaml<br/>配置・接続・配線"]
 
     subgraph CORE["Process Diagram Core"]
         REG["Component Registry"]
-        PM["Process Model"]
-        VAL["Semantic Validator"]
-        DM["Diagram Model"]
+        DM["Diagram Model<br/>diagram による参照解決"]
     end
 
     subgraph LAYOUT["Layout"]
         FONT["Java2D<br/>文字計測"]
-        SIZE["サイズ決定"]
-        MANUAL["明示座標"]
-        ELK["ELK Layered"]
+        GRID["グリッド配置<br/>絶対矩形・接続点"]
+        ELK["ELK Layered<br/>後続の選択肢"]
         ROUTE["libavoid"]
     end
 
@@ -64,28 +60,25 @@ flowchart TD
         SVG["SVG Renderer"]
     end
 
-    YAML --> PM
-    JSON --> REG
-    REG --> PM
-    PM --> VAL
-    PM --> DM
-    CONFIG --> DM
+    REGDEF --> REG
+    DIA --> DM
+    REG --> DM
 
-    DM --> SIZE
-    FONT --> SIZE
-    SIZE --> MANUAL
-    SIZE --> ELK
-    MANUAL --> ROUTE
-    ELK --> ROUTE
+    DM --> GRID
+    FONT --> GRID
+    GRID --> ROUTE
+    ELK -.-> ROUTE
+    DM --> SM
+    GRID --> SM
     ROUTE --> SM
     SM --> GEO
     SM --> SVG
 
     SVG --> OUT["SVG / PNG / PDF"]
     GEO --> REPORT["検証レポート"]
-    VAL --> REPORT
+    DM --> REPORT
 
-    style PM fill:#1168bd,color:#fff
+    style REG fill:#1168bd,color:#fff
     style DM fill:#1168bd,color:#fff
     style SM fill:#1168bd,color:#fff
     style ELK fill:#00897b,color:#fff
@@ -98,8 +91,9 @@ flowchart TD
 
 `docs/adr/` に ADR を追加できるのはこの担当のみ。規則の本体は `AGENTS.md` の「ADRの運用」にある。ここでは手順を示す。
 
-- **新規の判断**　`0001-{name}.md` を作る。`{name}` は判断の主題を kebab-case の英語で表し、以降の改訂でも同じ名前を使う
-- **既存の判断の変更**　既存ファイルは書き換えない。`docs/adr/` で同じ `{name}` の最大連番を確認し、その次の番号で新しいファイルを作る (1回目の更新なら `0002-{name}.md`)
+- **番号はプロジェクト単位の連番。** この担当の ADR はエンジンのプロジェクトに属し、エンジンの最大番号の次を使う (確認は `docs/adr/` の最大番号で足りる)。主題が違っても番号は一続きにする (例: `0011-id-policy.md`、`0012-via-routing.md`、`0016-java-diagram-engine.md` は同じ連番)。`0001-v0.5.0-d2-version-compat-ci.md` は別プロジェクトの 0001 で、エンジンの連番に含めない
+- **エンジンの判断 (新しい主題も既存の判断の変更も同じ手順)**　既存ファイルは書き換えない。最大番号の次で新しいファイルを作る。`{name}` は判断の主題を kebab-case の英語で表し、既存の判断の変更では同じ名前を使う
+- **新しいプロジェクトの最初の判断**　`0001-{name}.md` を作る
 - **更新ファイルには差分のみを書く**　全体を複写しない。対象の ADR と章、変更前と変更後、理由と根拠、影響を記載する
 
 ## 完了報告
