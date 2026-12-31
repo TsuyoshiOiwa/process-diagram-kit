@@ -26,6 +26,10 @@ import java.util.Optional;
  *
  * <p>希望名は区間が {@code {元の辺 ID}#{k}}、仮想要素が {@code __via__{元の辺 ID}#{i}}。元の辺 ID から決まるので、
  * 同一入力では常に同じ希望名になり、利用者の ID と衝突した生成物だけが {@code ~n} の別名になる。
+ *
+ * <p>1 試行のグラフ ({@link Graph}) は、送った分割辺を内部 ID で引ける表も持つ。復元 ({@code ViaRouting.restore}) は
+ * その表を使い、候補から区間を計算し直さない (12a R4)。再探索の試行では主軸規則と違う候補で送ることがあり、
+ * 計算し直すと両端のピンの辺が送信内容と一致しない。
  */
 final class ViaPlan {
 
@@ -37,11 +41,28 @@ final class ViaPlan {
     record DummyKey(EdgeId edgeId, int viaIndex) {
     }
 
-    /** 1 試行に ELK へ送るグラフ。図形は元の図形 (要求の {@code shapes()}) で、仮想要素と辺をここに持つ。 */
-    record Graph(List<ViaDummy> dummies, List<RouteRequest> edges) {
+    /**
+     * 1 試行に ELK へ送るグラフ。図形は元の図形 (要求の {@code shapes()}) で、仮想要素と辺をここに持つ。
+     *
+     * @param dummies   仮想要素。入力順、辺ごとに必須点番号順
+     * @param edges     通常辺・分割辺。入力順 (VIA の辺はその位置で区間に展開)。これが送信内容
+     * @param segments  分割辺の内部 ID → 区間。試行で 1 回だけ作る表。復元は {@link #segment(EdgeId)} で引き、
+     *                  候補 (両端のピンの辺を含む) を計算し直さない
+     */
+    record Graph(List<ViaDummy> dummies, List<RouteRequest> edges, Map<EdgeId, Segment> segments) {
         Graph {
             dummies = List.copyOf(dummies);
             edges = List.copyOf(edges);
+            segments = Collections.unmodifiableMap(new LinkedHashMap<>(segments));
+        }
+
+        /** 内部 ID の分割辺。{@link #edges()} の同じ {@code RouteRequest} を返す。AUTO の辺はない。 */
+        Segment segment(EdgeId internalId) {
+            Segment segment = segments.get(internalId);
+            if (segment == null) {
+                throw new IllegalStateException("no segment for edge " + internalId.value());
+            }
+            return segment;
         }
     }
 
@@ -147,7 +168,8 @@ final class ViaPlan {
 
     /**
      * 1 試行のグラフを作る。通常辺・分割辺を 1 つのグラフにまとめ、辺は入力順 (VIA の辺はその位置で区間に展開) に並べる。
-     * 図形は元のまま ({@link Graph} に含めない。呼び出し側が要求の {@code shapes()} を使う)。
+     * 図形は元のまま ({@link Graph} に含めない。呼び出し側が要求の {@code shapes()} を使う)。分割辺はこの試行の
+     * 候補 {@code candidates} で決まり (両端のピンの辺が候補に依存する)、内部 ID で引ける表にも入れる。
      *
      * @param active     配線する辺 (AUTO と VIA)。入力順
      * @param candidates VIA の辺ごとの方向候補
@@ -155,6 +177,7 @@ final class ViaPlan {
     Graph expand(List<RouteRequest> active, Map<EdgeId, List<ThroughDirection>> candidates) {
         List<ViaDummy> dummies = new ArrayList<>();
         List<RouteRequest> edges = new ArrayList<>();
+        Map<EdgeId, Segment> segments = new LinkedHashMap<>();
         for (RouteRequest edge : active) {
             if (edge.viaPoints().isEmpty()) {
                 edges.add(edge);
@@ -166,15 +189,12 @@ final class ViaPlan {
                 dummies.add(dummy(edge, i, directions.get(i)));
             }
             for (int k = 0; k <= n; k++) {
-                edges.add(segment(edge, k, directions).request());
+                Segment segment = segment(edge, k, directions);
+                segments.put(segment.segmentId(), segment);
+                edges.add(segment.request());
             }
         }
-        return new Graph(dummies, edges);
-    }
-
-    /** 辺 {@code edge} の区間 {@code index}。候補は主軸規則でよい (端点は方向だけで決まる)。 */
-    Segment segment(RouteRequest edge, int index) {
-        return segment(edge, index, ThroughDirection.axisRule(ViaPreflight.waypoints(edge)));
+        return new Graph(dummies, edges, segments);
     }
 
     private Segment segment(RouteRequest edge, int k, List<ThroughDirection> directions) {

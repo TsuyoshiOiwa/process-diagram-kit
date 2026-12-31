@@ -7,10 +7,12 @@ import io.github.tsuyoshioiwa.pdk.geometry.Side;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * 経路が自分自身と重なっているかを分類する (ADR-0012 決定12)。libavoid は連結後の 1 辺を知らないので、VIA の区間を
@@ -43,6 +45,10 @@ import java.util.Set;
  * <p>共線性・交差の判定に許容値は置かない。外積は元の座標そのものを正確に ({@link java.math.BigDecimal})
  * で計算し、符号だけを使う。差分や積を double で計算すると、共線な点列が丸めで非共線に、またその逆に
  * なることがあるためである。交点の座標は記録用の表示値で、分類には使わない。
+ *
+ * <p>所見の位置は {@link Finding} に座標と頂点の添字で持たせる。呼び出し側 ({@link ViaRouting}) は表示文字列を
+ * 照合・解析せず、添字と区間の開始位置から元の区間と必須点を特定する (12a R2)。頂点の一致は座標の完全一致
+ * ({@code ==} なので ±0.0 は同じ) で決め、許容値は置かない。
  */
 final class SelfOverlapAnalyzer {
 
@@ -66,13 +72,25 @@ final class SelfOverlapAnalyzer {
     /**
      * 1 つの所見。
      *
-     * @param kind       種類
-     * @param segmentA   区間番号 (小さい方)。頂点の所見は始点の側
-     * @param segmentB   区間番号 (大きい方)。頂点だけの所見は −1
-     * @param length     重複の長さ (正の長さの重複だけ)。それ以外は 0
-     * @param position   折り返しの位置、接触点、交点、再訪点。重複は範囲の文字列
+     * @param kind        種類
+     * @param segmentA    区間番号 (小さい方)。頂点の所見は始点の側
+     * @param segmentB    区間番号 (大きい方)。頂点だけの所見は −1
+     * @param length      重複の長さ (正の長さの重複だけ)。それ以外は 0
+     * @param position    折り返しの位置、接触点、交点、再訪点。重複は範囲の文字列。表示用
+     * @param point       所見の位置の座標。接触点・交点・折り返し点・再訪点・重複頂点。離れた区間の重複
+     *                    ({@link Kind#OVERLAP_SAME}、{@link Kind#OVERLAP_OPPOSITE}) と、交点を表示できない自己交差は null
+     * @param vertices    所見の位置にある頂点の添字 (連結後の点列。昇順、重複なし)。接触点・交点はそれと一致する両区間の端点、
+     *                    折り返しは折り返し頂点、重複は重複範囲 (閉区間) の中にある両区間の端点、再訪は再訪頂点、
+     *                    重複頂点はその両端。なければ空
+     * @param firstVisit  再訪で、初めて訪れた頂点の添字。それ以外は −1
      */
-    record Finding(Kind kind, int segmentA, int segmentB, double length, String position) {
+    record Finding(Kind kind, int segmentA, int segmentB, double length, String position, Point point,
+            List<Integer> vertices, int firstVisit) {
+
+        Finding {
+            vertices = List.copyOf(vertices);
+        }
+
         boolean positiveOverlap() {
             return kind == Kind.REVERSAL || kind == Kind.OVERLAP_SAME || kind == Kind.OVERLAP_OPPOSITE;
         }
@@ -123,22 +141,24 @@ final class SelfOverlapAnalyzer {
         for (int i = 0; i < all.size(); i++) {
             Segment segment = all.get(i);
             if (same(segment.from(), segment.to())) {
-                findings.add(new Finding(Kind.DUPLICATE_VERTEX, i, -1, 0, segment.from().toString()));
+                findings.add(new Finding(Kind.DUPLICATE_VERTEX, i, -1, 0, segment.from().toString(), segment.from(),
+                        List.of(i, i + 1), -1));
             } else {
                 effective.add(i);
             }
         }
 
-        // 同じ頂点の再訪。隣接する頂点 (同じ位置の連続) は再訪としない。
+        // 同じ頂点の再訪。隣接する頂点 (同じ位置の連続) は再訪としない。初回の頂点を添字で持つ。
         // キーは符号付きゼロを正規化した座標 (-0.0 + 0.0 = +0.0)。Point の等価は Double.equals なので、
         // 正規化しないと (0,0) と (-0.0,0) が別の頂点になる (09b-2)
-        Set<Point> seen = new HashSet<>();
+        Map<Point, Integer> firstSeen = new HashMap<>();
         for (int v = 0; v < points.size(); v++) {
             Point point = points.get(v);
             Point key = new Point(point.x() + 0.0, point.y() + 0.0);
             boolean adjacentDuplicate = v > 0 && same(points.get(v - 1), point);
-            if (!seen.add(key) && !adjacentDuplicate) {
-                findings.add(new Finding(Kind.REVISIT, Math.max(0, v - 1), -1, 0, point.toString()));
+            Integer first = firstSeen.putIfAbsent(key, v);
+            if (first != null && !adjacentDuplicate) {
+                findings.add(new Finding(Kind.REVISIT, Math.max(0, v - 1), -1, 0, point.toString(), point, List.of(v), first));
             }
         }
 
@@ -185,7 +205,8 @@ final class SelfOverlapAnalyzer {
                 return List.of(); // 交わらない。隣接する直交は通常の折れ
             }
             boolean interior = inside(s, meeting) || inside(t, meeting);
-            return List.of(new Finding(interior ? Kind.CROSSING : Kind.POINT_CONTACT, i, j, 0, meeting.toString()));
+            return List.of(new Finding(interior ? Kind.CROSSING : Kind.POINT_CONTACT, i, j, 0, meeting.toString(), meeting,
+                    verticesAt(s, t, i, j, meeting), -1));
         }
         // 同じ向き (水平どうし、または垂直どうし)
         if (sOrientation == Orientation.HORIZONTAL) {
@@ -221,13 +242,91 @@ final class SelfOverlapAnalyzer {
         }
         Point shared = sharedEndpoint(s, t);
         if (shared != null) {
-            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, shared.toString()));
+            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, shared.toString(), shared, verticesAt(s, t, i, j, shared), -1));
         }
         if (intersectExactly(s, t)) {
-            // 端点を共有しないで交わるので、交点は少なくとも片方の内部にある
-            return List.of(new Finding(Kind.CROSSING, i, j, 0, intersection(s, t)));
+            // 端点を共有しないで交わるので、交点は少なくとも片方の内部にある。片方の端点がもう片方の内部にあれば、
+            // 交点はその頂点 (座標は元のまま)。そうでなければ交点は表示用の計算値で、頂点ではない
+            Point atVertex = endpointInInterior(s, t);
+            Point crossing = atVertex != null ? atVertex : intersection(s, t);
+            return List.of(new Finding(Kind.CROSSING, i, j, 0,
+                    crossing != null ? crossing.toString() : "区間 " + s + " と " + t, crossing,
+                    atVertex != null ? verticesAt(s, t, i, j, atVertex) : List.of(), -1));
         }
         return List.of();
+    }
+
+    /** 片方の端点がもう片方の内部にあるとき、その端点。なければ null (両方は共有端点として先に扱われる)。 */
+    private static Point endpointInInterior(Segment s, Segment t) {
+        if (onInterior(t.from(), s)) {
+            return t.from();
+        }
+        if (onInterior(t.to(), s)) {
+            return t.to();
+        }
+        if (onInterior(s.from(), t)) {
+            return s.from();
+        }
+        if (onInterior(s.to(), t)) {
+            return s.to();
+        }
+        return null;
+    }
+
+    /** {@code point} が区間の内部 (両端は除く) にあるか。同一直線上にあることは正確な外積で判定し、許容値は置かない。 */
+    private static boolean onInterior(Point point, Segment segment) {
+        return !same(point, segment.from()) && !same(point, segment.to())
+                && orientationSign(segment.from(), segment.to(), point) == 0
+                && Math.min(segment.from().x(), segment.to().x()) <= point.x()
+                && point.x() <= Math.max(segment.from().x(), segment.to().x())
+                && Math.min(segment.from().y(), segment.to().y()) <= point.y()
+                && point.y() <= Math.max(segment.from().y(), segment.to().y());
+    }
+
+    /**
+     * 区間 {@code i} (頂点 i, i+1) と区間 {@code j} (頂点 j, j+1) の端点のうち {@code point} と同じ座標の頂点の添字。
+     * 昇順、重複なし。隣接する区間の共有頂点は 1 つに数える。
+     */
+    private static List<Integer> verticesAt(Segment s, Segment t, int i, int j, Point point) {
+        Set<Integer> vertices = new TreeSet<>();
+        if (same(s.from(), point)) {
+            vertices.add(i);
+        }
+        if (same(s.to(), point)) {
+            vertices.add(i + 1);
+        }
+        if (same(t.from(), point)) {
+            vertices.add(j);
+        }
+        if (same(t.to(), point)) {
+            vertices.add(j + 1);
+        }
+        return List.copyOf(vertices);
+    }
+
+    /**
+     * 同一直線上の区間 {@code i} と区間 {@code j} の端点のうち、{@code xAxis} なら X、そうでなければ Y の座標が重複範囲
+     * {@code [lo, hi]} (閉区間) にある頂点の添字。昇順、重複なし。共線なので座標が等しければ同じ点。
+     */
+    private static List<Integer> verticesInRange(Segment s, Segment t, int i, int j, double lo, double hi, boolean xAxis) {
+        Set<Integer> vertices = new TreeSet<>();
+        if (inRange(project(s.from(), xAxis), lo, hi)) {
+            vertices.add(i);
+        }
+        if (inRange(project(s.to(), xAxis), lo, hi)) {
+            vertices.add(i + 1);
+        }
+        if (inRange(project(t.from(), xAxis), lo, hi)) {
+            vertices.add(j);
+        }
+        if (inRange(project(t.to(), xAxis), lo, hi)) {
+            vertices.add(j + 1);
+        }
+        return List.copyOf(vertices);
+    }
+
+    private static boolean inRange(double coordinate, double lo, double hi) {
+        return lo <= coordinate && coordinate <= hi;
     }
 
     /**
@@ -252,19 +351,21 @@ final class SelfOverlapAnalyzer {
             Point end = endpointAt(s, t, hi, xAxis);
             double length = Math.hypot(end.x() - start.x(), end.y() - start.y());
             String range = start + " → " + end;
+            List<Integer> vertices = verticesInRange(s, t, i, j, lo, hi, xAxis);
             if (adjacent && !sameDirection) {
-                return List.of(new Finding(Kind.REVERSAL, i, j, length, "折り返し " + s.to() + " 共通 " + range));
+                return List.of(new Finding(Kind.REVERSAL, i, j, length, "折り返し " + s.to() + " 共通 " + range, s.to(), vertices, -1));
             }
             boolean full = hi - lo == sHi - sLo || hi - lo == tHi - tLo;
             return List.of(new Finding(sameDirection ? Kind.OVERLAP_SAME : Kind.OVERLAP_OPPOSITE, i, j, length,
-                    (sameDirection ? "同方向 " : "逆方向 ") + range + (full ? " (完全)" : "")));
+                    (sameDirection ? "同方向 " : "逆方向 ") + range + (full ? " (完全)" : ""), null, vertices, -1));
         }
         if (hi == lo) {
             Point touch = endpointAt(s, t, lo, xAxis);
+            List<Integer> vertices = verticesAt(s, t, i, j, touch);
             if (adjacent && sameDirection) {
-                return List.of(new Finding(Kind.FORWARD_SPLIT, i, j, 0, touch.toString()));
+                return List.of(new Finding(Kind.FORWARD_SPLIT, i, j, 0, touch.toString(), touch, vertices, -1));
             }
-            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, touch.toString()));
+            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, touch.toString(), touch, vertices, -1));
         }
         return List.of();
     }
@@ -332,9 +433,9 @@ final class SelfOverlapAnalyzer {
 
     /**
      * 交わる 2 区間の交点 (記録用の表示値)。分類には使わない。平行に近い組で分母が 0 に丸まる場合は座標を
-     * 表示せず、組だけを示す。
+     * 表示できないので null を返し、呼び出し側は組だけを示す。
      */
-    private static String intersection(Segment s, Segment t) {
+    private static Point intersection(Segment s, Segment t) {
         double sx = s.to().x() - s.from().x();
         double sy = s.to().y() - s.from().y();
         double tx = t.to().x() - t.from().x();
@@ -345,10 +446,10 @@ final class SelfOverlapAnalyzer {
             double x = s.from().x() + u * sx;
             double y = s.from().y() + u * sy;
             if (Double.isFinite(x) && Double.isFinite(y)) {
-                return new Point(x, y).toString();
+                return new Point(x, y);
             }
         }
-        return "区間 " + s + " と " + t;
+        return null;
     }
 
     /**
@@ -367,20 +468,22 @@ final class SelfOverlapAnalyzer {
         String line = horizontal ? "y=" + s.from().y() : "x=" + s.from().x();
         if (hi - lo > 0) {
             String range = line + " " + axis + "∈[" + lo + ", " + hi + "]";
+            List<Integer> vertices = verticesInRange(s, t, i, j, lo, hi, horizontal);
             if (adjacent && !sameDirection) {
-                return List.of(new Finding(Kind.REVERSAL, i, j, hi - lo, "折り返し " + s.to() + " 共通 " + range));
+                return List.of(new Finding(Kind.REVERSAL, i, j, hi - lo, "折り返し " + s.to() + " 共通 " + range, s.to(), vertices, -1));
             }
             return List.of(new Finding(sameDirection ? Kind.OVERLAP_SAME : Kind.OVERLAP_OPPOSITE, i, j, hi - lo,
                     (sameDirection ? "同方向 " : "逆方向 ") + range
-                            + (hi - lo == sHi - sLo || hi - lo == tHi - tLo ? " (完全)" : "")));
+                            + (hi - lo == sHi - sLo || hi - lo == tHi - tLo ? " (完全)" : ""), null, vertices, -1));
         }
         if (hi == lo) {
             // 1 点で触れる。隣接する順方向の分割は無駄な頂点、それ以外は点接触
             Point touch = horizontal ? new Point(lo, s.from().y()) : new Point(s.from().x(), lo);
+            List<Integer> vertices = verticesAt(s, t, i, j, touch);
             if (adjacent && sameDirection) {
-                return List.of(new Finding(Kind.FORWARD_SPLIT, i, j, 0, touch.toString()));
+                return List.of(new Finding(Kind.FORWARD_SPLIT, i, j, 0, touch.toString(), touch, vertices, -1));
             }
-            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, touch.toString()));
+            return List.of(new Finding(Kind.POINT_CONTACT, i, j, 0, touch.toString(), touch, vertices, -1));
         }
         return List.of();
     }

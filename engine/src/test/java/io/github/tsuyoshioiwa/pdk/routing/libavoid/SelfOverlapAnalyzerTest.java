@@ -12,6 +12,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -423,5 +424,91 @@ class SelfOverlapAnalyzerTest {
         // 長さ 0 の区間の判定も同じ意味 (-0.0 と 0.0 は一致)。 (0,0) → (-0.0,0) は長さ 0 の区間
         assertEquals(List.of("DUPLICATE_VERTEX 0--1 len=0.0"),
                 findings(SelfOverlapAnalyzer.analyze(route(0, 0, -0.0, 0, 10, 0))));
+    }
+
+    // ---- 12a R2 所見の位置を頂点の添字と座標で持つ。ViaRouting が partOffsets で元の区間と必須点に結びつける ----
+
+    @Test
+    void 所見は位置の座標とそこにある頂点の添字を持つ() {
+        // 隣接する逆走。重複範囲 [3, 10] の中にある頂点は、折り返し頂点 (区間 0 の終点、頂点 1) と戻りの終点 (頂点 2)
+        Finding reversal = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 3, 0)).findings().get(0);
+        assertEquals(p(10, 0), reversal.point(), "位置は折り返し点");
+        assertEquals(List.of(1, 2), reversal.vertices());
+        assertEquals(-1, reversal.firstVisit(), "再訪以外は −1");
+
+        // 再訪。再訪頂点 2、初回の頂点 0。(0,0) → (10,0) → (0,0) → (0,5)
+        Finding revisit = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 0, 0, 0, 5)).findings().get(2);
+        assertEquals(Kind.REVISIT, revisit.kind());
+        assertEquals(p(0, 0), revisit.point());
+        assertEquals(List.of(2), revisit.vertices(), "所見の位置は再訪した頂点");
+        assertEquals(0, revisit.firstVisit(), "初回は始点");
+
+        // 離れた区間の点接触。(0,0) は区間 0 の始点 (頂点 0) であり区間 3 の終点 (頂点 4)
+        Finding touch = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 10, 10, 0, 10, 0, 0)).findings().get(0);
+        assertEquals(Kind.POINT_CONTACT, touch.kind());
+        assertEquals(p(0, 0), touch.point());
+        assertEquals(List.of(0, 4), touch.vertices(), "両方の区間の端点が同じ地点にあれば両方");
+
+        // 順方向の分割。共有頂点は 1 つなので重複して数えない
+        Finding split = SelfOverlapAnalyzer.analyze(route(0, 0, 5, 0, 10, 0)).findings().get(0);
+        assertEquals(p(5, 0), split.point());
+        assertEquals(List.of(1), split.vertices());
+
+        // 両方の内部で交わる自己交差。交点はどの頂点でもない
+        Finding crossing = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 10, 10, 5, 10, 5, -5)).findings().get(0);
+        assertEquals(Kind.CROSSING, crossing.kind());
+        assertEquals(p(5, 0), crossing.point());
+        assertEquals(List.of(), crossing.vertices());
+
+        // 片方の端点が他方の内部にある自己交差。その端点の頂点だけを持つ (直交・斜線とも同じ)
+        assertEquals(List.of(4), SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 10, 10, 5, 10, 5, 0)).findings().get(0).vertices(),
+                "(5,0) は区間 3 の終点");
+        double t = Math.pow(2, -20);
+        Finding diagonal = SelfOverlapAnalyzer.analyze(route(0, 0, 8, t, 4, t / 2, 4, 10)).findings().get(1);
+        assertEquals(Kind.CROSSING, diagonal.kind());
+        assertEquals(List.of(2), diagonal.vertices(), "(4, t/2) は区間 2 の始点");
+
+        // 重複頂点。両端 (頂点 1, 2) が同じ地点
+        Finding duplicate = SelfOverlapAnalyzer.analyze(route(0, 0, 5, 0, 5, 0, 10, 0)).findings().get(1);
+        assertEquals(Kind.DUPLICATE_VERTEX, duplicate.kind());
+        assertEquals(p(5, 0), duplicate.point());
+        assertEquals(List.of(1, 2), duplicate.vertices());
+    }
+
+    @Test
+    void 重複の所見は重複範囲の中にある両区間の端点の頂点を持つ() {
+        // (0,0) → (10,0) → (10,1) → (0,1) → (0,0) → (6,0)。最後の区間 [0, 6] は区間 0 に含まれる。
+        // 区間 0 の端点は頂点 0 (0,0) だけが範囲内、頂点 1 (10,0) は範囲外。区間 4 は頂点 4 (0,0)、頂点 5 (6,0)
+        Finding full = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 10, 1, 0, 1, 0, 0, 6, 0)).findings().get(1);
+        assertEquals(Kind.OVERLAP_SAME, full.kind());
+        assertNull(full.point(), "離れた区間の重複は 1 点ではない");
+        assertEquals(List.of(0, 4, 5), full.vertices());
+
+        // 部分重複 [7, 10]。区間 0 は頂点 1 (10,0)、区間 4 は頂点 4 (7,0) だけ
+        Finding partial = SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 10, 5, 7, 5, 7, 0, 15, 0)).findings().get(1);
+        assertEquals(List.of(1, 4), partial.vertices());
+
+        // 隣接する逆走も同じ規則。折り返し頂点 (頂点 1) と、戻りの終点 (頂点 2、重複範囲のもう一方の端)
+        assertEquals(List.of(1, 2), SelfOverlapAnalyzer.analyze(route(0, 0, 10, 0, 3, 0)).findings().get(0).vertices());
+
+        // 斜線の重複も射影軸で同じように決める。x∈[2, 5] は区間 4 の両端 (頂点 4, 5)。区間 0 の端点は範囲外
+        double t = Math.pow(2, -20);
+        Finding diagonal = SelfOverlapAnalyzer.analyze(route(0, 0, 8, t, 8, 10, 2, 10, 2, t / 4, 5, 5 * t / 8)).findings().get(1);
+        assertEquals(Kind.OVERLAP_SAME, diagonal.kind());
+        assertEquals(List.of(4, 5), diagonal.vertices());
+    }
+
+    @Test
+    void 頂点の一致は符号付きゼロを同じ座標として扱う() {
+        // 区間 0 の始点 (-0.0, 0) と区間 3 の終点 (0.0, 0.0)。== で比較するので同じ頂点とみなし、許容値は置かない
+        Finding touch = SelfOverlapAnalyzer.analyze(route(-0.0, 0, 10, 0, 10, 10, 0, 10, 0, 0)).findings().get(0);
+        assertEquals(Kind.POINT_CONTACT, touch.kind());
+        assertEquals(List.of(0, 4), touch.vertices());
+
+        // 再訪の初回も同じ (-0.0, 0) → (10, 0) → (0.0, 0.0)
+        Finding revisit = SelfOverlapAnalyzer.analyze(route(-0.0, 0, 10, 0, 0, 0)).findings().get(1);
+        assertEquals(Kind.REVISIT, revisit.kind());
+        assertEquals(List.of(2), revisit.vertices());
+        assertEquals(0, revisit.firstVisit());
     }
 }

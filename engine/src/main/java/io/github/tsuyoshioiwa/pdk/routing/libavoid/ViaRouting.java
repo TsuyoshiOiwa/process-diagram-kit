@@ -37,7 +37,7 @@ import java.util.Set;
  *       対象にし、試行の前に advance の辺のカーソルを 1 つずつ進め、起動数 16 で打ち切る。採用条件は
  *       「retryTargets がすべて clean かつ保護辺の退行なし」。どの試行でもグラフ全体の失敗が起きたら個別結果を返さない。</li>
  *   <li>結果 (決定3)。事前拒否・成功・失敗を元の入力順序で 1 辺 1 結果に並べる。採用できなければ最良の試行を 1 つだけ
- *       公開し、辺を寄せ集めない。</li>
+ *       公開し、辺を寄せ集めない。公開する試行によらず、正の長さの自己重複を含む成功は失敗に変える (決定12)。</li>
  * </ol>
  *
  * <p>用語。clean = 経路の検証に成功し、正の長さの自己重複がない状態。退行 = 保護辺が Failed になるか、保護対象の VIA 辺が
@@ -62,7 +62,8 @@ final class ViaRouting {
          * @param route       連結後の経路。必須点は頂点として残る
          * @param warnings    点接触・自己交差・再訪の警告。AUTO では空
          * @param overlap     VIA の自己重複の解析。AUTO には自己重複の検査をしないので null (ADR-0012 の制約11)
-         * @param partOffsets 区間 k の最初の点の、{@code route} の点列での位置。診断で所見を区間番号に結びつけるために使う
+         * @param partOffsets 区間 k の最初の点の、{@code route} の点列での位置。{@code partOffsets[k + 1]} は区間 k と k+1 の
+         *                   接合頂点 = 必須点 k。診断で所見の頂点・線分の添字を元の区間と必須点に結びつけるために使う
          */
         record Routed(Polyline route, List<RouteWarning> warnings, SelfOverlapAnalyzer.Report overlap, int[] partOffsets)
                 implements EdgeOutcome {
@@ -165,7 +166,7 @@ final class ViaRouting {
             // 残りは excludedEdges (自己重複以外の理由で Failed)。再探索しない
         }
         if (retryTargets.isEmpty()) {
-            return assemble(rejected, first.outcomes());
+            return assemble(rejected, published(first));
         }
 
         // 4. 再探索 (ADR-0012 決定13、ADR-0013 決定1・3・4)
@@ -227,13 +228,13 @@ final class ViaRouting {
                 best = trial;
             }
             if (pending.isEmpty() && regressed.isEmpty()) {
-                return assemble(rejected, trial.outcomes());     // 採用
+                return assemble(rejected, published(trial));     // 採用
             }
             advance = pending.isEmpty() ? retryTargets : pending;
         }
 
         // 5. 上限到達または候補なし。最良の試行を 1 つだけ公開する
-        Map<EdgeId, EdgeOutcome> published = new LinkedHashMap<>(best.outcomes());
+        Map<EdgeId, EdgeOutcome> published = published(best);
         String reason = endKind;
         for (EdgeId id : retryTargets) {
             if (!best.isClean(id)) {
@@ -242,6 +243,26 @@ final class ViaRouting {
             }
         }
         return assemble(rejected, published);
+    }
+
+    /**
+     * 試行を公開する形にする (採用した試行も最良の試行も同じ)。試行の中では自己重複の所見は {@link EdgeOutcome.Routed}
+     * に持たせたままなので、公開時に正の長さの自己重複を含む成功をすべて失敗に変える (ADR-0012 決定12)。
+     *
+     * <p>再探索の対象 (retryTargets) は試行 1 で「成功したが自己重複がある」と分類した辺なので、採用条件により公開試行では
+     * clean である。対象外の辺 (試行 1 で自己重複以外の理由で失敗した辺) は候補を替えないのに他の辺の変更で経路が
+     * 変わり、後続の試行で自己重複を出すことがある。これを成功として返さず、公開試行の所見だけを付ける
+     * (再探索の回数や不採用の理由は、この辺のために試行していないので付けない)。clean ならそのまま成功、別の失敗なら
+     * その理由のまま。
+     */
+    private static Map<EdgeId, EdgeOutcome> published(Trial trial) {
+        Map<EdgeId, EdgeOutcome> published = new LinkedHashMap<>(trial.outcomes());
+        for (Map.Entry<EdgeId, EdgeOutcome> entry : trial.outcomes().entrySet()) {
+            if (entry.getValue() instanceof EdgeOutcome.Routed routed && !routed.clean()) {
+                published.put(entry.getKey(), new EdgeOutcome.Failed(overlapObservation(routed)));
+            }
+        }
+        return published;
     }
 
     /** 起動前検査。端点 (AUTO・VIA 共通) → 必須点 (VIA だけ)。1 辺 1 理由。 */
@@ -257,7 +278,10 @@ final class ViaRouting {
                 .map(rejection -> new RouteResult.Failed(edge.edgeId(), rejection.kind(), rejection.reason()));
     }
 
-    /** 1 試行。グラフを作って起動し、AUTO は従来どおり検証し、VIA は復元して再検査する。 */
+    /**
+     * 1 試行。グラフを作って起動し、AUTO は従来どおり検証し、VIA は送ったグラフの分割辺で復元して再検査する。
+     * 試行の中では自己重複の所見は保持し、公開時 ({@link #published}) に失敗へ変える。
+     */
     private Trial runTrial(ViaPlan plan, List<RouteRequest> active, Map<EdgeId, List<ThroughDirection>> combos) {
         ViaPlan.Graph graph = plan.expand(active, combos);
         LaunchResult launch = router.launch(request.shapes(), graph);
@@ -268,7 +292,7 @@ final class ViaRouting {
         Map<EdgeId, EdgeOutcome> outcomes = new LinkedHashMap<>();
         for (RouteRequest edge : active) {
             if (edge.isVia()) {
-                outcomes.put(edge.edgeId(), restore(edge, plan, routes));
+                outcomes.put(edge.edgeId(), restore(edge, plan, graph, routes));
             } else {
                 Polyline route = routes.get(edge.edgeId()).snapped();
                 Optional<String> violation = RouteValidator.validate(edge, route, areas);
@@ -284,14 +308,21 @@ final class ViaRouting {
      * VIA の辺を復元する (ADR-0012 決定9・10、ADR-0013 決定2)。区間の局所検査 → 連結と接合の確認 → 結合後の検査
      * (元の辺・元の図形で {@code RouteValidator.validate}) → 通過順 → 自己重複。違反はその辺だけの
      * {@code UNSATISFIABLE_CONSTRAINT}。
+     *
+     * <p>区間はこの試行で送ったグラフ {@code graph} の表から内部 ID ({@code plan.segmentId}) で引く。主軸規則で
+     * 計算し直さない (再探索の試行では主軸規則と違う候補で送っており、両端のピンの辺が変わる。12a R4)。
+     * 復元順は区間番号順、局所検査の範囲は {@code RouteValidator.validateSegment} のまま。
+     *
+     * <p>パッケージ私有なのは、復元が使う分割辺を試験が外から確かめるため (経路の成否だけでは方向の取り違えを
+     * 検出できない)。
      */
-    private EdgeOutcome restore(RouteRequest edge, ViaPlan plan, Map<EdgeId, RoutePair> routes) {
+    EdgeOutcome restore(RouteRequest edge, ViaPlan plan, ViaPlan.Graph graph, Map<EdgeId, RoutePair> routes) {
         int n = edge.viaPoints().size();
         List<Point> vias = edge.viaPoints();
         List<Polyline> raws = new ArrayList<>(n + 1);
         List<Polyline> snapped = new ArrayList<>(n + 1);
         for (int k = 0; k <= n; k++) {
-            ViaPlan.Segment segment = plan.segment(edge, k);
+            ViaPlan.Segment segment = graph.segment(plan.segmentId(edge.edgeId(), k));
             RoutePair pair = routes.get(segment.segmentId());
             Optional<String> local = RouteValidator.validateSegment(segment.request(), pair.snapped());
             if (local.isPresent()) {
@@ -330,7 +361,7 @@ final class ViaRouting {
             return new EdgeOutcome.Failed(orderFailure(order));
         }
         SelfOverlapAnalyzer.Report overlap = SelfOverlapAnalyzer.analyze(joined);
-        return new EdgeOutcome.Routed(joined, warnings(edge.edgeId(), vias, partOffsets, overlap), overlap, partOffsets);
+        return new EdgeOutcome.Routed(joined, warnings(edge.edgeId(), partOffsets, overlap), overlap, partOffsets);
     }
 
     private static String orderFailure(ViaOrderChecker.Verdict order) {
@@ -344,21 +375,20 @@ final class ViaRouting {
     }
 
     /** 点接触・自己交差・再訪を警告にする (ADR-0012 決定14)。隣接区間の共有頂点・直線上の分割・重複頂点は警告にしない。 */
-    private static List<RouteWarning> warnings(EdgeId edgeId, List<Point> vias, int[] partOffsets,
-            SelfOverlapAnalyzer.Report overlap) {
+    private static List<RouteWarning> warnings(EdgeId edgeId, int[] partOffsets, SelfOverlapAnalyzer.Report overlap) {
         List<RouteWarning> warnings = new ArrayList<>();
         String id = "辺「" + edgeId.value() + "」";
         for (SelfOverlapAnalyzer.Finding finding : overlap.findings()) {
             switch (finding.kind()) {
                 case POINT_CONTACT -> warnings.add(new RouteWarning(edgeId, RouteWarningKind.POINT_CONTACT,
-                        id + "の" + describeParts(finding, partOffsets) + " が " + finding.position() + " で点接触する"));
+                        id + "の" + describeParts(finding, partOffsets) + " が " + finding.position() + " で点接触する"
+                                + parenthesized(viasAt(finding, partOffsets))));
                 case CROSSING -> warnings.add(new RouteWarning(edgeId, RouteWarningKind.SELF_CROSSING,
-                        id + "の" + describeParts(finding, partOffsets) + " が " + finding.position() + " で交差する"));
-                case REVISIT -> {
-                    int viaIndex = viaIndexOf(finding.position(), vias);
-                    warnings.add(new RouteWarning(edgeId, RouteWarningKind.REVISIT,
-                            id + "が " + finding.position() + " を再訪する" + (viaIndex >= 0 ? " (必須点 " + viaIndex + ")" : "")));
-                }
+                        id + "の" + describeParts(finding, partOffsets) + " が " + finding.position() + " で交差する"
+                                + parenthesized(viasAt(finding, partOffsets))));
+                case REVISIT -> warnings.add(new RouteWarning(edgeId, RouteWarningKind.REVISIT,
+                        id + "が " + finding.position() + " を再訪する (初回は" + passage(finding.firstVisit(), partOffsets)
+                                + "、再訪は" + passage(finding.vertices().get(0), partOffsets) + ")"));
                 default -> {
                 }
             }
@@ -366,14 +396,15 @@ final class ViaRouting {
         return warnings;
     }
 
-    /** 正の長さの自己重複の所見 (ADR-0012 決定12。関わる区間番号・重複の範囲と長さ)。 */
+    /** 正の長さの自己重複の所見 (ADR-0012 決定12。関わる区間番号・必須点番号・重複の範囲と長さ)。 */
     private static String overlapObservation(EdgeOutcome.Routed routed) {
         List<String> parts = new ArrayList<>();
         int[] partOffsets = routed.partOffsets();
         for (SelfOverlapAnalyzer.Finding finding : routed.overlap().findings()) {
             if (finding.positiveOverlap()) {
+                String vias = viasAt(finding, partOffsets);
                 parts.add(label(finding.kind()) + " (" + describeParts(finding, partOffsets) + "、" + finding.position()
-                        + "、長さ " + finding.length() + ")");
+                        + "、長さ " + finding.length() + (vias.isEmpty() ? "" : "、" + vias) + ")");
             }
         }
         return "経路が自己重複する: " + String.join(", ", parts);
@@ -389,23 +420,52 @@ final class ViaRouting {
         return a == b ? "区間 " + a : "区間 " + a + " と区間 " + b;
     }
 
-    /** 連結後の点列の線分 {@code segment} が属する区間の番号。 */
-    private static int partOf(int segment, int[] partOffsets) {
+    /**
+     * 連結後の点列の線分または頂点 {@code index} が属する区間の番号。区間 k は {@code partOffsets[k]} から
+     * {@code partOffsets[k + 1]} まで。接合頂点 ({@code partOffsets[k + 1]}) は次の区間の始点になるが、頂点については
+     * 先に {@link #viaAt} が必須点 k として示すので、ここで区間に結びつけるのは必須点でない頂点だけである。
+     */
+    private static int partOf(int index, int[] partOffsets) {
         int k = partOffsets.length - 1;
-        while (k > 0 && partOffsets[k] > segment) {
+        while (k > 0 && partOffsets[k] > index) {
             k--;
         }
         return k;
     }
 
-    /** 再訪点 {@code position} (所見の位置の文字列表現) と同じ座標の必須点があればその番号。違えば −1。 */
-    private static int viaIndexOf(String position, List<Point> vias) {
-        for (int i = 0; i < vias.size(); i++) {
-            if (vias.get(i).toString().equals(position)) {
-                return i;
+    /** 頂点 {@code vertex} が区間 k と k+1 の接合 ({@code partOffsets[k + 1]}) なら必須点 k。違えば −1。 */
+    private static int viaAt(int vertex, int[] partOffsets) {
+        for (int k = 1; k < partOffsets.length; k++) {
+            if (partOffsets[k] == vertex) {
+                return k - 1;
             }
         }
         return -1;
+    }
+
+    /** 頂点 {@code vertex} の通過位置。「必須点 k」(区間 k と k+1 の接合) または「区間 p」(必須点でない頂点)。 */
+    private static String passage(int vertex, int[] partOffsets) {
+        int via = viaAt(vertex, partOffsets);
+        return via >= 0 ? "必須点 " + via : "区間 " + partOf(vertex, partOffsets);
+    }
+
+    /**
+     * 所見の位置にある頂点のうち接合 (必須点) のものを「必須点 0、必須点 2」の形で並べる (番号の昇順)。
+     * 必須点でない頂点だけなら空文字列。関係する必須点番号だけを付け、区間番号で示せる頂点には付けない。
+     */
+    private static String viasAt(SelfOverlapAnalyzer.Finding finding, int[] partOffsets) {
+        List<String> vias = new ArrayList<>();
+        for (int vertex : finding.vertices()) {
+            int via = viaAt(vertex, partOffsets);
+            if (via >= 0) {
+                vias.add("必須点 " + via);
+            }
+        }
+        return String.join("、", vias);
+    }
+
+    private static String parenthesized(String note) {
+        return note.isEmpty() ? "" : " (" + note + ")";
     }
 
     private static String label(SelfOverlapAnalyzer.Kind kind) {

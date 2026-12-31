@@ -679,7 +679,8 @@ class LibavoidEdgeRouterViaTest {
         assertEquals(1, kinds.stream().filter(k -> k == RouteWarningKind.REVISIT).count(), kinds.toString());
         assertEquals(4, kinds.stream().filter(k -> k == RouteWarningKind.POINT_CONTACT).count(), kinds.toString());
         RouteWarning revisit = routed.warnings().stream().filter(w -> w.kind() == RouteWarningKind.REVISIT).findFirst().orElseThrow();
-        assertEquals("辺「V2」が Point[x=200.0, y=110.0] を再訪する", revisit.reason(), "再訪点は必須点ではないので番号は付かない");
+        assertEquals("辺「V2」が Point[x=200.0, y=110.0] を再訪する (初回は区間 0、再訪は区間 1)", revisit.reason(),
+                "再訪点は必須点ではないので、初回と再訪の通過位置を区間番号で示す");
         assertEquals(1, server.invocations);
     }
 
@@ -695,7 +696,117 @@ class LibavoidEdgeRouterViaTest {
 
         RouteWarning revisit = routed.warnings().stream().filter(w -> w.kind() == RouteWarningKind.REVISIT)
                 .filter(w -> w.reason().contains("Point[x=200.0, y=110.0]")).findFirst().orElseThrow();
-        assertEquals("辺「V2」が Point[x=200.0, y=110.0] を再訪する (必須点 0)", revisit.reason());
+        assertEquals("辺「V2」が Point[x=200.0, y=110.0] を再訪する (初回は必須点 0、再訪は区間 2)", revisit.reason(),
+                "初回は必須点 0、再訪は必須点ではないので区間で示す");
+    }
+
+    // ---- 12a R2 所見から必須点・区間を添字で追跡する。表示文字列の照合はしない ----
+
+    /** 1 本の VIA の連結経路を、必須点のある頂点の位置 {@code viaVertices} で区間に分ける。同一座標の必須点があるときに使う。 */
+    private static Map<String, List<double[]>> splitAt(String id, List<double[]> joined, int... viaVertices) {
+        Map<String, List<double[]>> routes = new HashMap<>();
+        int[] cuts = new int[viaVertices.length + 2];
+        cuts[0] = 0;
+        System.arraycopy(viaVertices, 0, cuts, 1, viaVertices.length);
+        cuts[cuts.length - 1] = joined.size() - 1;
+        for (int k = 0; k < cuts.length - 1; k++) {
+            assertTrue(cuts[k] < cuts[k + 1], "区間 " + k + " は長さ 0 でない: " + describe(joined));
+            routes.put(id + "#" + k, new ArrayList<>(joined.subList(cuts[k], cuts[k + 1] + 1)));
+        }
+        return routes;
+    }
+
+    /** (100,110) → (200,110) → (200,60) → (250,60) → (300,60) → (300,110) → (200,110) → (200,140) → (350,140) → (350,110) → (400,110)。 */
+    private static final List<double[]> REVISIT_200 = pts(100, 110, 200, 110, 200, 60, 250, 60, 300, 60, 300, 110, 200, 110, 200, 140,
+            350, 140, 350, 110, 400, 110);
+
+    @Test
+    void 再訪が同一座標の別の必須点なら再訪側の必須点番号を示す_P05() {
+        // 必須点 0 と必須点 2 が同じ座標 (200,110) (非連続なので起動前拒否されない)。再訪は必須点 2 の頂点で起きる
+        RouteRequest v2 = via("V2", 200, 110, 250, 60, 200, 110);
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(splitAt("V2", REVISIT_200, 1, 3, 6));     // 必須点 0 は頂点 1、必須点 1 は頂点 3、必須点 2 は頂点 6
+
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(PLAIN, v2)), 0);
+
+        RouteWarning revisit = routed.warnings().stream().filter(w -> w.kind() == RouteWarningKind.REVISIT).findFirst().orElseThrow();
+        assertEquals("辺「V2」が Point[x=200.0, y=110.0] を再訪する (初回は必須点 0、再訪は必須点 2)", revisit.reason(),
+                "同じ座標でも、初回は必須点 0、再訪は必須点 2 と区別する");
+        assertEquals(List.of(new Point(100, 110), new Point(200, 110), new Point(200, 60), new Point(250, 60), new Point(300, 60),
+                new Point(300, 110), new Point(200, 110), new Point(200, 140), new Point(350, 140), new Point(350, 110),
+                new Point(400, 110)), routed.route().points(), "点列はそのまま。必須点 0 (頂点 1) と必須点 2 (頂点 6) は別の頂点");
+        assertEquals(1, server.invocations);
+    }
+
+    @Test
+    void 符号付きゼロの必須点も同じ座標として初回の必須点番号を示す_P05() {
+        // 必須点 0 の y は -0.0。再訪頂点は +0.0 で、座標としては同じ地点 (-0.0 == 0.0)。許容値は置かない
+        RouteRequest v2 = via("V2", 250, -0.0);
+        List<double[]> joined = pts(100, 110, 141, 110, 141, 0, 250, -0.0, 300, 0, 300, 140, 250, 140, 250, 0, 250, -10, 359, -10,
+                359, 110, 400, 110);
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(splitAt("V2", joined, 3));
+
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(PLAIN, v2)), 0);
+
+        assertEquals(Double.toString(-0.0), Double.toString(routed.route().points().get(3).y()), "必須点の頂点は指定値のまま");
+        RouteWarning revisit = routed.warnings().stream().filter(w -> w.kind() == RouteWarningKind.REVISIT).findFirst().orElseThrow();
+        assertEquals("辺「V2」が Point[x=250.0, y=0.0] を再訪する (初回は必須点 0、再訪は区間 1)", revisit.reason());
+    }
+
+    @Test
+    void 必須点での折り返しはその必須点番号を示す_P05() {
+        // 必須点 1 (250,140) に西から到着して折り返す (区間 1 の末尾と区間 2 の冒頭、長さ 50)。n = 2 なので 15 代替の後に上限到達
+        RouteRequest v2 = via("V2", 250, 60, 250, 140);
+        RoutingRequest request = request(PLAIN, v2);
+        ScriptedServer server = new ScriptedServer();
+        server.repeat(responses(request, Map.of("V2", pts(100, 110, 141, 110, 141, 60, 250, 60, 300, 60, 300, 100, 200, 100,
+                200, 140, 250, 140, 200, 140, 200, 170, 359, 170, 359, 110, 400, 110))), 20);
+
+        RouteResult.Failed v2Failed = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request), 0);
+
+        assertEquals(16, server.invocations);
+        assertEquals("経路が自己重複する: 逆走 (区間 1 と区間 2、折り返し Point[x=250.0, y=140.0] 共通 y=140.0 x∈[200.0, 250.0]、"
+                + "長さ 50.0、必須点 1) / 対向ポートの代替候補を 15 回試したが採用に至らなかった (上限到達)", v2Failed.reason());
+    }
+
+    @Test
+    void 必須点を含まない重複には必須点番号を付けない_P05() {
+        // 折り返し (必須点 0) のほかに、(141,60) 〜 (141,110) の逆方向の重複がある。後者の頂点 (1,2,4,5) は必須点ではない
+        RouteRequest v1 = via("V1", 250, 60);
+        RoutingRequest request = request(PLAIN, v1);
+        ScriptedServer server = new ScriptedServer();
+        server.repeat(responses(request, Map.of("V1", overlapRoute(250, 60))), 10);
+
+        RouteResult.Failed v1Failed = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request), 0);
+
+        assertEquals("経路が自己重複する: 逆方向の重複 (区間 0 と区間 1、逆方向 x=141.0 y∈[60.0, 110.0] (完全)、長さ 50.0), "
+                + "逆走 (区間 0 と区間 1、折り返し Point[x=250.0, y=60.0] 共通 y=60.0 x∈[141.0, 250.0]、長さ 109.0、必須点 0)"
+                + " / 対向ポートの代替候補を 3 回試したが採用に至らなかった (候補なし)", v1Failed.reason());
+    }
+
+    @Test
+    void 必須点での点接触は必須点番号を示す_P05() {
+        // 必須点 0 (250,60) を通ったあと、(250,140) から戻って同じ地点をもう一度通る (再訪、頂点 7)。
+        // 戻りの縦線 (区間 1) は区間 0 の終点・区間 1 の始点の両方に (250,60) で触れるので、点接触 4 件はすべて必須点 0 の
+        // 頂点で起きる。2 件は「区間 0 と区間 1」、2 件は戻りの縦線と再訪後の縦線の「区間 1」
+        RouteRequest v2 = via("V2", 250, 60);
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(splitAt("V2", pts(100, 110, 141, 110, 141, 60, 250, 60, 300, 60, 300, 140, 250, 140, 250, 60, 250, 40,
+                359, 40, 359, 110, 400, 110), 3));
+
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(PLAIN, v2)), 0);
+
+        assertEquals(List.of(
+                "辺「V2」の区間 0 と区間 1 が Point[x=250.0, y=60.0] で点接触する (必須点 0)",
+                "辺「V2」の区間 0 と区間 1 が Point[x=250.0, y=60.0] で点接触する (必須点 0)",
+                "辺「V2」の区間 1 が Point[x=250.0, y=60.0] で点接触する (必須点 0)",
+                "辺「V2」の区間 1 が Point[x=250.0, y=60.0] で点接触する (必須点 0)",
+                "辺「V2」が Point[x=250.0, y=60.0] を再訪する (初回は必須点 0、再訪は区間 1)"),
+                routed.warnings().stream().map(RouteWarning::reason).toList(), "警告の種別・件数・順序は変えない");
+        assertEquals(List.of(RouteWarningKind.POINT_CONTACT, RouteWarningKind.POINT_CONTACT, RouteWarningKind.POINT_CONTACT,
+                RouteWarningKind.POINT_CONTACT, RouteWarningKind.REVISIT), routed.warnings().stream().map(RouteWarning::kind).toList());
+        assertEquals(1, server.invocations);
     }
 
     // ---- P08 再探索 (ADR-0012 決定13、ADR-0013 決定1・3・4)。脚本化した追跡 S1〜S6、R1〜R5 (結果書 11 §5.4・§8) ----
@@ -962,6 +1073,146 @@ class LibavoidEdgeRouterViaTest {
                 portSides, "試行 1 は主軸規則、試行 2〜4 は代替 1〜3。主軸規則の組は再実行しない");
         assertEquals(List.of(new Rect(250, 59.5, 0, 1), new Rect(250, 59.5, 0, 1), new Rect(249.5, 60, 1, 0), new Rect(249.5, 60, 1, 0)),
                 bodies, "ピンの向きに応じた退化した線 (A-line)");
+    }
+
+    // ---- 12a R1 正の長さの自己重複を含む VIA 辺を成功として公開しない (ADR-0012 決定12・13) ----
+    //
+    // 試行 1 で自己重複以外の理由で失敗した辺 (excludedEdges) も試行 2 以降には含まれる。後続の試行で端点が揃って
+    // 代わりに自己重複が出ると、採用試行でも最良試行でも Routed として公開されていた。
+
+    /** V2 (必須点 (250,160)) の連結経路。区間 0 の末尾 (150,160) → (250,160)、区間 1 の冒頭 (250,160) → (200,160) の長さ 50 の逆走。 */
+    private static final List<double[]> V2_REVERSAL_50 = pts(100, 110, 141, 110, 141, 160, 150, 160, 250, 160, 200, 160, 200, 110,
+            400, 110);
+
+    /** V2 の試行 1 の連結経路。要求終点 (400,110) に対して (390,110) を返し、区間 1 の両端不一致で辺単位の失敗になる。 */
+    private static final List<double[]> V2_ENDPOINT_MISMATCH = pts(100, 110, 141, 110, 141, 160, 150, 160, 250, 160, 200, 160, 200, 110,
+            390, 110);
+
+    private static void assertOverlapOnlyFailure(RouteResult.Failed failed, String message) {
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, failed.kind(), message);
+        assertTrue(failed.reason().startsWith("経路が自己重複する: 逆走 (区間 0 と区間 1、折り返し Point[x=250.0, y=160.0]"),
+                message + ": " + failed.reason());
+        assertTrue(failed.reason().contains("長さ 50.0"), message + ": " + failed.reason());
+        assertFalse(failed.reason().contains("対向ポートの代替候補"), "対象外の辺には再探索の回数を付けない: " + failed.reason());
+        assertFalse(failed.reason().contains("試行 "), "対象外の辺には不採用の理由も付けない: " + failed.reason());
+    }
+
+    @Test
+    void 初回に自己重複以外で失敗した辺が再探索で自己重複に変われば採用試行でも失敗として公開する_R1() {
+        // V1: 自己重複 → 解消 (retryTarget)。V2: 試行 1 は応答の終点不一致 (対象外)、試行 2 は端点が揃うが長さ 50 の逆走
+        RouteRequest v1 = via("V1", 250, 60);
+        RouteRequest v2 = via("V2", 250, 160);
+        RoutingRequest request = request(PLAIN, v1, v2);
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(responses(request, Map.of("V1", overlapRoute(250, 60), "V2", V2_ENDPOINT_MISMATCH)));
+        server.script.add(responses(request, Map.of("V1", cleanRoute(250, 60), "V2", V2_REVERSAL_50)));
+
+        RoutingResult.Completed completed = completed(new LibavoidEdgeRouter(server, TIMEOUT).route(request));
+
+        assertEquals(2, server.invocations, "試行 2 で V1 が解消 → 採用。V2 の方向候補は進めない");
+        assertEquals(List.of("WEST", "EAST"), portSides(server, 1), "V2 の必須点は試行 2 でも主軸規則のまま");
+        assertInstanceOf(RouteResult.Routed.class, completed.results().get(0), "V1 は解消して成功");
+        assertOverlapOnlyFailure(failed(completed, 1), "V2 は失敗");
+    }
+
+    @Test
+    void 最良試行を公開するときも対象外の辺に生じた自己重複は失敗にする_R1() {
+        // retryTargets は V1・V3。V2 は試行 1 が終点不一致 (対象外)。試行 2 で V1 だけ解消、以降は改善なし →
+        // 起動 4 回で候補なし。試行 2 (clean 1) を公開する
+        RouteRequest v1 = via("V1", 250, 60);
+        RouteRequest v2 = via("V2", 250, 160);
+        RouteRequest v3 = via("V3", 250, 200);
+        RoutingRequest request = request(PLAIN, v1, v2, v3);
+        Map<String, List<double[]>> first = Map.of("V1", overlapRoute(250, 60), "V2", V2_ENDPOINT_MISMATCH,
+                "V3", overlapRoute(250, 200));
+        Map<String, List<double[]>> later = Map.of("V1", cleanRoute(250, 60), "V2", V2_REVERSAL_50, "V3", overlapRoute(250, 200));
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(responses(request, first));
+        server.script.add(responses(request, later));
+        server.repeat(responses(request, later), 3);
+
+        RoutingResult.Completed completed = completed(new LibavoidEdgeRouter(server, TIMEOUT).route(request));
+
+        assertEquals(4, server.invocations, "試行 3〜4 は V3 だけ進め、試行 5 は進められず起動しない (候補なし)");
+        assertInstanceOf(RouteResult.Routed.class, completed.results().get(0), "V1 は試行 2 で clean");
+        assertOverlapOnlyFailure(failed(completed, 1), "V2 は対象外でも自己重複なら失敗");
+        RouteResult.Failed v3Failed = failed(completed, 2);
+        assertTrue(v3Failed.reason().contains("逆走 (区間 0 と区間 1、"), v3Failed.reason());
+        assertTrue(v3Failed.reason().endsWith(" / 対向ポートの代替候補を 3 回試したが採用に至らなかった (候補なし)"), v3Failed.reason());
+    }
+
+    @Test
+    void 対象外の辺が公開試行でcleanになれば成功で返す_R1_対照() {
+        // 同じ流れで V2 が試行 2 で clean になれば、V2 は警告なしの Routed になる
+        RouteRequest v1 = via("V1", 250, 60);
+        RouteRequest v2 = via("V2", 250, 160);
+        RouteRequest v3 = via("V3", 250, 200);
+        RoutingRequest request = request(PLAIN, v1, v2, v3);
+        Map<String, List<double[]>> later = Map.of("V1", cleanRoute(250, 60), "V2", cleanRoute(250, 160), "V3", overlapRoute(250, 200));
+        ScriptedServer server = new ScriptedServer();
+        server.script.add(responses(request, Map.of("V1", overlapRoute(250, 60), "V2", V2_ENDPOINT_MISMATCH,
+                "V3", overlapRoute(250, 200))));
+        server.script.add(responses(request, later));
+        server.repeat(responses(request, later), 3);
+
+        RoutingResult.Completed completed = completed(new LibavoidEdgeRouter(server, TIMEOUT).route(request));
+
+        assertEquals(4, server.invocations, "同じく起動 4 回で候補なし、試行 2 を公開");
+        RouteResult.Routed v2Routed = routed(completed, 1);
+        assertEquals(Polyline.of(new Point(100, 110), new Point(141, 110), new Point(141, 160), new Point(250, 160),
+                new Point(359, 160), new Point(359, 110), new Point(400, 110)), v2Routed.route());
+        assertEquals(List.of(), v2Routed.warnings());
+        assertInstanceOf(RouteResult.Routed.class, completed.results().get(0));
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, failed(completed, 2).kind(), "V3 は不変");
+    }
+
+    /** {@code trial} 回目の起動で送った仮想要素 (children の最後) のピンの辺。作成順。 */
+    private static List<String> portSides(ScriptedServer server, int trial) {
+        ElkNode dummy = server.roots.get(trial).getChildren().get(server.roots.get(trial).getChildren().size() - 1);
+        List<String> sides = new ArrayList<>();
+        dummy.getPorts().forEach(port -> sides.add(port.getProperty(org.eclipse.elk.core.options.CoreOptions.PORT_SIDE).toString()));
+        return sides;
+    }
+
+    // ---- 12a R4 復元は試行で送った分割辺 (Graph の表) を EdgeId で引く ----
+
+    @Test
+    void 復元は試行で送った分割辺を使い主軸と異なる候補でも両端の辺が送信内容と一致する_R4() {
+        // 区間の局所検査は座標だけを見るので、経路の成否だけでは方向の取り違えを検出できない。復元が使う分割辺の
+        // 両端の Side を送信内容と比べる。V1 の主軸規則は W>E、試行 2 の代替 1 は E>W
+        RouteRequest v1 = via("V1", 250, 60);
+        RoutingRequest request = request(PLAIN, v1);
+        ViaPlan plan = ViaPlan.build(request, List.of(v1));
+        Map<EdgeId, List<ThroughDirection>> trial2 = new HashMap<>(plan.axisCandidates());
+        trial2.put(v1.edgeId(), List.of(ThroughDirection.EAST_TO_WEST));
+        ViaPlan.Graph graph = plan.expand(List.of(v1), trial2);
+        ViaPlan.Segment s0 = graph.segment(plan.segmentId(v1.edgeId(), 0));
+        ViaPlan.Segment s1 = graph.segment(plan.segmentId(v1.edgeId(), 1));
+        assertEquals(Side.EAST, s0.request().target().side(), "送信内容: 区間 0 の終点は EAST ピン");
+        assertEquals(Side.WEST, s1.request().source().side(), "送信内容: 区間 1 の始点は WEST ピン");
+
+        // 試行 2 の応答。ピンの向きは座標に影響しないので、点列は主軸規則のときと同じでよい
+        List<double[]> joined = cleanRoute(250, 60);
+        Map<EdgeId, RoutePair> routes = new HashMap<>();
+        routes.put(s0.segmentId(), new RoutePair(polyline(joined.subList(0, 4)), polyline(joined.subList(0, 4))));
+        routes.put(s1.segmentId(), new RoutePair(polyline(joined.subList(3, 7)), polyline(joined.subList(3, 7))));
+        ScriptedServer server = new ScriptedServer();
+
+        ViaRouting.EdgeOutcome outcome = new ViaRouting(new LibavoidEdgeRouter(server, TIMEOUT), request)
+                .restore(v1, plan, graph, routes);
+
+        ViaRouting.EdgeOutcome.Routed restored = assertInstanceOf(ViaRouting.EdgeOutcome.Routed.class, outcome);
+        assertTrue(restored.clean(), "復元は送信内容と同じ分割辺で局所検査を通り、連結できる");
+        assertEquals(polyline(joined), restored.route());
+        assertEquals(0, server.invocations, "復元だけでは起動しない");
+    }
+
+    private static Polyline polyline(List<double[]> points) {
+        Point[] array = new Point[points.size()];
+        for (int i = 0; i < array.length; i++) {
+            array[i] = new Point(points.get(i)[0], points.get(i)[1]);
+        }
+        return Polyline.of(array);
     }
 
     // ---- P09 初回・再探索時の通信異常、時間切れ、異常終了と事前拒否の併発 ----

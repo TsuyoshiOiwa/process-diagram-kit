@@ -22,6 +22,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -280,5 +281,43 @@ class ViaPlanTest {
         }).distinct().toList();
         assertEquals(List.of(signatures.keySet().iterator().next()), parallel, "並列 (64) でも反復と同じ 1 種類");
         assertNotEquals("", parallel.get(0));
+    }
+
+    // ---- 12a R4 復元は試行で送った分割辺を使う ----
+
+    @Test
+    void グラフの分割辺はその試行の候補の向きを両端に持ちEdgeIdで引ける_R4() {
+        // 必須点 0 (250,60) の主軸規則は W>E (D = P2 − P0 = (300, 0))。代替 1 (E>W) で展開すると、区間 0 の終点は
+        // EAST ピン、区間 1 の始点は WEST ピンになる。復元はこの表を EdgeId で引くので主軸規則を計算し直さない
+        RouteRequest v1 = via("V1", new Point(250, 60));
+        RouteRequest f1 = auto("F1");
+        ViaPlan plan = ViaPlan.build(request(List.of(v1, f1), List.of()), List.of(v1));
+        assertEquals(List.of(ThroughDirection.WEST_TO_EAST), plan.axisCandidates().get(v1.edgeId()));
+        Map<EdgeId, List<ThroughDirection>> alternatives = new LinkedHashMap<>();
+        alternatives.put(v1.edgeId(), List.of(ThroughDirection.EAST_TO_WEST));
+
+        ViaPlan.Graph graph = plan.expand(List.of(v1, f1), alternatives);
+
+        ViaPlan.Segment s0 = graph.segment(plan.segmentId(v1.edgeId(), 0));
+        ViaPlan.Segment s1 = graph.segment(plan.segmentId(v1.edgeId(), 1));
+        assertEquals(0, s0.index());
+        assertEquals(1, s1.index());
+        assertEquals(A_EAST, s0.request().source());
+        assertEquals(new Point(250, 60), s0.request().target().position());
+        assertEquals(Side.EAST, s0.request().target().side(), "到着ピンは EAST");
+        assertEquals(new Point(250, 60), s1.request().source().position());
+        assertEquals(Side.WEST, s1.request().source().side(), "出発ピンは WEST");
+        assertEquals(B_WEST, s1.request().target());
+        // 送信する辺と復元で引く分割辺は同じ物。表にあるのは VIA の区間だけで、AUTO の辺はない
+        assertEquals(List.of(new EdgeId("V1#0"), new EdgeId("V1#1"), new EdgeId("F1")),
+                graph.edges().stream().map(RouteRequest::edgeId).toList());
+        assertSame(graph.edges().get(0), s0.request());
+        assertSame(graph.edges().get(1), s1.request());
+        assertEquals(List.of(new EdgeId("V1#0"), new EdgeId("V1#1")), List.copyOf(graph.segments().keySet()));
+
+        // 対照: 主軸規則 (W>E) で展開すれば WEST / EAST
+        ViaPlan.Graph axis = plan.expand(List.of(v1, f1), plan.axisCandidates());
+        assertEquals(Side.WEST, axis.segment(plan.segmentId(v1.edgeId(), 0)).request().target().side());
+        assertEquals(Side.EAST, axis.segment(plan.segmentId(v1.edgeId(), 1)).request().source().side());
     }
 }
