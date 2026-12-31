@@ -1,7 +1,7 @@
 # 13e　Layout の実装
 
 - 日付　2026-12-31
-- 状態　13e-1 と 13e-3 を実装済み。13e-2 (文字計測、図形ラベル領域) は未着手。設計は `13-layout-design.md`、判断は ADR-0015・ADR-0016。
+- 状態　13e-1・13e-3・13e-2 を実装済み (13e-2 は 2026-12-31。計画と結果は `13e-2-label-layout.md`)。設計は `13-layout-design.md`、判断は ADR-0015・ADR-0016・ADR-0017。
 - 対象　`io.github.tsuyoshioiwa.pdk.layout` と、その公開型を受け取る側との境界
 - 計画　ADR-0001 の開発順序 (phase 2 = layout) に従い、diagram・registry より先に、layout 固有の入力型で実装と試験を進める。layout は YAML や台帳の参照規則を知らず、diagram が解決した図のモデルに相当する入力だけを受け取る (ADR-0016 決定9)。
 
@@ -10,7 +10,7 @@
 | 区分 | 範囲 | 設計書の節 | 状況 |
 |---|---|---|---|
 | 13e-1 | 配置指定の解決。グリッド座標から絶対矩形、指定点列の絶対座標化、失敗の診断 | §3.2、§4、§5 の 1・3・5・6、§6 | 実装済み |
-| 13e-2 | 文字計測、改行、図形ラベル領域 (Java2D、IPAゴシック) | §5 の 2 | 未着手 |
+| 13e-2 | 文字計測、改行、図形ラベル領域 (Java2D、IPAゴシック) | §5 の 2 | 実装済み (`13e-2-label-layout.md` の「結果」) |
 | 13e-3 | 接続点と外向きの確定 (AUTO・VIA・FIXED の候補評価、自己ループ) | §5 の 4 | 実装済み |
 
 ## 2. 実装前に決めた点 (13-layout-design.md §8 のうち layout に関わるもの)
@@ -58,7 +58,7 @@
 | `LayoutResult` | `PlacedContainer`、`PlacedShape`、`PlacedEdge` の ID 順リストと `LayoutDiagnostic` のリスト |
 | `LayoutEngine` | `LayoutResult layout(LayoutInput)`。配置と接続点の確定だけを行い、描画順・障害物判定・経路探索をしない |
 
-ラベル領域 (13e-2) は `PlacedShape` に後から加える。
+ラベル領域 (13e-2) は `ShapeSpec` の第 6 成分 `LabelSpec` と `PlacedShape` の第 5 成分 `PlacedLabel` として加えた (2026-12-31。`13e-2-label-layout.md`)。
 
 ## 4. 確認する試験
 
@@ -67,10 +67,11 @@
 - `ConnectionResolverTest` (6件)　図形の外側にある96通りの参照点すべてで、選んだ辺の接続点から参照点への線分が外向き成分を持つ。同点では東・西・南・北の順。明示された辺を優先し、除いた辺は選ばない。
 - `LayoutDiagnosticsTest` (14件)　重複 ID、親不明、親参照の循環、寸法 0 以下、表現不能な座標、親のある絶対位置、基準コンテナ不明、両端の図形不明を診断として返し、無関係な要素は配置される。診断は対象ID順。
 - `LayoutInputTest` (9件)　空白の ID、null、非有限の寸法、絶対位置への基準コンテナ、AUTO への点列を拒否する。リストは不変コピー。
+- 13e-2 で追加 (`13e-2-label-layout.md` の「試験コマンドと結果」)。`LabelLayoutTest` (18件)、`LabelSpecTest` (6件)、`BundledFontTest` (7件)、`LabelReproducibilityTest` (1件)。いずれもプロセスを起動しない (`LabelReproducibilityTest` は別 JVM を起動する)。
 
 ## 5. 結果
 
-- 試験　`mvn -f engine/pom.xml clean verify` は 560 件、失敗 0、エラー 0、スキップ 0 (着手前 502 から +58)。layout の 5 クラスはプロセスを起動しない。
+- 試験　`mvn -f engine/pom.xml clean verify` は 560 件、失敗 0、エラー 0、スキップ 0 (着手前 502 から +58)。13e-2 のあとは 592 件 (同 +32)。layout の 5 クラスはプロセスを起動しない。
 - Javadoc　`javadoc -Xdoclint:all` で layout パッケージに警告なし。
 - 本番コードの変更は `layout` パッケージの新設 19 ファイルのみ。`geometry`、`routing`、`validation` は変えていない。
 - 契約と処理は設計書 `docs/design/engine/layout/overview.md` (利用者向け) に移した。
@@ -78,6 +79,6 @@
 
 ## 6. 残ること
 
-- 13e-2　文字計測、改行、図形ラベル領域。ラベル領域は routing の `Obstacle` になるため、実図の配線には必須。
-- application が `LayoutResult` から `RoutingRequest` を組み立てる処理 (図形の `z >= 0` による障害物の選別、`ConnectionPoint` から routing の接続点への変換)。負の z の図形を接続先に指定した場合の扱いは ADR-0014 と合わせて確認する。
+- 13e-2 は実装済み。ラベルの設計書は `docs/design/engine/layout/labels.md`、パッケージの開発者向けは `docs/design/engine/layout/developer-guide.md`。
+- application が `LayoutResult` から `RoutingRequest` を組み立てる処理 (図形の `z >= 0` による障害物の選別、`ConnectionPoint` から routing の接続点への変換、`PlacedLabel.ink()` を障害物にするか)。負の z の図形を接続先に指定した場合の扱いは ADR-0014 と合わせて確認する。
 - 再現性 (別プロセスからの繰り返し生成)、既存図との比較、異常系と規模のシナリオ (13-layout-design.md §7) は application・scene ができるまで未検証。

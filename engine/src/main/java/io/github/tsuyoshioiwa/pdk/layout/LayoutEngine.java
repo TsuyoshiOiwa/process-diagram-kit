@@ -15,17 +15,22 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * 配置指定を図全体の座標に解決する。
+ * 配置指定を図全体の座標に解決し、図形ラベルの各行の位置と実描画領域を確定する。
  *
- * <p>diagram が参照を解決した図のモデルに相当する入力から、コンテナと図形の絶対矩形、辺の指定点列の絶対座標を求める
- * (ADR-0016 決定9)。YAML や台帳の参照規則は知らない。描画順、障害物の判定、経路探索は行わない。
- * 接続点と外向きの確定、文字計測は今後の区分で加える。
+ * <p>diagram が参照を解決した図のモデルに相当する入力から、コンテナと図形の絶対矩形、辺の指定点列の絶対座標を求め
+ * (ADR-0016 決定9)、図形の絶対矩形が決まった後でラベルを計測・配置する (ADR-0017 決定5)。YAML や台帳の参照規則は知らない。
+ * 描画順、障害物の判定、経路探索は行わない。ラベルの有無は図形本体の位置・寸法と接続点に影響しない。
  *
  * <p>最も重要な条件は、ある図形を追加・削除・変更しても、同じ定義や座標系を参照していない図形の位置が変わらないこと
- * (13-layout-design.md §1)。配置は ID と親子関係だけから決まり、入力のリストの順序に依存しない。
+ * (13-layout-design.md §1)。配置は ID と親子関係だけから決まり、入力のリストの順序に依存しない。ラベルの計測も
+ * 出現ごとに独立で、同じ文字列を持つ別の出現は互いに影響しない。
  *
  * <p>親は記述順に依らず先に配置する。不成立の要素は結果から除いて {@link LayoutDiagnostic} として返し、
- * 成立した要素は結果に含める (13e-layout-implementation.md §2)。
+ * 成立した要素は結果に含める (13e-layout-implementation.md §2)。ラベルが領域を超えても不成立にせず、診断も出さない。
+ *
+ * <p>ラベルの計測には JAR に同梱した IPAゴシックを使う (ADR-0017 決定4)。フォントはラベルを持つ図形を最初に配置するときに
+ * 1 回だけ読み込む。読み込めなければラベルを持つ図形を {@link LayoutDiagnosticCode#FONT_UNAVAILABLE} として返し、
+ * 別のフォントで代替しない。ラベルのない図形はフォントに依らず配置される。
  */
 public final class LayoutEngine {
 
@@ -39,10 +44,24 @@ public final class LayoutEngine {
             .comparing(LayoutDiagnostic::subjectId)
             .thenComparing(diagnostic -> diagnostic.code().name());
 
+    private final FontSource fontSource;
+
     /**
-     * コンストラクタ。配置に状態を持たず、どのスレッドでも同じ入力から同じ結果を返す。
+     * コンストラクタ。計測には JAR に同梱した IPAゴシックを使う。
+     * 配置に状態を持たず、どのスレッドでも同じ入力から同じ結果を返す。
      */
     public LayoutEngine() {
+        this(BundledFont.SOURCE);
+    }
+
+    /**
+     * 計測に使うフォントの供給元を指定する。試験が失敗や壊れたフォントを差し込むために使う。本番は既定のコンストラクタを使う。
+     *
+     * @param fontSource フォントの供給元
+     * @throws NullPointerException {@code fontSource} が null の場合
+     */
+    LayoutEngine(FontSource fontSource) {
+        this.fontSource = Objects.requireNonNull(fontSource, "fontSource");
     }
 
     /**
@@ -54,7 +73,7 @@ public final class LayoutEngine {
      */
     public LayoutResult layout(LayoutInput input) {
         Objects.requireNonNull(input, "input");
-        return new Placer(input).run();
+        return new Placer(input, fontSource).run();
     }
 
     /** 1回の配置。状態はここだけに閉じ、{@link LayoutEngine} は状態を持たない。 */
@@ -63,6 +82,7 @@ public final class LayoutEngine {
         private final List<ContainerSpec> containers;
         private final List<ShapeSpec> shapes;
         private final List<EdgeSpec> edges;
+        private final FontSource fontSource;
         /** コンテナと図形を合わせた図形の ID 空間の出現回数。 */
         private final Map<String, Integer> shapeIdCounts = new HashMap<>();
         private final Map<String, ContainerSpec> uniqueContainers = new HashMap<>();
@@ -72,11 +92,16 @@ public final class LayoutEngine {
         private final Map<String, PlacedShape> placedShapes = new HashMap<>();
         private final List<PlacedEdge> placedEdges = new ArrayList<>();
         private final List<LayoutDiagnostic> diagnostics = new ArrayList<>();
+        /** ラベルの計測器と、フォントを読み込めなかったときの原因。最初にラベルを要したときに 1 回だけ決める。 */
+        private LabelPlacer labelPlacer;
+        private FontUnavailableException fontFailure;
+        private boolean fontResolved;
 
-        Placer(LayoutInput input) {
+        Placer(LayoutInput input, FontSource fontSource) {
             this.containers = input.containers();
             this.shapes = input.shapes();
             this.edges = input.edges();
+            this.fontSource = fontSource;
         }
 
         LayoutResult run() {
@@ -231,6 +256,9 @@ public final class LayoutEngine {
                                     + "、高さ " + shape.size().height() + ")");
                     continue;
                 }
+                if (shape.label() != null && !hasValidSize(shape.label(), shape.id())) {
+                    continue;
+                }
                 double originX = parent == null ? 0 : parent.x();
                 double originY = parent == null ? 0 : parent.y();
                 double centerX;
@@ -250,8 +278,74 @@ public final class LayoutEngine {
                             "中心の座標を有限値で表せないため配置しない");
                     continue;
                 }
-                placedShapes.put(shape.id(), new PlacedShape(shape.id(), shape.parentId(), bounds, shape.shape()));
+                PlacedLabel label = null;
+                if (shape.label() != null) {
+                    label = placeLabel(shape, bounds);
+                    if (label == null) {
+                        continue;
+                    }
+                }
+                placedShapes.put(shape.id(), new PlacedShape(shape.id(), shape.parentId(), bounds, shape.shape(), label));
             }
+        }
+
+        /**
+         * ラベルのフォントサイズ・行高倍率・配置領域の寸法が 0 より大きいかを調べ、そうでなければ {@code INVALID_SIZE} を返す。
+         * 図形本体の寸法と同じコードにし、文言でどの値かを識別できるようにする。
+         */
+        private boolean hasValidSize(LabelSpec label, String shapeId) {
+            if (label.fontSize() <= 0) {
+                diagnose(LayoutDiagnosticCode.INVALID_SIZE, shapeId,
+                        "ラベルのフォントサイズは 0 より大きい必要があるため配置しない (フォントサイズ " + label.fontSize() + ")");
+                return false;
+            }
+            if (label.lineHeight() <= 0) {
+                diagnose(LayoutDiagnosticCode.INVALID_SIZE, shapeId,
+                        "ラベルの行高倍率は 0 より大きい必要があるため配置しない (行高倍率 " + label.lineHeight() + ")");
+                return false;
+            }
+            if (label.area().width() <= 0 || label.area().height() <= 0) {
+                diagnose(LayoutDiagnosticCode.INVALID_SIZE, shapeId,
+                        "ラベルの配置領域の寸法は 0 より大きい必要があるため配置しない (幅 " + label.area().width()
+                                + "、高さ " + label.area().height() + ")");
+                return false;
+            }
+            return true;
+        }
+
+        /**
+         * ラベルを計測・配置する。領域超過は失敗にしない (ADR-0017 決定3)。失敗したときは診断を返して null を返す。
+         * フォントは最初のラベルで 1 回だけ解決し、失敗も使い回す (図形ごとに読み込み直さない)。
+         */
+        private PlacedLabel placeLabel(ShapeSpec shape, Rect bounds) {
+            LabelSpec label = shape.label();
+            double areaX = bounds.x() + label.area().x();
+            double areaY = bounds.y() + label.area().y();
+            if (!isFinite(areaX, areaY, areaX + label.area().width(), areaY + label.area().height())) {
+                diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, shape.id(),
+                        "ラベルの配置領域の座標を有限値で表せないため配置しない");
+                return null;
+            }
+            if (!fontResolved) {
+                fontResolved = true;
+                try {
+                    labelPlacer = new LabelPlacer(fontSource.font());
+                } catch (FontUnavailableException e) {
+                    fontFailure = e;
+                }
+            }
+            if (labelPlacer == null) {
+                diagnose(LayoutDiagnosticCode.FONT_UNAVAILABLE, shape.id(),
+                        "ラベルを計測するフォントを読み込めないため配置しない (" + fontFailure.getMessage() + ")");
+                return null;
+            }
+            PlacedLabel placed = labelPlacer.place(label, bounds);
+            if (placed == null) {
+                diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, shape.id(),
+                        "ラベルの行の位置を有限値で表せないため配置しない");
+                return null;
+            }
+            return placed;
         }
 
         /** 辺は図形とは別の ID 空間を持つ (ADR-0011 決定1)。辺どうしの重複だけを不成立にする。 */
@@ -378,6 +472,15 @@ public final class LayoutEngine {
 
         private static boolean isPositive(LayoutSize size) {
             return size.width() > 0 && size.height() > 0;
+        }
+
+        private static boolean isFinite(double... values) {
+            for (double value : values) {
+                if (!Double.isFinite(value)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** 左上と寸法から矩形を作る。右端・下端を含めて有限でなければ null を返す。 */

@@ -20,15 +20,36 @@
 
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
-| layout が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (配置指定の解決と接続点は実装済み、文字計測とラベル領域は未着手) | [配置 (layout) の概要](layout/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](layout/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](layout/overview.md#13-担当しないこと)、[1.4 対応状況](layout/overview.md#14-対応状況) | `LayoutEngine`、`LayoutInput`、`LayoutResult` | `LayoutEngineTest` |
-| 最小の呼び出し例、公開API一覧 | [配置 (layout) の概要](layout/overview.md#2-利用方法) | `LayoutEngine`、`ContainerSpec`、`ShapeSpec`、`EdgeSpec` | `LayoutEngineTest` |
-| 入力と出力の型の関係 (Spec と Placed の対応、`ConnectionPoint` と routing の `Endpoint` の違い) | [配置 (layout) の概要](layout/overview.md#23-入出力の型の関係) | `LayoutInput`、`LayoutResult`、`PlacedEdge`、`ConnectionPoint` | `LayoutInputTest` |
+| layout が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (配置指定の解決、接続点、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手) | [配置 (layout) の概要](layout/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](layout/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](layout/overview.md#13-担当しないこと)、[1.4 対応状況](layout/overview.md#14-対応状況) | `LayoutEngine`、`LayoutInput`、`LayoutResult` | `LayoutEngineTest` |
+| 最小の呼び出し例、公開API一覧 | [配置 (layout) の概要](layout/overview.md#2-利用方法) | `LayoutEngine`、`ContainerSpec`、`ShapeSpec`、`EdgeSpec`、`LabelSpec` | `LayoutEngineTest`、`LabelLayoutTest` |
+| 入力と出力の型の関係 (Spec と Placed の対応、`LabelSpec` と `PlacedLabel`、`ConnectionPoint` と routing の `Endpoint` の違い) | [配置 (layout) の概要](layout/overview.md#23-入出力の型の関係) | `LayoutInput`、`LayoutResult`、`PlacedEdge`、`PlacedLabel`、`ConnectionPoint` | `LayoutInputTest`、`LabelSpecTest` |
 | グリッド座標・絶対位置・寸法・点列の入力規則、ID のルール、入力時の例外 | [配置 (layout) の概要](layout/overview.md#3-入力仕様)、[3.5 入力時の例外](layout/overview.md#35-入力時の例外) | `LayoutPosition`、`LayoutSize`、`PointSpec`、`EdgeSpec` | `LayoutInputTest` |
+| ラベルの入力 (文字列、フォントサイズ、行高倍率、折り返し、相対矩形と揃え)。明示改行、幅による分割の規則、領域超過は診断にしない | [配置 (layout) の概要](layout/overview.md#36-ラベル) | `LabelSpec`、`HorizontalAlignment`、`VerticalAlignment` | `LabelSpecTest`、`LabelLayoutTest` (`折り返しが有効なときだけ…`、`幅が送り幅と同じなら…`、`領域を超えても全文を返し…`) |
 | 未指定の接続方向の決め方 (AUTO・VIA・FIXED、折れ点なし、自己ループ、明示との矛盾)。候補は接続点から参照点への線分で評価 | [配置 (layout) の概要](layout/overview.md#33-方向の決め方) | `ConnectionPoint`、`PlacedEdge` | `LayoutConnectionTest`、`ConnectionResolverTest` |
-| 結果の受け取り方と保証範囲、診断のコードと優先順 | [配置 (layout) の概要](layout/overview.md#41-結果の受け取り方)、[4.2 保証範囲](layout/overview.md#42-保証範囲)、[5.1 診断のコード](layout/overview.md#51-診断のコード)、[5.2 優先順と文言](layout/overview.md#52-優先順と文言) | `LayoutResult`、`LayoutDiagnostic` | `LayoutDiagnosticsTest`、`LayoutEngineTest` (`リストの順序を逆にしても結果は等しい`) |
+| 結果の受け取り方と保証範囲、診断のコードと優先順 (ラベルの `INVALID_SIZE`、`FONT_UNAVAILABLE` を含む) | [配置 (layout) の概要](layout/overview.md#41-結果の受け取り方)、[4.2 保証範囲](layout/overview.md#42-保証範囲)、[5.1 診断のコード](layout/overview.md#51-診断のコード)、[5.2 優先順と文言](layout/overview.md#52-優先順と文言) | `LayoutResult`、`LayoutDiagnostic` | `LayoutDiagnosticsTest`、`LabelLayoutTest` (`ラベルの値が0以下だと…`、`診断の優先順は…`)、`LayoutEngineTest` (`リストの順序を逆にしても結果は等しい`) |
 | 段階ごとの検査の目的 (配線前検査、配線結果検査) | [概要](overview.md) の「処理の段階と検査」 | — | — |
-| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)) | — | — |
-| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみなど) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)) | — | — |
+| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)、[配置 (layout) 開発者向け](layout/developer-guide.md#守る条件)、[図形ラベルの計測と配置](layout/labels.md#守る条件)) | — | — |
+| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみ、ラベルの別 JDK・別 OS での計測値、SVG 描画との一致など) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)、[配置 (layout) 開発者向け](layout/developer-guide.md#備考)、[図形ラベルの計測と配置](layout/labels.md#備考)) | — | — |
+
+### layout (開発者向け)
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| どの型がどの責務を担うか、内部の依存方向 (geometry だけに依存、Java2D は `BundledFont`・`LabelPlacer` に閉じる) | [配置 (layout) 開発者向け](layout/developer-guide.md#責務の一覧) | `LayoutEngine` (`Placer`)、`ConnectionResolver`、`LabelPlacer`、`BundledFont`、`LayoutChecks` | 各設計書の「契約」「処理」の行 |
+| 1 回の配置の流れ (ID の集計 → コンテナ → 図形 → ラベル → 辺) と診断を返す分岐 | [配置 (layout) 開発者向け](layout/developer-guide.md#処理) | `LayoutEngine.Placer` | `LayoutEngineTest`、`LayoutDiagnosticsTest`、`LabelLayoutTest` |
+| 変更した型に対してまず確認する試験 (変更対象 → 代表的な試験) | [配置 (layout) 開発者向け](layout/developer-guide.md#変更対象と確認する試験) | — | 表のとおり |
+| どの場所でどの診断を作るか、文言の由来 | [配置 (layout) 開発者向け](layout/developer-guide.md#エラーの種別と文言)、[図形ラベルの計測と配置](layout/labels.md#エラーの種別と文言) | `LayoutEngine.Placer`、`BundledFont` | `LayoutDiagnosticsTest`、`LabelLayoutTest`、`BundledFontTest` |
+
+### layout (図形ラベル)
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| ラベルの入出力の型と座標系 (`LabelSpec` → `PlacedLabel`、`LabelLine`)、構築時の例外と診断の分け方、ラベルなし・空行・インクなしの表現、配置パターンの例 (bottom と top の絶対矩形) | [図形ラベルの計測と配置](layout/labels.md#契約) | `LabelSpec`、`PlacedLabel`、`LabelLine` | `LabelSpecTest`、`LabelLayoutTest` (`ラベルがあっても図形の矩形と接続点は変わらない`、`同じ文字列の別出現は互いに影響しない`、`外部配置の例は設計書の絶対矩形と一致する`、`ラベルをグリッドに再整列しない`) |
+| 計測条件 (同梱の IPAゴシック、送り幅とインクの取り方、上昇量・下降量) と処理順 (明示改行 → 幅による分割 → 整列 → 実描画領域の集約)、整列の計算式 | [図形ラベルの計測と配置](layout/labels.md#処理) | `LabelPlacer` | `LabelLayoutTest` (`連続改行と末尾改行と空白を保持し…`、`整列は水平3種と垂直3種で計算通り`、`フォントサイズで再計測し…`、`空白を含む行で送り幅と実描画領域を区別する`、`空文字と空白だけのラベルはインクを持たない`) |
+| 同梱フォントの読み込み (JAR 内の位置、原本からの取り込み、成否の使い回し、欠落・破損の識別) | [図形ラベルの計測と配置](layout/labels.md#フォントの読み込み) | `BundledFont`、`FontSource`、`FontUnavailableException` | `BundledFontTest`、`LabelLayoutTest` (`ラベルのない図形だけならフォントを読み込まない`) |
+| ラベルを変えるときに守る条件 (送り幅とインクを混ぜない、クリップしない、余白を加えない、本体を変えない、代替フォントを使わない、丸めない) | [図形ラベルの計測と配置](layout/labels.md#守る条件) | `LabelPlacer`、`LayoutEngine.Placer` | `LabelLayoutTest` |
+| ラベルの失敗 (`INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE`、`FONT_UNAVAILABLE`) をどこで作るか、文言の例 | [図形ラベルの計測と配置](layout/labels.md#エラーの種別と文言) | `LayoutEngine.Placer`、`BundledFont` | `LabelLayoutTest` (`ラベルの値が0以下だと…`、`ラベルの座標や行の位置が有限でないときは…`、`同梱フォントを読めないときは…`、`壊れたフォントを別のフォントで代替しない`)、`BundledFontTest` |
+| ラベルの再現性 (別 JVM を 2 回起動し、行分割・ベースライン・実描画領域を出現IDごとに比較) と計測値の由来 | [図形ラベルの計測と配置](layout/labels.md#備考)、[エンジン開発ガイド](../../../engine/README.md) の「Layout の設計と実装 (13、13e)」 | `LabelReproducibilityProbe` | `LabelReproducibilityTest` |
 
 ### geometry
 

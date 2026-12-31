@@ -6,7 +6,7 @@ public enum LayoutDiagnosticCode {
     DUPLICATE_ID,
     /** 親のある要素を絶対位置で配置しようとした。親のある要素はグリッド座標で配置する。 */
     INVALID_POSITION,
-    /** 寸法が 0 以下。 */
+    /** 図形・コンテナの寸法、またはラベルのフォントサイズ・行高倍率・配置領域の幅・高さが 0 以下。 */
     INVALID_SIZE,
     /** 親参照が循環している。 */
     PARENT_CYCLE,
@@ -17,5 +17,7 @@ public enum LayoutDiagnosticCode {
     /** 点列の基準コンテナが配置されていない。 */
     UNKNOWN_FRAME,
     /** 計算した座標が有限値で表せない。 */
-    UNREPRESENTABLE_COORDINATE
+    UNREPRESENTABLE_COORDINATE,
+    /** ラベルの計測に使う同梱フォントを読み込めない (欠落、破損、読み取り失敗)。ラベルを持つ図形を配置しない。別のフォントで代替しない。 */
+    FONT_UNAVAILABLE
 }
