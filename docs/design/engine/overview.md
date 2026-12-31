@@ -1,5 +1,5 @@
 # 概要　依存方向と主題の一覧
-対象　`io.github.tsuyoshioiwa.pdk` 配下の本番パッケージのうち、設計書がある `geometry`、`layout`、`routing`、`routing.libavoid`、`validation` (FIXED の配線前検査) を対象とする。他のパッケージは「その他のパッケージ」に一行で挙げる。
+対象　`io.github.tsuyoshioiwa.pdk` 配下の本番パッケージのうち、設計書がある `geometry`、`layout`、`routing`、`routing.libavoid`、`validation` (FIXED の配線前検査) を対象とする。`application` は設計書のみ (実装はない、[application の概要](application/overview.md))。他のパッケージは「その他のパッケージ」に一行で挙げる。
 [エンジン設計の索引](README.md) へ戻る。
 
 ## 依存方向
@@ -44,6 +44,7 @@ geometry ← layout
 | [経路の検証](routing/constraints.md) | 出口規則・接続方向・禁止領域の判定 (AUTO)、禁止領域の計算 (AUTO と FIXED で共有) | `RouteConstraints` |
 | [ELK Libavoid との接続](routing/libavoid.md) | `EdgeRouter` の実装、ELK への変換、応答の検証、失敗の分類 | `LibavoidEdgeRouter`、`ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` |
 | [FIXED の配線前検査](validation/fixed.md) | 固定経路の成立条件 (ERROR) と禁止領域への侵入 (WARNING) | `FixedRouteValidator`、`FixedEndChecker`、`FixedIntrusionChecker`、`Diagnostic`、`DiagnosticCode`、`Severity`、`FixedEdge`、`FixedEnd`、`EdgeEnd` |
+| [application の概要](application/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別。実装はない)、パッケージの位置付け (図)、SVG 生成の工程 (1〜10) と各工程の入出力の対応、解決済みモデルが保持すべき情報、ID のルール、出力 (Scene 直前) と保証範囲、エラー仕様 (共通診断型、停止条件、実行順と表示順)、備考 (未決点) | `BuildDiagnostic`、`Severity`、`Phase` (設計。ADR-0023 決定1)。各工程の入出力は `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`RoutingResult` |
 
 未決定・未確認の事項は各設計書の「備考」に置く。
 
@@ -71,7 +72,7 @@ application が順序を制御する。
 - `render`。Scene を SVG などへ変換する。
 - `diagram`。図の原本 `diagram.yaml` (出現、辺、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向) と、registry を引いて参照を解決した図のモデル。参照不成立はここで検出する (ADR-0016 決定2〜4)。
 - `registry`。図形・辺の型 (形状、既定寸法、z、スタイル) と具象要素。出現の座標は registry に入れない。`process` は廃止 (ADR-0016 決定1・2)。
-- `application`。配線方式の振り分け、図形の `z >= 0` による障害物の選別、FIXED の Scene への渡し方、routing が扱えない指定の判定、診断の集約と続行・停止の判断。
+- `application`。配線方式の振り分け、辺ごとの障害物の判定 (`shape.z > flow.z`、ADR-0018)、FIXED の Scene への渡し方、routing が扱えない指定の判定、診断の集約と続行・停止の判断。設計書は [application の概要](application/overview.md) (採択済みの ADR-0018〜0023 を反映。実装はない)。
 - `cli`。コマンド、引数、出力形式、終了コード。
 
 ## 関連資料

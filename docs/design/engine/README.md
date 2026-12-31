@@ -2,7 +2,7 @@
 
 - 文書を追加する、コメントを見直す → [文書・コメント規約](documentation-policy.md)
 - 実装状況、使い方、ビルド・試験を確認する → [エンジン開発ガイド](../../../engine/README.md)
-- 設計判断の根拠を確認する → 各設計書の「関連資料」(ADR の決定番号)。改訂は後続番号の差分で追う (例: ADR-0016 は ADR-0001 の決定4 と ADR-0002 の決定7 を、ADR-0013 は ADR-0012 の決定7・10・13 の一部を、ADR-0012 は ADR-0002 の決定2・5・10 を、ADR-0010 は ADR-0009 の決定3・10 を、それぞれ改訂)。ADR 本体は `docs/adr/` ([エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)
+- 設計判断の根拠を確認する → 各設計書の「関連資料」(ADR の決定番号)。改訂は後続番号の差分で追う (例: ADR-0018 は ADR-0016 の決定10 を、ADR-0020 は ADR-0006 の型分離を、ADR-0016 は ADR-0001 の決定4 と ADR-0002 の決定7 を、ADR-0013 は ADR-0012 の決定7・10・13 の一部を、ADR-0012 は ADR-0002 の決定2・5・10 を、ADR-0010 は ADR-0009 の決定3・10 を、それぞれ改訂)。ADR 本体は `docs/adr/` ([エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)
 - 再現条件や実測が必要 → 設計書の「関連資料」が指す [エンジン開発ガイド](../../../engine/README.md) の実測の節 (「試験結果」「ADR-0006 の実装と実測」「出口規則の訂正 (07a)」「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」「VIA の実現性の調査 (09)」〜「VIA の実装 (12)」「未検証」) と `docs/plans/` の結果書 (例: `docs/plans/09a-via-review.md`、`docs/plans/11-via-design-review.md`、`docs/plans/12-via-review.md`)。試験の期待値の由来は開発ガイドの各節
 
 ## 機能別の参照先
@@ -15,6 +15,18 @@
 |---|---|---|---|
 | パッケージ間の依存方向、AUTO と FIXED で共有する規則 | [概要](overview.md) の「依存方向」 | — | — |
 | 原本の階層 (registry と `diagram.yaml`)、process の廃止、意味検査なし、描画順 (z → ID)、障害物の選別 (`z >= 0`) | ADR-0016 (本体は `docs/adr/`、[エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)、[概要](overview.md) の「依存方向」「その他のパッケージ」 | — | — |
+
+### application (利用者向け)
+
+パッケージの実装はない (設計書のみ)。設計書は設計で決まっていることと、各工程の現行実装を区別して書いている。
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| application が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (設計と実装の区別) | [application の概要](application/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](application/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](application/overview.md#13-担当しないこと)、[1.4 対応状況](application/overview.md#14-対応状況) | — (公開型は実装時に決まる) | — |
+| SVG 生成の工程 (1〜10) と各工程の入出力の対応、初回の境界 (入力は解決済み相当、出力は Scene 直前) | [application の概要](application/overview.md#23-工程と入出力の対応-adr-0022-決定2)、[4.1 結果の受け取り方](application/overview.md#41-結果の受け取り方) | `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`BuildDiagnostic` (設計) | — |
+| 解決済みモデルが保持すべき情報 (出現 ID、辺 ID、型寸法、座標指定、接続指定、z、明示方向、ラベル条件、余白)、ID のルール、入力時の例外 | [application の概要](application/overview.md#31-解決済みモデルが保持すべき情報)、[3.2 ID のルール](application/overview.md#32-id-のルール)、[3.3 入力時の例外](application/overview.md#33-入力時の例外) | — | — |
+| 共通診断型 (コードで分岐し文言に依存しない)、工程ごとの停止条件、配線の実行順と診断の表示順 | [application の概要](application/overview.md#5-エラー仕様) | `BuildDiagnostic`、`Severity`、`Phase` (設計。ADR-0023 決定1) | — |
+| 未決点 (図形とコンテナの同名 ID、辺ラベルの折返し幅、斜線・両端余白と不足判定、余白値の供給元、ビルド全体の期限、スレッド安全性) と、既存実装と採択済み仕様 (ADR-0018〜0023) の差分表の所在 | [application の概要](application/overview.md#7-備考) (状況)。差分表、未決点の具体例・推奨案・担当タスクは [14a の結果書](../../plans/14a-contracts-result.md)。共通例は [実装計画・共通例](../../plans/14-15-implementation-plan.md) | — | — |
 
 ### layout (利用者向け)
 
