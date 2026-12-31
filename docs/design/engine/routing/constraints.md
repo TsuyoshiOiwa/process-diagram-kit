@@ -1,5 +1,5 @@
 # 経路の検証 (RouteConstraints)
-対象　`io.github.tsuyoshioiwa.pdk.routing.RouteConstraints` (静的ユーティリティ)。AUTO の返却経路を前提とする判定と、AUTO と FIXED で共有する禁止領域の計算を担う。
+対象　`io.github.tsuyoshioiwa.pdk.routing.RouteConstraints` (静的ユーティリティ)。AUTO の返却経路を前提とする判定と、AUTO と FIXED で共有する禁止領域の計算を担う。VIA では連結後の経路 (元の辺・元の図形) に同じ `check` を使う ([必須通過点 (VIA) の配線](via.md))。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 責務と境界
@@ -99,9 +99,10 @@
 ## 備考
 
 - 実プロセス (libavoid-server) が自己ループ (同じポートに戻る辺、同じノードの別ポートに戻る辺) に返す経路は未確認。07a の入力は `LibavoidEdgeRouterTest` の模擬応答だけで、server が長さ 0 の点列や帯の中での折り返しを返すかは確認していない ([エンジン開発ガイド](../../../../engine/README.md) の「未検証」)。
+- VIA の区間 (分割辺) には `check` を適用しない。連結後の経路を元の辺・元の図形で `check` に通す (ADR-0012 決定10)。区間単位では、接続元の余白の帯の中から始まる第 2 区間 (V07 の (102,110)) が出口規則の許容なく `[A]` になる ([必須通過点 (VIA) の配線](via.md#復元再検査-viaroutingrestore))。
 
 ## 関連資料
 
 - [配線 (routing) 開発者向け](developer-guide.md) (処理フロー)、[配線の入出力と公開契約](contract.md) (入出力の型)、[ELK Libavoid との接続](libavoid.md) (`RouteValidator`)、[FIXED の配線前検査](../validation/fixed.md) (`FixedIntrusionChecker`)、[座標と経路の値](../geometry.md) (`Intersections.crossesInterior`、`Rect.expand`)。
-- ADR-0006 決定4・5・8 (出口規則、判定の場所、余白の重なり)、ADR-0007 決定3・4 (本体内部は常に禁止、走査の実装)、ADR-0008 決定1・2 (有効な区間がない経路、自己ループで境界への到達を要求)、ADR-0009 決定5・7 (FIXED は斜線を許容する走査を別に置く、AUTO の判定は変えない)。
+- ADR-0006 決定4・5・8 (出口規則、判定の場所、余白の重なり)、ADR-0007 決定3・4 (本体内部は常に禁止、走査の実装)、ADR-0008 決定1・2 (有効な区間がない経路、自己ループで境界への到達を要求)、ADR-0009 決定5・7 (FIXED は斜線を許容する走査を別に置く、AUTO の判定は変えない)、ADR-0012 決定10 (VIA の区間には適用せず、連結後に適用する)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「出口規則の訂正 (07a)」(修正前後の比較表、境界の 1 ULP 手前の実測)。

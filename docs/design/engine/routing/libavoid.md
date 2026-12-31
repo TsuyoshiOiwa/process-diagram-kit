@@ -1,12 +1,12 @@
 # ELK Libavoid との接続 (routing.libavoid)
-対象　`io.github.tsuyoshioiwa.pdk.routing.libavoid`。`EdgeRouter` の実装 `LibavoidEdgeRouter` (公開) と、パッケージ私有の `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier`。処理の全体像は [配線 (routing) 開発者向け](developer-guide.md)。
+対象　`io.github.tsuyoshioiwa.pdk.routing.libavoid` のうち ELK との接続。`EdgeRouter` の実装 `LibavoidEdgeRouter` (公開) と、パッケージ私有の `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier`、`GraphFailure`、`LaunchResult`。VIA の展開・復元・再検査・再探索は [必須通過点 (VIA) の配線](via.md)。処理の全体像は [配線 (routing) 開発者向け](developer-guide.md)。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 責務と境界
 
 - 呼び出し側は application。`new LibavoidEdgeRouter()` で既定、`withProcessTimeout(Duration)` でプロセス期限を変える。
 - ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge`、`LibavoidOptions` など) はこのパッケージ内で変換し、外へ公開しない。libavoid を別のライブラリへ置き換える場合も変更はここに閉じる (ADR-0001)。
-- 連携方式。Java 側が JAR 内蔵のネイティブ実行ファイル `libavoid-server` を一時ファイルへ展開して起動し、標準入出力でグラフと経路をやり取りする。1 回の要求でグラフ全体を渡し、結果は入力の辺一覧から組み立てる。
+- 連携方式。Java 側が JAR 内蔵のネイティブ実行ファイル `libavoid-server` を一時ファイルへ展開して起動し、標準入出力でグラフと経路をやり取りする。1 回の要求でグラフ全体を渡し、結果は入力の辺一覧から組み立てる。VIA の再探索では候補 1 つにつき 1 回ずつ、最大 16 回起動する。
 - 判定のうち接続点の辺上の判定 (`Endpoint.isOnEdge`)、禁止領域・出口規則・接続方向 (`RouteConstraints`)、線分と矩形の交差 (`Intersections`) はこのパッケージの外に置く。ここは ELK への変換、応答の読み取り、端点の補正、失敗の分類、理由の文言の組み立てを担う。
 - validation (`FixedRouteValidator`) はこのパッケージに依存しない。
 
@@ -15,18 +15,19 @@
 ### `LibavoidEdgeRouter` の公開面
 
 - `implements EdgeRouter, AutoCloseable`。インスタンスは不変。`DEFAULT_PROCESS_TIMEOUT` = 10 秒 (ELK の `processTimeout` の既定値)。`withProcessTimeout(Duration)` は期限だけを変えた別のインスタンスを返す。ELK へ渡す期限はミリ秒に変換し、0 以上 `Integer.MAX_VALUE` 以下に丸める (`timeoutMillis`)。負数 → 0、0.5ms → 0 (ミリ秒未満は切り捨て)、10 秒 → 10000、30 日 → 2147483647。失敗の分類 (`LibavoidFailureClassifier`) は変換前の `Duration` と経過時間を比べるため、丸められた場合は ELK へ渡す期限と分類に使う期限が一致しない (備考)。
-- スレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため、静的な排他 `LOCK` で `route` と `close` を直列化する)。
-- `route(RoutingRequest)` のたびに ELK のプロセスプールを破棄する (`finally` で `disposePool`。プロセス終了、一時ファイル削除、Watchdog スレッドの停止)。再現性を優先する (ADR-0003 決定1)。`close()` は冪等で、`route` のあとは通常不要。後始末の失敗 (`RuntimeException`) は配線結果に影響させない。
+- スレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため、静的な排他 `LOCK` で `route` と `close` を直列化する)。`LOCK` は `route()` 全体で保持し、VIA の再探索中も解放しない。
+- ELK のプロセスプールは試行 (起動) ごとに `launch` の `finally` で破棄する (`disposePool`。プロセス終了、一時ファイル削除、Watchdog スレッドの停止)。`route()` の `finally` でもう一度破棄する (例外経路の保証)。再現性を優先する (ADR-0003 決定1)。`close()` は冪等で、`route` のあとは通常不要。後始末の失敗 (`RuntimeException`) は配線結果に影響させない。
+- 処理は 2 つの層に分ける。`launch(shapes, ViaPlan.Graph)` は 1 試行のプロトコル層 (変換、起動、プロセスの破棄、ノード不変の確認、応答の形式) を担い、辺ごとの経路 (`LaunchResult.Launched`) か構造化したグラフ全体の失敗 (`LaunchResult.Failed`、`GraphFailure`) を返す。辺ごとの意味の検証、VIA の復元、結果の組み立ては `ViaRouting` が行う ([VIA](via.md))。
 - `COORDINATE_OFFSET` = 1000.0。グラフ全体に加える平行移動量 (下記)。パッケージ私有の定数 (`static final`。公開 API ではない)。
 
 ### ELK のグラフへの変換 (`ElkGraphMapper`)
 
-- `RoutingShape` は 1 つの `ElkNode` にする。クラスタは使わない。ポートを持てるのは `Node` だけ。`identifier` には `diagnosticId()` と `EdgeId.value()` をそのまま設定する (ELK 0.12.2 の `LibavoidServerCommunicator` は `identifier` を server に送らず、整数の連番で対応付ける。ADR-0011 決定8)。
+- `RoutingShape` は 1 つの `ElkNode` にする。クラスタは使わない。ポートを持てるのは `Node` と VIA の仮想要素 (`ViaDummy`。元の図形のあとに置き、本体をそのまま渡す。余白 0) だけ。`identifier` には `diagnosticId()`、仮想要素の内部 ID、`EdgeId.value()` をそのまま設定する (ELK 0.12.2 の `LibavoidServerCommunicator` は `identifier` を server に送らず、整数の連番で対応付ける。ADR-0011 決定8)。
 - ルートの設定。`OMIT_NODE_MICRO_LAYOUT` = true、`EDGE_ROUTING` = `ORTHOGONAL`、`DEBUG_MODE` = false、`SHAPE_BUFFER_DISTANCE` = 探索用バッファ (既定値 4 には依存しない)。`PROCESS_TIMEOUT` は `LibavoidEdgeRouter` が設定する。
 - `Endpoint` はノードに属する `ElkPort` にする。ポート座標は親ノードの相対座標に直し、`Side` は `PortSide` に変換する。寸法は 0 × 0。同じ `Endpoint` (ノード ID・位置・向きが等しい) を共有する辺は 1 つのポートを共有する。
 - `RouteRequest` はポート間の `ElkEdge` にする。1 グラフを 1 回の `layout()` にまとめる。配線対象の辺 (`routable`) の順序を保つ `Map<EdgeId, ElkEdge>` を返す。
 - `Mapped(root, edges, beforeLayout)`。`beforeLayout` は `GeometrySnapshot` (配線前のノードとポートの位置・寸法)。`differenceFrom` はビット単位 (`Double.doubleToLongBits`) で比較し、`-0.0` の違いも検出する。
-- `readRoute(ElkEdge, offset)` は最初のセクションの始点・折れ点・終点を並べ、平行移動を戻す。セクションがなければ空。座標が有限でなければ `IllegalArgumentException` (`Point` の構築時)。セクションが 2 つ以上ある場合の検出はしない (ADR-0012 決定9 は VIA の実装で加える)。
+- `readRoute(ElkEdge, offset)` は `RouteRead` を返す。セクションが 1 つなら `Present` (最初のセクションの始点・折れ点・終点を並べ、平行移動を戻す)、なければ `Missing`、2 つ以上あれば `Duplicated(個数)` (ADR-0012 決定9)。座標が有限でなければ `IllegalArgumentException` (`Point` の構築時)。
 
 ### 探索用バッファ (ADR-0006 決定6、ADR-0007 決定5)
 
@@ -58,21 +59,22 @@
 
 ## 処理
 
-### `routeLocked` の処理順
+### `launch` の処理順 (プロトコル層)
 
-1. `edges` が空なら外部プロセスを起動せず、結果なしの `Completed` を返す (`fixedRoutes` だけのグラフも同じ)。
-2. `request.nodesById()` を 1 回作り、各辺の両端を `EndpointValidator` で検証する。不正な辺は `INVALID_ENDPOINT` だけを結果に入れ、グラフに渡さない。両端とも不正なら「接続元: … / 接続先: …」。残りの辺 (`routable`) を配線する。`routable` が空なら `Completed` を返す。
-3. 検証用の禁止領域を `RouteConstraints.forbiddenAreas` で要求について 1 回だけ計算し、全辺で使い回す。
-4. `ElkGraphMapper.toElk` で ELK のグラフに変換し、`PROCESS_TIMEOUT` を設定する。
-5. `ElkLayoutInvoker.layout` を 1 回呼ぶ。`RuntimeException` は `LibavoidFailureClassifier` が分類し、グラフ全体の失敗 1 件で返す。手順 2 で決めた `INVALID_ENDPOINT` の結果は返さない。
-6. 配線の前後でノードとポートの位置・寸法を `GeometrySnapshot` で比べ、変わっていれば `PROTOCOL_ERROR`。
-7. `routable` の順に経路を読み出す。次のいずれかならグラフ全体の `PROTOCOL_ERROR` として返す (その時点で打ち切り、他の辺の結果は返さない)。
+`LibavoidEdgeRouter.launch(shapes, graph)` の処理。AUTO だけの要求も VIA を含む要求も、1 試行 (1 回のプロセス起動) はこの手順を通る。要求全体の進行 (空グラフ、起動前検査、復元、再探索、結果を入力順に並べる) は `ViaRouting.route` ([VIA](via.md#処理)、[配線 (routing) 開発者向け](developer-guide.md#auto-の処理フロー))。
+
+1. `ElkGraphMapper.toElk` で ELK のグラフに変換し (元の図形、仮想要素、辺は渡された順序)、`PROCESS_TIMEOUT` を設定する。
+2. `ElkLayoutInvoker.layout` を 1 回呼ぶ。`RuntimeException` は `LibavoidFailureClassifier` が分類し、`GraphFailure.Process` (グラフ全体の失敗) で返す。プロセスは `finally` で破棄する。
+3. 配線の前後でノードとポートの位置・寸法を `GeometrySnapshot` で比べ、変わっていれば `GraphFailure.Moved` (`PROTOCOL_ERROR`)。
+4. 渡した辺の順に経路を読み出す。次のいずれかなら `GraphFailure` (`PROTOCOL_ERROR`) として返す (その時点で打ち切り、他の辺の経路は返さない)。対象のエッジは内部 ID の `EdgeId` のまま持つ。
    - セクションがない (応答にエッジがない。server は全コネクタを出力するので、欠落は経路探索失敗ではなくアダプターかプロトコルの問題)
+   - セクションが 2 つ以上ある (ADR-0012 決定9)
    - 座標が有限でない
    - 補正前の点列が水平・垂直でない (`Polyline.isOrthogonal`、許容 `ORTHOGONAL_TOLERANCE`)
-8. `RouteValidator.snapEndpoints` で端点を合わせ、もう一度直交性を検査する。補正で非直交の応答を隠さない (ADR-0004 決定2)。非直交なら `PROTOCOL_ERROR`。
-9. `RouteValidator.validate` の結果、違反があればその辺だけ `UNSATISFIABLE_CONSTRAINT`、なければ `Routed`。
-10. `completed` で入力の辺 (`request.edges()`) の順序に結果を並べる。応答の並びは使わない。結果のない辺があれば `IllegalStateException` (プログラムの誤り)。
+5. `RouteValidator.snapEndpoints` で端点を合わせ、もう一度直交性を検査する。補正で非直交の応答を隠さない (ADR-0004 決定2)。非直交なら `GraphFailure.NonOrthogonal`。
+6. 各辺の生の経路と補正後の経路を `LaunchResult.Launched` で返す。辺ごとの意味の検証 (AUTO は手順 7、VIA は [VIA](via.md#復元再検査-viaroutingrestore)) は行わない。
+
+AUTO の辺の検証 (`ViaRouting.runTrial`)。7. `RouteValidator.validate` の結果、違反があればその辺だけ `UNSATISFIABLE_CONSTRAINT`、なければ `Routed` (警告は空)。VIA の区間には `RouteConstraints.check` を適用せず、`RouteValidator.validateSegment` (両端の一致と長さ 0 でない区間) だけを使う (ADR-0012 決定10)。8. グラフ全体の失敗では、すでに判定した辺単位の結果 (起動前拒否を含む) も返さない。9. `ViaRouting.assemble` で入力の辺 (`request.edges()`) の順序に結果を並べる。応答の並びは使わない。結果のない辺があれば `IllegalStateException` (プログラムの誤り)。
 
 ## 守る条件
 
@@ -89,7 +91,7 @@
 | `LayoutMetaDataService.getInstance()` を `layout()` の前に呼ぶ | OSGi 外では `ElkReflect` の clone 関数が登録されず、`layout()` 内の余白計算が `IllegalStateException` で失敗する (ADR-0003 決定6) |
 | `omitNodeMicroLayout` = true にし、配線の前後でノードとポートの位置・寸法を比べる | ELK は既定でポート座標を書き換える (`0.0 → -0.0`)。書き換えを許すと接続点が指定辺から外れ、検証が通っても入力と違う図になる (ADR-0003 決定5) |
 | 座標系を `COORDINATE_OFFSET` だけ平行移動して渡し、戻す | ルートに親がないとき ELK は原点に幅 0 のダミーノードを 4 つ書き、libavoid はその周囲を障害物として扱う。原点付近の直線が迂回する (ADR-0003 決定4) |
-| 配線エンジンのプロセスは試行ごとに生成・破棄し、要求間で再利用しない (現行の AUTO は 1 要求につき 1 試行) | プロセスを再利用した場合に同一入力から異なる経路が返る事象を検証時に観測した (常に起きるわけではない)。原因は未特定で、再現性を優先する (ADR-0003 決定1、ADR-0005) |
+| 配線エンジンのプロセスは試行ごとに生成・破棄し、要求間で再利用しない (AUTO だけの要求は 1 要求につき 1 試行、VIA の再探索は最大 16 試行) | プロセスを再利用した場合に同一入力から異なる経路が返る事象を検証時に観測した (常に起きるわけではない)。原因は未特定で、再現性を優先する (ADR-0003 決定1、ADR-0005) |
 | `fixedRoutes` を配線に渡さない | 細い矩形の障害物にすると交差まで禁じられ、接続点に触れるときは経路が直線に退化する (ADR-0003 決定7) |
 | 接続点が不正な辺はグラフに渡さず、配線の前に `INVALID_ENDPOINT` として返す | 向きと座標が合わないポートを渡すと、server は黙って別の位置に接続する。検証で検出できない誤った経路を返す |
 
@@ -134,10 +136,11 @@
 
 | 条件 | 文言 |
 |---|---|
-| ノード・ポートの位置・寸法が変わった | 「配線エンジンがノードの位置・寸法を変更した: ノード A の位置・寸法が変わった: [...] (配線前 [...])」 |
-| セクションがない | 「応答にエッジ F1 の経路がない」 |
-| 座標が有限でない | 「エッジ F1 の経路に有限でない座標が含まれる: x must be finite but was NaN」 |
-| 補正前または補正後の点列が水平・垂直でない | 「エッジ F1 の経路が水平・垂直でない: [Point[x=..., y=...], ...]」 |
+| ノード・ポートの位置・寸法が変わった | 「配線エンジンがノードの位置・寸法を変更した: ノード A の位置・寸法が変わった: [...] (配線前 [...])」。仮想要素なら「辺「V2」の必須点 0 (仮想要素)の位置・寸法が変わった: …」 |
+| セクションがない | 「応答に辺「F1」の経路がない」。VIA の区間なら「応答に辺「V2」の区間 1 の経路がない」(別名 `V2#1~1` は出さない。ADR-0011 決定7) |
+| セクションが 2 つ以上ある | 「応答に辺「V2」の区間 1 の経路が 2 つある」 |
+| 座標が有限でない | 「辺「F1」の経路に有限でない座標が含まれる: x must be finite but was NaN」 |
+| 補正前または補正後の点列が水平・垂直でない | 「辺「F1」の経路が水平・垂直でない: [Point[x=..., y=...], ...]」 |
 
 ## 備考
 
@@ -147,13 +150,13 @@
 - G (0.5) より小さい距離で禁止領域の境界に近づく経路 (nudge など) が実図で出るか、0.5 未満のバッファの挙動は未確認。
 - 帯 (バッファ B に対して隙間が B 以上 2B 未満の 2 図形は直接接続も通過もできないことがある) は 2 図形の組み合わせでしか測っていない。同一ポート、複数辺、クラスターを含む入力で同じ規則が当てはまるかは未確認。小数の寸法による小数の隙間が実図で出るかは layout の文字計測しだい。
 - 余白が図形ごとに違う図での経路は、余白 4 のノード + 余白 20 の図形 1 つという入力でしか測っていない。
-- `readRoute` は最初のセクションだけを読み、セクション 2 つ以上を検出しない。server が複数セクションを返すことは観測されていない。
+- `readRoute` はセクション 2 つ以上を `Duplicated` として返すが、server が複数セクションを返すことは観測されていない (模擬だけ)。
 - server は座標を有効 6 桁 (半分は偶数へ) で出力する。ELK 0.12.2 はノード位置もポートの相対位置も `Double.toString` で書くので、丸めは server の出力の 1 回だけ。平行移動後の座標は有効 6 桁で出力されるため、座標の絶対値が 10 倍になるごとに表現可能な刻みも 10 倍になる。刻みの目安 (元の座標 x): 0 ≤ x < 9,000 で 0.01、9,000 ≤ x < 99,000 で 0.1、99,000 ≤ x < 999,000 で 1、999,000 ≤ x < 9,999,000 で 10、9,999,000 ≤ x < 99,999,000 で 100 (以降も同様)。整数でも元の値に戻らないことがある (999001 → 1000001 → 1000000 → 999000)。負座標は移動後の絶対値で決まる。AUTO の端点は、往復変換後の誤差が `Endpoint.TOLERANCE` を超えた場合にだけ端点不一致 (`UNSATISFIABLE_CONSTRAINT`) となり、以内なら端点補正の対象になる (例: 250.125 は 0.005 ずれるので不一致)。計算根拠は `CoordinatePrecisionTest` (机上の模擬) と開発ガイド「VIA の設計 (11)」。VIA の必須点には起動前の判定を設計している (ADR-0012 決定11)。AUTO の端点への起動前判定は導入していない。
 - 固定経路の「極力回避」の表現は未決定 (server プロトコルに指令がない)。
 - 配線後の座標丸めによる制約違反は検証していない。丸めは実装していない。
 
 ## 関連資料
 
-- [配線 (routing) 開発者向け](developer-guide.md) (処理フロー)、[配線の入出力と公開契約](contract.md) (`EdgeRouter`、失敗の種別)、[経路の検証](constraints.md) (`RouteConstraints`)、[座標と経路の値](../geometry.md) (`Polyline.isOrthogonal`)。
-- ADR-0001 (外部型は使用箇所で変換)、ADR-0003 決定1〜8 (新規プロセス、返却経路の検証、`NO_ROUTE` を返さない、平行移動、マイクロレイアウト、OSGi 外の初期化、固定経路を渡さない、期限切れの判別)、ADR-0004 (端点を接続点に合わせてから検証、補正で非直交を隠さない)、ADR-0005 (再現性の検証範囲)、ADR-0006 決定6 (探索用バッファ)、「この決定が受け入れる制約」、ADR-0007 決定1・5 (失敗の理由の文言、バッファの計算)、ADR-0011 決定8 (ELK の identifier)、ADR-0012 決定6・8・9・11 (VIA の展開、送信、セクション重複の検出、座標)。
+- [配線 (routing) 開発者向け](developer-guide.md) (処理フロー)、[配線の入出力と公開契約](contract.md) (`EdgeRouter`、失敗の種別)、[経路の検証](constraints.md) (`RouteConstraints`)、[必須通過点 (VIA) の配線](via.md) (仮想要素、`launch` の呼び出し元、内部 ID の復元)、[座標と経路の値](../geometry.md) (`Polyline.isOrthogonal`)。
+- ADR-0001 (外部型は使用箇所で変換)、ADR-0003 決定1〜8 (新規プロセス、返却経路の検証、`NO_ROUTE` を返さない、平行移動、マイクロレイアウト、OSGi 外の初期化、固定経路を渡さない、期限切れの判別)、ADR-0004 (端点を接続点に合わせてから検証、補正で非直交を隠さない)、ADR-0005 (再現性の検証範囲)、ADR-0006 決定6 (探索用バッファ)、「この決定が受け入れる制約」、ADR-0007 決定1・5 (失敗の理由の文言、バッファの計算)、ADR-0011 決定7・8 (内部 ID を公開しない、ELK の identifier)、ADR-0012 決定6・8・9・11 (VIA の展開、送信、セクション重複の検出、座標)、ADR-0013 決定2 (区間の局所検査の違反の分類)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「ELK Libavoid とネイティブ実行ファイル」(取得方法、sha256、推移的依存、OSGi 外の初期化、連携方式、server プロトコルの書式、再現性の表、固定経路の実測、実行条件、ライセンス) と「試験結果」「未検証」。実測値は同ガイドに残す。

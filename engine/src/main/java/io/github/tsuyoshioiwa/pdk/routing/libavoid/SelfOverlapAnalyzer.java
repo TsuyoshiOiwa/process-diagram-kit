@@ -3,6 +3,7 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.geometry.Segment;
+import io.github.tsuyoshioiwa.pdk.geometry.Side;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -12,9 +13,13 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 経路が自分自身と重なっているかを分類する (計画 09a-6)。libavoid は連結後の 1 辺を知らないので、VIA の区間を
+ * 経路が自分自身と重なっているかを分類する (ADR-0012 決定12)。libavoid は連結後の 1 辺を知らないので、VIA の区間を
  * つないだ経路が重なっても nudge で解消されない。「必須点を指定順に通過したか」 ({@link ViaOrderChecker}) とは
- * 別の判定である。許容値を置かず、座標の完全一致で判定する。試験用。
+ * 別の判定である。許容値を置かず、座標の完全一致で判定する。AUTO の辺には適用しない (ADR-0012 の制約11)。
+ *
+ * <p>呼び出し側 ({@link ViaRouting}) は、正の長さの重複 ({@link Kind#REVERSAL}、{@link Kind#OVERLAP_SAME}、
+ * {@link Kind#OVERLAP_OPPOSITE}) を再探索の対象とし、解消しなければその辺の失敗にする。{@link Kind#POINT_CONTACT}、
+ * {@link Kind#CROSSING}、{@link Kind#REVISIT} は警告 ({@code RouteWarning}) にする。
  *
  * <p>分類。
  * <table>
@@ -398,8 +403,18 @@ final class SelfOverlapAnalyzer {
         return !same(point, segment.from()) && !same(point, segment.to());
     }
 
-    private static io.github.tsuyoshioiwa.pdk.geometry.Side direction(Segment segment) {
-        return ViaCandidateA.facing(segment.from(), segment.to());
+    private static Side direction(Segment segment) {
+        return facing(segment.from(), segment.to());
+    }
+
+    /** {@code from} から見て {@code to} がある方向。成分の大きい軸。等しければ水平を優先。 */
+    private static Side facing(Point from, Point to) {
+        double dx = to.x() - from.x();
+        double dy = to.y() - from.y();
+        if (Math.abs(dx) >= Math.abs(dy)) {
+            return dx > 0 ? Side.EAST : Side.WEST;
+        }
+        return dy > 0 ? Side.SOUTH : Side.NORTH;
     }
 
     private static boolean same(Point a, Point b) {

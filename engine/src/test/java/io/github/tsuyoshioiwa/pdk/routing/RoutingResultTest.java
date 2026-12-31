@@ -74,17 +74,17 @@ class RoutingResultTest {
     @Test
     void エッジ単位の成否はレコードパターンで判別できる() {
         String routed = switch (ROUTED_F1) {
-            case RouteResult.Routed(var edgeId, var route) -> edgeId.value() + ": " + route.points().size() + "点";
+            case RouteResult.Routed(var edgeId, var route, var warnings) -> edgeId.value() + ": " + route.points().size() + "点";
             case RouteResult.Failed(var edgeId, var kind, var reason) -> edgeId.value() + ": " + kind;
         };
         String failed = switch (FAILED_F2) {
-            case RouteResult.Routed(var edgeId, var route) -> edgeId.value() + ": " + route.points().size() + "点";
+            case RouteResult.Routed(var edgeId, var route, var warnings) -> edgeId.value() + ": " + route.points().size() + "点";
             case RouteResult.Failed(var edgeId, var kind, var reason) -> edgeId.value() + ": " + kind;
         };
 
         assertEquals("F1: 2点", routed);
         assertEquals("F2: NO_ROUTE", failed);
-        assertTrue(ROUTED_F1 instanceof RouteResult.Routed(var id, var route) && id.value().equals("F1"));
+        assertTrue(ROUTED_F1 instanceof RouteResult.Routed(var id, var route, var warnings) && id.value().equals("F1"));
     }
 
     @Test

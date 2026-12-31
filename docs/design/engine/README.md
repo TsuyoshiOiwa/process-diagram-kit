@@ -3,7 +3,7 @@
 - 文書を追加する、コメントを見直す → [文書・コメント規約](documentation-policy.md)
 - 実装状況、使い方、ビルド・試験を確認する → [エンジン開発ガイド](../../../engine/README.md)
 - 設計判断の根拠を確認する → 各設計書の「関連資料」(ADR の決定番号)。改訂は後続番号の差分で追う (例: ADR-0013 は ADR-0012 の決定7・10・13 の一部を、ADR-0012 は ADR-0002 の決定2・5・10 を、ADR-0010 は ADR-0009 の決定3・10 を、それぞれ改訂)。ADR 本体は `docs/adr/` ([エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)
-- 再現条件や実測が必要 → 設計書の「関連資料」が指す [エンジン開発ガイド](../../../engine/README.md) の実測の節 (「試験結果」「ADR-0006 の実装と実測」「出口規則の訂正 (07a)」「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」「VIA の実現性の調査 (09)」〜「VIA の設計 (11)」「未検証」) と `docs/plans/` の結果書 (例: `docs/plans/09a-via-review.md`、`docs/plans/11-via-design-review.md`)。試験の期待値の由来は開発ガイドの各節
+- 再現条件や実測が必要 → 設計書の「関連資料」が指す [エンジン開発ガイド](../../../engine/README.md) の実測の節 (「試験結果」「ADR-0006 の実装と実測」「出口規則の訂正 (07a)」「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」「VIA の実現性の調査 (09)」〜「VIA の実装 (12)」「未検証」) と `docs/plans/` の結果書 (例: `docs/plans/09a-via-review.md`、`docs/plans/11-via-design-review.md`、`docs/plans/12-via-review.md`)。試験の期待値の由来は開発ガイドの各節
 
 ## 機能別の参照先
 
@@ -15,8 +15,8 @@
 |---|---|---|---|
 | パッケージ間の依存方向、AUTO と FIXED で共有する規則 | [概要](overview.md) の「依存方向」 | — | — |
 | 段階ごとの検査の目的 (配線前検査、配線結果検査) | [概要](overview.md) の「処理の段階と検査」 | — | — |
-| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)) | — | — |
-| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現など) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)) | — | — |
+| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)) | — | — |
+| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみなど) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)) | — | — |
 
 ### geometry
 
@@ -31,9 +31,9 @@
 
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
-| routing が何をし、何を他の層に委ねるか。AUTO / VIA / FIXED の対応状況 (設計と実装の区別) | [配線 (routing) の概要](routing/overview.md#1-責務と境界)、[対応状況](routing/overview.md#14-対応状況) | `EdgeRouter`、`FixedRoute` | `LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`) |
-| routing を外部から呼び出すときに使うクラス・メソッド・型、最小の呼び出し例 | [配線 (routing) の概要](routing/overview.md#2-利用方法) (`最小の呼び出し例`、`公開API一覧`、`入出力の型の関係`) | `EdgeRouter`、`LibavoidEdgeRouter`、`RoutingRequest`、`RouteRequest`、`Endpoint`、`Node`、`Obstacle`、`RoutingResult`、`RouteResult` | `LibavoidEdgeRouterIntegrationTest` (`対照ケース_ノードAとBだけ`、`ラベルありケース_余白込み矩形の内部を通らない`) |
-| AUTO / VIA / FIXED の切り替えをどこでやるか、VIA の設計 (実装後の契約) | [配線 (routing) の概要](routing/overview.md#31-配線方式の扱い) | `RouteRequest`、`FixedRoute`、validation の `FixedEdge` | `LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`) |
+| routing が何をし、何を他の層に委ねるか。AUTO / VIA / FIXED の対応状況 (設計と実装の区別) | [配線 (routing) の概要](routing/overview.md#1-責務と境界)、[対応状況](routing/overview.md#14-対応状況) | `EdgeRouter`、`FixedRoute` | `LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`)、`LibavoidEdgeRouterViaIntegrationTest` |
+| routing を外部から呼び出すときに使うクラス・メソッド・型、最小の呼び出し例 | [配線 (routing) の概要](routing/overview.md#2-利用方法) (`最小の呼び出し例`、`公開API一覧`、`入出力の型の関係`)。[エンジン開発ガイド](../../../engine/README.md) の「VIA の実装 (12)」(成功・個別失敗・警告・全体失敗、ID の移行例) | `EdgeRouter`、`LibavoidEdgeRouter`、`RoutingRequest`、`RouteRequest`、`Endpoint`、`Node`、`Obstacle`、`RoutingResult`、`RouteResult`、`RouteWarning` | `LibavoidEdgeRouterIntegrationTest` (`対照ケース_ノードAとBだけ`、`ラベルありケース_余白込み矩形の内部を通らない`)、`LibavoidEdgeRouterViaIntegrationTest` |
+| AUTO / VIA / FIXED の切り替えをどこでやるか、VIA の意味と契約 | [配線 (routing) の概要](routing/overview.md#31-配線方式の扱い) | `RouteRequest` (`viaPoints`)、`FixedRoute`、validation の `FixedEdge` | `RouteRequestTest`、`LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`)、`LibavoidEdgeRouterViaTest` (`VIAを扱わない実装はVIAの辺だけUNSUPPORTED_CONSTRAINTを返す_P10`) |
 | 要求の組み立て方 (図形、辺、接続点の向き、固定経路)、ID のルール、入力時の例外 | [配線 (routing) の概要](routing/overview.md#3-入力仕様) | `RoutingRequest`、`RouteRequest`、`Endpoint`、`NodeId`、`EdgeId` | `RoutingRequestTest` (`重複するノードIDを拒否する`、`空白のIDとnullを拒否する`)、`EndpointTest` |
 | 結果の受け取り方、経路の保証範囲 (期待してよいこと、保証なしのこと) | [配線 (routing) の概要](routing/overview.md#4-出力仕様) | `RoutingResult.Completed` / `Failed`、`RouteResult` | `RoutingResultTest` |
 | エラーの種別と発生条件 (グラフ単位、辺単位)。`kind` で分岐し `reason` に依存しない | [配線 (routing) の概要](routing/overview.md#5-エラー仕様) | `RoutingFailureKind`、`RouteFailureKind` | `LibavoidEdgeRouterTest` (`ELKの例外はグラフ全体の失敗に分類して個別結果を返さない`)、`RoutingResultTest` |
@@ -44,11 +44,25 @@
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
 | どの型がどの責務を担うか、内部の依存方向 | [配線 (routing) 開発者向け](routing/developer-guide.md#責務の一覧) | `RouteConstraints`、`EndpointValidator`、`ElkGraphMapper`、`RouteValidator`、`LibavoidFailureClassifier` | 各設計書の「契約」「処理」の行 |
-| AUTO の処理の流れを最初から最後まで追う (フローチャート) | [配線 (routing) 開発者向け](routing/developer-guide.md#auto-の処理フロー)、[辺ごとの読み出しと検証](routing/developer-guide.md#辺ごとの読み出しと検証) | `LibavoidEdgeRouter.route` / `routeLocked` | `LibavoidEdgeRouterTest`、`LibavoidEdgeRouterIntegrationTest` |
-| VIA を実装するときに決まっていること (公開契約、展開、方向、再検査、再探索、座標) | [配線 (routing) 開発者向け](routing/developer-guide.md#via-の設計-実装時) | `RouteRequest`、`RouteResult.Routed`、`RouteWarning`、`ViaCandidateA` (試作) | 試作の試験 (`ViaMixedSpikeTest`、`ViaOrderCheckerTest`、`SelfOverlapAnalyzerTest`、`CoordinatePrecisionTest`)。受入試験は計画 12 |
+| AUTO の処理の流れを最初から最後まで追う (フローチャート) | [配線 (routing) 開発者向け](routing/developer-guide.md#auto-の処理フロー)、[辺ごとの読み出しと検証](routing/developer-guide.md#辺ごとの読み出しと検証) | `LibavoidEdgeRouter.route`、`ViaRouting`、`LibavoidEdgeRouter.launch` | `LibavoidEdgeRouterTest`、`LibavoidEdgeRouterIntegrationTest` |
 | 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) | — | — |
 | 変更した型に対してまず確認する試験 (変更対象 → 代表的な試験) | [配線 (routing) 開発者向け](routing/developer-guide.md#変更対象と確認する試験) | — | 表のとおり |
-| どの場所でどのエラーを作るか、エラーの文言 | [配線 (routing) 開発者向け](routing/developer-guide.md#エラーの種別と文言)、[ELK Libavoid との接続](routing/libavoid.md#エラーの種別と文言) | `EndpointValidator`、`LibavoidFailureClassifier`、`RouteValidator` | `EndpointValidatorTest`、`LibavoidFailureClassifierTest`、`LibavoidEdgeRouterTest` |
+| どの場所でどのエラーを作るか、エラーの文言 | [配線 (routing) 開発者向け](routing/developer-guide.md#エラーの種別と文言)、[ELK Libavoid との接続](routing/libavoid.md#エラーの種別と文言)、[必須通過点 (VIA) の配線](routing/via.md#エラーの種別と文言) | `EndpointValidator`、`LibavoidFailureClassifier`、`RouteValidator`、`ViaPreflight`、`ViaRouting` | `EndpointValidatorTest`、`LibavoidFailureClassifierTest`、`LibavoidEdgeRouterTest`、`LibavoidEdgeRouterViaTest` |
+
+### routing (VIA)
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| VIA の全体の流れ (起動前検査、展開、試行、復元・再検査、再探索、結果) と再探索の処理フロー | [必須通過点 (VIA) の配線](routing/via.md#処理) | `ViaRouting` | `LibavoidEdgeRouterViaTest`、`LibavoidEdgeRouterViaIntegrationTest` |
+| どの必須点が起動前に拒否され、どれが配線後に判定されるか (決定5 の表)、理由は 1 辺 1 つでどの順で返るか | [必須通過点 (VIA) の配線](routing/via.md#契約)、[起動前検査](routing/via.md#起動前検査-viapreflightcheckviaroutingpreflight) | `ViaPreflight` | `ViaPreflightTest`、`LibavoidEdgeRouterViaTest` (P03・P04) |
+| 座標が 6 桁で保つかの判定 (平行移動後に有効 6 桁で戻るか)。保てる刻み | [必須通過点 (VIA) の配線](routing/via.md#契約)、[ELK Libavoid との接続](routing/libavoid.md#エラーの種別と文言) | `CoordinatePrecision` | `CoordinatePrecisionTest` (机上の模擬)、`ViaPreflightTest` (`有効6桁で…`)、`LibavoidEdgeRouterViaTest` (`有効6桁で保持できない…`) |
+| A-line (退化した線と対向ピン)、主軸規則、方向候補の列挙順とカーソルの契約 | [必須通過点 (VIA) の配線](routing/via.md#展開-viaplanbuildexpandthroughdirection)、[再探索](routing/via.md#再探索-viaroutingroutecandidatecursor) | `ViaDummy`、`ThroughDirection`、`CandidateCursor` | `ThroughDirectionTest`、`ViaPlanTest` (`展開はA_lineで…`)、`LibavoidEdgeRouterViaTest` (`試行2以降は最初の代替候補で起動し…`) |
+| 内部 ID の発行と復元 (図形用と辺用の名前空間、別名 `~n`、対応表、理由に内部 ID を出さない) | [必須通過点 (VIA) の配線](routing/via.md#展開-viaplanbuildexpandthroughdirection)、[守る条件](routing/via.md#守る条件) | `IdIssuer`、`ViaPlan`、`GraphFailure` | `IdIssuerTest`、`ViaPlanTest`、`LibavoidEdgeRouterViaTest` (`未定義参照の辺だけ…`、`区間の応答欠落は…`、`区間の別名が連番を飛ばしても…`) |
+| 区間の局所検査と連結後の検証の分け方、違反の分類 (グラフ全体か辺単位か) | [必須通過点 (VIA) の配線](routing/via.md#復元再検査-viaroutingrestore)、[ELK Libavoid との接続](routing/libavoid.md#launch-の処理順-プロトコル層) | `RouteValidator.validateSegment` / `validate`、`ElkGraphMapper.readRoute` | `LibavoidEdgeRouterViaTest` (P06)、`ElkGraphMapperTest` (`セクションが2つ以上あれば重複として読み取る`) |
+| 通過順の判定 (区間の番号と進行位置、符号付きゼロ、許容値なし)、自己重複の分類 (正の長さの重複、点接触、交差、再訪) | 試験の期待値の由来は [エンジン開発ガイド](../../../engine/README.md) の「VIA の適用範囲の検証 (09a)」「VIA の試作の修正 (09b)」 | `ViaOrderChecker`、`SelfOverlapAnalyzer` | `ViaOrderCheckerTest`、`SelfOverlapAnalyzerTest` |
+| 再探索の対象分類 (retryTargets / protectedEdges / excludedEdges)、退行、辺ごとの試行回数、最良試行の診断 (S1〜S6、R1〜R5) | [必須通過点 (VIA) の配線](routing/via.md#再探索-viaroutingroutecandidatecursor)、[エラーの種別と文言](routing/via.md#エラーの種別と文言) | `ViaRouting` | `LibavoidEdgeRouterViaTest` (`…_S1_Q8` 〜 `…_R5`、`試行2以降は…`) |
+| 警告 (`RouteWarning`) の種類と文言、どの所見が警告でどれが失敗か | [必須通過点 (VIA) の配線](routing/via.md#エラーの種別と文言) | `RouteWarning`、`RouteWarningKind`、`SelfOverlapAnalyzer` | `RouteRequestTest` (`Routedは警告を持ち…`)、`LibavoidEdgeRouterViaTest` (P05) |
+| 実プロセスでの VIA の経路 (四方向、複数点、帯の中、再訪の再探索、Q1・Q4・Q8、V12x の反復) | [エンジン開発ガイド](../../../engine/README.md) の「VIA の実装 (12)」 | `LibavoidEdgeRouter` | `LibavoidEdgeRouterViaIntegrationTest` |
 
 ### routing (公開契約)
 
@@ -58,7 +72,7 @@
 | 失敗の種別の意味、どの実装がどの種別を返すか | [配線の入出力と公開契約](routing/contract.md#エラーの種別と文言) | `RoutingFailureKind`、`RouteFailureKind` | `RoutingResultTest` (`失敗の種別は発生単位で分かれている`)、`LibavoidFailureClassifierTest` |
 | 入力例外・グラフ全体の失敗・辺単位の失敗の優先順 | [配線 (routing) の概要](routing/overview.md#5-エラー仕様) | `RoutingRequest`、`RoutingResult` | `RoutingRequestTest`、`LibavoidEdgeRouterTest` (`ELKの例外はグラフ全体の失敗に分類して個別結果を返さない`) |
 | `RoutingRequest` の構築時検査 (重複、null、空白) | [配線の入出力と公開契約](routing/contract.md#要求-routingrequestrouterequest) | `RoutingRequest`、`RouteRequest`、`EdgeId`、`NodeId` | `RoutingRequestTest` |
-| ID の名前空間 (図形と辺は別々、予約語なし) | [配線の入出力と公開契約](routing/contract.md#要求-routingrequestrouterequest)、[備考](routing/contract.md#備考) | `Identifiers`、`diagnosticId()` | 恒久の試験なし (本番コードで確認) |
+| ID の名前空間 (図形と辺は別々、予約語なし)、内部 ID が利用者の ID と衝突するときの別名 | [配線の入出力と公開契約](routing/contract.md#要求-routingrequestrouterequest)、[備考](routing/contract.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#展開-viaplanbuildexpandthroughdirection) | `Identifiers`、`diagnosticId()`、`IdIssuer` | `ViaPlanTest` (I01〜I04)、`IdIssuerTest`、`LibavoidEdgeRouterViaTest` (I06)。NBSP・ZWSP のみの ID は恒久の試験なし (本番コードで確認) |
 | 図形の型分離 (`Node` と `Obstacle`)、本体と余白、禁止領域 | [配線の入出力と公開契約](routing/contract.md#図形-routingshapenodeobstacle) | `RoutingShape`、`Node`、`Obstacle` | `RoutingShapeTest`、`RoutingRequestTest` |
 | 接続点が本体の指定辺上にあるか、角の接続点 | [配線の入出力と公開契約](routing/contract.md#接続点-endpointnodeid) | `Endpoint.isOnEdge`、`Endpoint.matches` | `EndpointTest`、`EndpointValidatorTest` |
 | 固定経路を配線に渡すときの型と位置付け | [配線の入出力と公開契約](routing/contract.md#固定経路-fixedroute) | `FixedRoute` | `LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`) |
@@ -71,13 +85,13 @@
 | 自己ループで境界への到達を要求する理由、余白の重なる直接接続 | [経路の検証](routing/constraints.md#自己ループと直接接続-ownareaallows)、[守る条件](routing/constraints.md#守る条件) | `RouteConstraints.exitSegments`、`ownAreaAllows` | `RouteConstraintsTest` (`自己ループが…`、`余白が重なった対向ポートの…`) |
 | 有効な区間がない経路の扱い | [経路の検証](routing/constraints.md#契約) の `Violations` | `Violations.noEffectiveSegment` | `RouteConstraintsTest` (`有効な区間がない自己ループは…`)、`LibavoidEdgeRouterTest` (`同じポートに戻る自己ループの長さ0の応答はUNSATISFIABLE_CONSTRAINT`) |
 | `Violations` が AUTO と FIXED でどうエラーに変わるか | [経路の検証](routing/constraints.md#エラーの種別と文言) | `RouteValidator.validate`、`DiagnosticCode` | `LibavoidEdgeRouterTest`、`FixedRouteValidatorTest` |
-| AUTO の処理順 (空グラフ、接続点の検証、`layout()`、応答の検査) | [ELK Libavoid との接続](routing/libavoid.md#routelocked-の処理順) | `LibavoidEdgeRouter.routeLocked` | `LibavoidEdgeRouterTest`、`LibavoidEdgeRouterIntegrationTest` |
-| 非直交の応答、端点の補正 | [ELK Libavoid との接続](routing/libavoid.md#経路の検証-routevalidator)、[守る条件](routing/libavoid.md#守る条件) | `RouteValidator.snapEndpoints` / `validate` | `LibavoidEdgeRouterTest` (`補正で元の非直交応答を隠さない`、`補正後に水平垂直でなくなる点列は成功として返さない`、`水平垂直でない経路はPROTOCOL_ERROR`) |
+| 1 試行の処理順 (ELK への変換、`layout()`、プロセスの破棄、ノード不変の確認、応答の形式)。要求全体の進行は VIA の行へ | [ELK Libavoid との接続](routing/libavoid.md#launch-の処理順-プロトコル層) | `LibavoidEdgeRouter.launch`、`ViaRouting` | `LibavoidEdgeRouterTest`、`LibavoidEdgeRouterIntegrationTest` |
+| 非直交の応答、端点の補正、区間の局所検査 | [ELK Libavoid との接続](routing/libavoid.md#経路の検証-routevalidator)、[守る条件](routing/libavoid.md#守る条件) | `RouteValidator.snapEndpoints` / `validate` / `validateSegment` | `LibavoidEdgeRouterTest` (`補正で元の非直交応答を隠さない`、`補正後に水平垂直でなくなる点列は成功として返さない`、`水平垂直でない経路はPROTOCOL_ERROR`)、`LibavoidEdgeRouterViaTest` (`区間の補正前の非直交は…`、`区間の補正後の非直交も…`) |
 | ELK のグラフへの変換、平行移動、マイクロレイアウト | [ELK Libavoid との接続](routing/libavoid.md#elk-のグラフへの変換-elkgraphmapper) | `ElkGraphMapper`、`COORDINATE_OFFSET` | `ElkGraphMapperTest`、`LibavoidEdgeRouterIntegrationTest` (`原点を通る直線は迂回しない`) |
 | 探索用バッファ、余白とバッファの関係 | [ELK Libavoid との接続](routing/libavoid.md#探索用バッファ-adr-0006-決定6adr-0007-決定5) | `ElkGraphMapper.shapeBufferDistance` / `preExpansion`、`SEARCH_GAP` | `ElkGraphMapperTest`、`LibavoidEdgeRouterTest` (`探索用バッファには接続可ノードの最大余白に0_5を加えた値を明示する`) |
 | ELK の例外の分類 (期限切れと異常終了の区別)、エラーの文言 | [ELK Libavoid との接続](routing/libavoid.md#エラーの種別と文言) | `LibavoidFailureClassifier`、`EndpointValidator`、`RouteValidator` | `LibavoidFailureClassifierTest`、`EndpointValidatorTest`、`LibavoidEdgeRouterIntegrationTest` (`プロセス期限を過ぎるとTIMEOUTになる`) |
 | OSGi 外での初期化、プロセスの起動と破棄 | [ELK Libavoid との接続](routing/libavoid.md#レイアウト呼び出し-elklayoutinvoker)、[公開面](routing/libavoid.md#libavoidedgerouter-の公開面) | `ElkLayoutInvoker.DEFAULT`、`LibavoidEdgeRouter.close` | `LibavoidEdgeRouterTest` (`ELK_Libavoidのクラスが依頼解決されている`、`プロセス期限は設定でき…`) |
-| 再現性 (要求ごとに新規プロセス) | [ELK Libavoid との接続](routing/libavoid.md#libavoidedgerouter-の公開面) | `LibavoidEdgeRouter.route` | `LibavoidEdgeRouterIntegrationTest` (`同一入力を繰り返すと同じ経路になる`、`同一JVMで同じ要求を10回配線すると…`) |
+| 再現性 (試行ごとに新規プロセス) | [ELK Libavoid との接続](routing/libavoid.md#libavoidedgerouter-の公開面) | `LibavoidEdgeRouter.route` / `launch` | `LibavoidEdgeRouterIntegrationTest` (`同一入力を繰り返すと同じ経路になる`、`同一JVMで同じ要求を10回配線すると…`)、`LibavoidEdgeRouterViaIntegrationTest` (`VIAを含む同じ要求を10回配線すると…`、`V12x_…`) |
 
 ### validation (FIXED)
 

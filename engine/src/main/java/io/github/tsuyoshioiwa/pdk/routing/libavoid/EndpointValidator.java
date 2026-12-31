@@ -6,6 +6,7 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
+import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
 import java.util.List;
@@ -57,6 +58,26 @@ final class EndpointValidator {
                     + " " + body + " の " + endpoint.side() + " 辺上にない");
         }
         return Optional.empty();
+    }
+
+    /**
+     * 辺の両端を検証し、不正なら 1 つの理由にまとめる。両端とも不正なら「接続元: … / 接続先: …」の順。
+     * AUTO と VIA で同じ規則で、元の図形だけの索引で判定する (ADR-0012 決定4 の手順 1。仮想要素を加える前に
+     * 行うので、元の図形にない ID への参照が仮想要素の受け先になることはない)。
+     *
+     * @param edge      検証する辺
+     * @param nodesById 接続点を持てる図形を ID で引いたもの (元の図形だけ)
+     * @param shapes    元の図形
+     * @return 不正な場合だけその理由。正しい場合は空
+     */
+    static Optional<String> validateEdge(RouteRequest edge, Map<NodeId, Node> nodesById,
+            List<? extends RoutingShape> shapes) {
+        Optional<String> source = validate(edge.source(), nodesById, shapes);
+        Optional<String> target = validate(edge.target(), nodesById, shapes);
+        if (source.isPresent() && target.isPresent()) {
+            return Optional.of("接続元: " + source.get() + " / 接続先: " + target.get());
+        }
+        return source.isPresent() ? Optional.of("接続元: " + source.get()) : target.map(t -> "接続先: " + t);
     }
 
     /** 接続点を持てる図形の中に ID がないときの理由。接続できない禁止領域の ID か、どこにもない ID かを区別する。 */

@@ -1,15 +1,9 @@
 package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 
-import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
-import io.github.tsuyoshioiwa.pdk.routing.Node;
-import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
-import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
-import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
@@ -19,7 +13,6 @@ import org.eclipse.elk.alg.libavoid.server.LibavoidServerPool;
 import org.eclipse.elk.graph.ElkEdge;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +31,7 @@ import java.util.Optional;
  * {@code LayoutMetaDataService.getInstance()} を先に呼ぶ必要がある ({@link ElkLayoutInvoker#DEFAULT} の説明)。
  *
  * <h2>実装上の規則</h2>
- * 実測で決めた 6 つの規則 (要求ごとに新規プロセスで配線する、座標系を {@link #COORDINATE_OFFSET} だけ
+ * 実測で決めた規則 (要求ごとに新規プロセスで配線する、座標系を {@link #COORDINATE_OFFSET} だけ
  * 平行移動する ({@link ElkGraphMapper})、マイクロレイアウトを省く、返った経路を検証する ({@link RouteValidator})、
  * 余白は探索用バッファで表す、固定経路は渡さない (ADR-0003 決定7)) の条件と、守らないときの影響は
  * {@code docs/design/engine/routing/libavoid.md}「守る条件」にまとめている。返った経路の検証は、libavoid が経路を
@@ -46,15 +39,20 @@ import java.util.Optional;
  * とする (その辺だけ)。始点・終点は平行移動から戻したときの丸め誤差を許容誤差内だけ接続点に合わせてから検証する
  * ({@link RouteValidator#snapEndpoints})。
  *
+ * <p>処理は 2 つの層に分ける。このクラスの {@link #launch} は 1 試行 (1 回のプロセス起動) のプロトコル層で、
+ * 変換・起動・プロセスの破棄・ノード不変の確認・応答の形式 (欠落、重複、非有限、非直交) までを担い、失敗は
+ * {@link GraphFailure} として構造化して返す。VIA の展開、復元、再検査、再探索、結果の組み立ては {@link ViaRouting} が
+ * 行う (ADR-0012、ADR-0013)。内部 ID を理由の文字列に埋め込まず、対応表で元に戻してから文字列化する (ADR-0011 決定7)。
+ *
  * <p>失敗の分類は {@link LibavoidFailureClassifier}、接続点の検証は {@link EndpointValidator} による。
  * グラフ全体の失敗では個別の結果を返さない (ADR-0002 決定5)。
  *
  * <p>この実装が返す失敗の種別。グラフ全体は {@link RoutingFailureKind} の 5 種別。辺単位は
- * {@link RouteFailureKind#INVALID_ENDPOINT} (配線の前) と {@link RouteFailureKind#UNSATISFIABLE_CONSTRAINT}
- * (配線の後の検証) の 2 つ。{@link RouteFailureKind#NO_ROUTE} は返さない (ADR-0003 決定3。経路探索の失敗は
- * 障害物を横切る直線として返り、{@code UNSATISFIABLE_CONSTRAINT} として検出される)。
- * {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT} も返さない (現行は経由点の指定を受け付ける手段がない。
- * VIA を扱えない実装がその辺に返す規則は ADR-0012 決定3 で決まっており、本実装には未反映)。
+ * {@link io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind#INVALID_ENDPOINT} (配線の前)、
+ * {@link io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind#UNSATISFIABLE_CONSTRAINT} (起動前の必須点の不成立と
+ * 配線後の検証)、{@link io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind#UNSUPPORTED_CONSTRAINT} (方式の対象外の
+ * 仮想要素・ピン。通常は生成されない) の 3 つ。{@link io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind#NO_ROUTE}
+ * は返さない (ADR-0003 決定3。経路探索の失敗は障害物を横切る直線として返り、{@code UNSATISFIABLE_CONSTRAINT} として検出される)。
  *
  * <p>このクラスはスレッド安全。配線は JVM 内で直列化する (ELK のプロセスプールが静的に共有されるため)。
  * インスタンスは不変で、{@link #close()} は冪等。
@@ -63,7 +61,8 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
 
     /**
      * ELK のグラフ全体に加える平行移動量 (px)。原点のダミーノード (バッファ込みで約 8×8px) から
-     * 内容を離す。結果は平行移動について不変であることを確認している。
+     * 内容を離す。結果は平行移動について不変であることを確認している。VIA の必須点の座標の表現可能性
+     * ({@link CoordinatePrecision}) もこの量で判定する。
      */
     static final double COORDINATE_OFFSET = 1000.0;
 
@@ -94,6 +93,9 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
      * 丸める前の {@link Duration} と経過時間を比べるため、丸められた場合は ELK へ渡す期限と分類に使う期限が
      * 一致しない。
      *
+     * <p>期限は 1 回の外部プロセスの起動から応答までに適用される。VIA の再探索では 1 要求あたり最大 16 回起動し得て、
+     * 各起動に期限が適用される (ADR-0012 決定13)。
+     *
      * @param timeout 1 回の外部プロセスの起動から応答までの期限。{@code route()} の応答時間の上限ではない
      *                (他のスレッドの配線を待つ時間は含まない)
      * @return 期限だけが異なる新しいインスタンス
@@ -104,14 +106,24 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
         return new LibavoidEdgeRouter(invoker, timeout);
     }
 
+    /**
+     * グラフ (図) 単位で配線する。AUTO と VIA を混在させた {@code request.edges()} の各エッジに同じ ID の結果を
+     * ちょうど 1 件、入力と同じ順序で返す。VIA は最大 16 回の起動で再探索する (ADR-0012 決定13)。
+     *
+     * @param request グラフ全体の配線要求
+     * @return エッジごとの結果、またはグラフ全体の失敗。null は返さない
+     * @throws NullPointerException {@code request} が null の場合
+     */
     @Override
     public RoutingResult route(RoutingRequest request) {
         Objects.requireNonNull(request, "request");
         synchronized (LOCK) {
+            // LOCK は route() 全体で保持し、再探索中も解放しない (試行ごとにプロセスを生成・破棄する)
             try {
-                return routeLocked(request);
+                return new ViaRouting(this, request).route();
             } finally {
-                // 再現性のため、要求ごとにプロセスを破棄する。一時ファイルもここで削除される。
+                // 再現性のため、要求ごとにプロセスを破棄する。各試行でも破棄しているが、例外経路でも確実に破棄する。
+                // 一時ファイルもここで削除される。
                 disposePool();
             }
         }
@@ -136,33 +148,26 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
         }
     }
 
-    private RoutingResult routeLocked(RoutingRequest request) {
-        if (request.edges().isEmpty()) {
-            // 外部プロセスを起動せず、結果なしで完了 (ADR-0002 決定5)
-            return new RoutingResult.Completed(List.of());
-        }
-
-        // 接続点を持てる図形だけ。ポートの親はここから引く
-        Map<NodeId, Node> nodesById = request.nodesById();
-        List<RouteRequest> routable = new ArrayList<>();
-        Map<EdgeId, RouteResult> results = new LinkedHashMap<>();
-        for (RouteRequest edge : request.edges()) {
-            Optional<String> problem = endpointProblem(edge, nodesById, request.shapes());
-            if (problem.isPresent()) {
-                results.put(edge.edgeId(),
-                        new RouteResult.Failed(edge.edgeId(), RouteFailureKind.INVALID_ENDPOINT, problem.get()));
-            } else {
-                routable.add(edge);
-            }
-        }
-        if (routable.isEmpty()) {
-            return completed(request, results);
-        }
-
-        // 検証用の禁止領域 (本体 + 余白) は要求について図形ごとに 1 回だけ計算し、全辺で使い回す
-        List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(request.shapes());
-
-        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, routable, COORDINATE_OFFSET);
+    /**
+     * 1 試行の起動 (プロトコル層)。グラフを ELK に渡して 1 回 {@code layout()} を呼び、応答の形式を検査する。
+     * 辺ごとの意味の検証はしない。
+     *
+     * <p>処理順 ({@code docs/design/engine/routing/libavoid.md}「routeLocked の処理順」)。
+     * <ol>
+     *   <li>ELK のグラフに変換し、{@code PROCESS_TIMEOUT} を設定する。</li>
+     *   <li>{@code layout()} を 1 回呼ぶ。{@code RuntimeException} は分類してグラフ全体の失敗にする。
+     *       プロセスは試行 (起動) 単位で破棄する。</li>
+     *   <li>配線の前後でノードとポートの位置・寸法を比べ、変わっていれば {@code PROTOCOL_ERROR}。</li>
+     *   <li>辺の順に経路を読み出す。セクションがない、セクションが 2 つ以上、座標が有限でない、補正前または補正後の
+     *       点列が水平・垂直でないければ、グラフ全体の {@code PROTOCOL_ERROR} として返す (その時点で打ち切り)。</li>
+     * </ol>
+     *
+     * @param shapes 元の図形。探索用バッファはここだけから計算する
+     * @param graph  この試行で送る仮想要素と辺
+     * @return 送った辺ごとの経路、または構造化したグラフ全体の失敗
+     */
+    LaunchResult launch(List<? extends RoutingShape> shapes, ViaPlan.Graph graph) {
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(shapes, graph.dummies(), graph.edges(), COORDINATE_OFFSET);
         mapped.root().setProperty(LibavoidOptions.PROCESS_TIMEOUT, timeoutMillis());
 
         long start = System.nanoTime();
@@ -172,78 +177,47 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
             Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
             LibavoidFailureClassifier.Outcome outcome =
                     LibavoidFailureClassifier.classify(failure, elapsed, processTimeout);
-            return new RoutingResult.Failed(outcome.kind(), outcome.reason());
+            return new LaunchResult.Failed(new GraphFailure.Process(outcome.kind(), outcome.reason()));
+        } finally {
+            // 試行 (起動) 単位で破棄する。試行間で再利用すると同一入力から異なる経路が返ることがある (ADR-0003 決定1、ADR-0005)
+            disposePool();
         }
 
-        Optional<String> moved = mapped.beforeLayout()
+        Optional<ElkGraphMapper.Moved> moved = mapped.beforeLayout()
                 .differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root()));
         if (moved.isPresent()) {
-            return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
-                    "配線エンジンがノードの位置・寸法を変更した: " + moved.get());
+            return new LaunchResult.Failed(new GraphFailure.Moved(moved.get().node(), moved.get().detail()));
         }
 
-        for (RouteRequest edge : routable) {
+        Map<EdgeId, RoutePair> routes = new LinkedHashMap<>();
+        for (RouteRequest edge : graph.edges()) {
             ElkEdge elkEdge = mapped.edges().get(edge.edgeId());
-            Optional<Polyline> route;
+            ElkGraphMapper.RouteRead read;
             try {
-                route = ElkGraphMapper.readRoute(elkEdge, COORDINATE_OFFSET);
+                read = ElkGraphMapper.readRoute(elkEdge, COORDINATE_OFFSET);
             } catch (IllegalArgumentException invalidCoordinate) {
-                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
-                        "エッジ " + edge.edgeId().value() + " の経路に有限でない座標が含まれる: " + invalidCoordinate.getMessage());
+                return new LaunchResult.Failed(new GraphFailure.NonFinite(edge.edgeId(), invalidCoordinate.getMessage()));
             }
-            if (route.isEmpty()) {
+            if (read instanceof ElkGraphMapper.RouteRead.Missing) {
                 // server は全コネクタを必ず出力する。欠落は経路探索失敗ではなく、アダプターかプロトコルの問題
-                return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
-                        "応答にエッジ " + edge.edgeId().value() + " の経路がない");
+                return new LaunchResult.Failed(new GraphFailure.MissingRoute(edge.edgeId()));
             }
-            Polyline raw = route.get();
+            if (read instanceof ElkGraphMapper.RouteRead.Duplicated duplicated) {
+                return new LaunchResult.Failed(new GraphFailure.DuplicatedRoute(edge.edgeId(), duplicated.sections()));
+            }
+            Polyline raw = ((ElkGraphMapper.RouteRead.Present) read).route();
             if (!raw.isOrthogonal()) {
                 // 端点の補正で隠さない。非直交の応答は補正の前にグラフ全体の失敗にする。
-                return nonOrthogonal(edge.edgeId(), raw.points());
+                return new LaunchResult.Failed(new GraphFailure.NonOrthogonal(edge.edgeId(), raw.points()));
             }
             // 平行移動から戻した端点の丸め誤差を接続点に合わせる
-            Polyline polyline = RouteValidator.snapEndpoints(edge, raw);
-            if (!polyline.isOrthogonal()) {
-                return nonOrthogonal(edge.edgeId(), polyline.points());
+            Polyline snapped = RouteValidator.snapEndpoints(edge, raw);
+            if (!snapped.isOrthogonal()) {
+                return new LaunchResult.Failed(new GraphFailure.NonOrthogonal(edge.edgeId(), snapped.points()));
             }
-            Optional<String> violation = RouteValidator.validate(edge, polyline, areas);
-            if (violation.isPresent()) {
-                results.put(edge.edgeId(), new RouteResult.Failed(
-                        edge.edgeId(), RouteFailureKind.UNSATISFIABLE_CONSTRAINT, violation.get()));
-            } else {
-                results.put(edge.edgeId(), new RouteResult.Routed(edge.edgeId(), polyline));
-            }
+            routes.put(edge.edgeId(), new RoutePair(raw, snapped));
         }
-        return completed(request, results);
-    }
-
-    /** 結果を入力の辺の順序で並べる。応答の並びは使わない (ADR-0002 決定5)。 */
-    private static RoutingResult.Completed completed(RoutingRequest request, Map<EdgeId, RouteResult> results) {
-        List<RouteResult> ordered = new ArrayList<>(request.edges().size());
-        for (RouteRequest edge : request.edges()) {
-            RouteResult result = results.get(edge.edgeId());
-            if (result == null) {
-                throw new IllegalStateException("no result for edge " + edge.edgeId().value());
-            }
-            ordered.add(result);
-        }
-        return new RoutingResult.Completed(ordered);
-    }
-
-    /** 水平・垂直でない経路は、配線エンジンとの約束が守られていないことを示すのでグラフ全体の失敗にする。 */
-    private static RoutingResult.Failed nonOrthogonal(EdgeId edgeId, List<Point> points) {
-        return new RoutingResult.Failed(RoutingFailureKind.PROTOCOL_ERROR,
-                "エッジ " + edgeId.value() + " の経路が水平・垂直でない: " + points);
-    }
-
-    private static Optional<String> endpointProblem(RouteRequest edge, Map<NodeId, Node> nodesById,
-            List<? extends RoutingShape> shapes) {
-        Optional<String> source = EndpointValidator.validate(edge.source(), nodesById, shapes);
-        Optional<String> target = EndpointValidator.validate(edge.target(), nodesById, shapes);
-        if (source.isPresent() && target.isPresent()) {
-            return Optional.of("接続元: " + source.get() + " / 接続先: " + target.get());
-        }
-        return source.isPresent() ? Optional.of("接続元: " + source.get()) : target.map(t -> "接続先: " + t);
+        return new LaunchResult.Launched(routes);
     }
 
     private int timeoutMillis() {

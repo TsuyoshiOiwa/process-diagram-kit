@@ -3,20 +3,20 @@ package io.github.tsuyoshioiwa.pdk.routing;
 /**
  * グラフ単位で自動配線を行う。確定済みのノードは動かさない。
  *
- * <p>配線方式は3つに分け、このインターフェースが担うのは自動配線 (AUTO) だけである
- * (ADR-0002)。現行実装は AUTO のみに対応する。
+ * <p>配線方式は3つに分け、このインターフェースが担うのは自動配線 (AUTO と VIA) である
+ * (ADR-0002、ADR-0012 決定1・3)。routing には方式を切り替える引数もメソッドもなく、
+ * {@link RouteRequest#viaPoints()} が空かどうかだけで区別する。
  * <ul>
  *   <li>AUTO -- 利用者は接続元・接続先を指定し、全経路を決める。このインターフェースの仕事。</li>
- *   <li>VIA -- 利用者が必須通過点を指定し、通過点間を自動配線する。このインターフェースが担当することが
- *       決定している (ADR-0012・0013) が、本番実装には未反映。現行の {@link RouteRequest} は経由点を保持できず、
- *       経由点の指定された辺に {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT UNSUPPORTED_CONSTRAINT} を
- *       返す手段もない。</li>
+ *   <li>VIA -- 利用者が必須通過点を指定し、通過点間を自動配線する。このインターフェースの仕事。
+ *       VIA を扱えない実装は、必須点の指定されたエッジに
+ *       {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT UNSUPPORTED_CONSTRAINT} を返せばよい。</li>
  *   <li>FIXED -- 利用者が全折れ点を指定する。自動配線の対象外で、{@link FixedRoute} として渡す。
  *       設計上は他の辺の回避対象 (ADR-0002 決定10) だが、現行の {@code LibavoidEdgeRouter} は配線に使わない
  *       (ADR-0003 決定7)。</li>
  * </ul>
  *
- * <p>実装の規則 (ADR-0002)。
+ * <p>実装の規則 (ADR-0002 決定5、ADR-0003 決定2)。
  * <ul>
  *   <li>入力のノード座標・寸法を変更しない。</li>
  *   <li>{@link RoutingResult.Completed} を返す場合、入力 {@code edges} の各エッジについて同じIDの結果をちょうど1件、
@@ -30,7 +30,7 @@ package io.github.tsuyoshioiwa.pdk.routing;
 public interface EdgeRouter {
 
     /**
-     * グラフに含まれる自動配線のエッジをまとめて配線する。
+     * グラフに含まれる自動配線のエッジ (AUTO と VIA) をまとめて配線する。
      *
      * @param request グラフ全体の配線要求
      * @return エッジごとの結果、またはグラフ全体の失敗。null は返さない

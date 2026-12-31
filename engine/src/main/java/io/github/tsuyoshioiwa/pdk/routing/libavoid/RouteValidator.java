@@ -57,6 +57,7 @@ final class RouteValidator {
      * 経路を検証する。始点・終点が接続点に一致すること、禁止領域の内部を通らないこと (出口規則で許容される
      * 区間を除く)、接続方向に合っていることを確認する。長さ 0 でない区間が一つもない経路は、向きを判定できないので
      * 「長さのある区間がない」ことを理由に返す (始点と終点が一致する自己ループなど、端点の一致だけでは弾けない)。
+     * AUTO の辺と、連結後の VIA の経路 (元の辺・元の図形で) に使う。
      *
      * @param edge      依頼した辺
      * @param route     返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
@@ -65,12 +66,7 @@ final class RouteValidator {
      */
     static Optional<String> validate(RouteRequest edge, Polyline route, List<RouteConstraints.ForbiddenArea> areas) {
         List<String> violations = new ArrayList<>(4);
-        if (!edge.source().matches(route.start())) {
-            violations.add("始点 " + route.start() + " が接続元 " + edge.source().position() + " に一致しない");
-        }
-        if (!edge.target().matches(route.end())) {
-            violations.add("終点 " + route.end() + " が接続先 " + edge.target().position() + " に一致しない");
-        }
+        violations.addAll(endpointViolations(edge, route));
         RouteConstraints.Violations found = RouteConstraints.check(edge, route, areas);
         for (RouteConstraints.DirectionViolation direction : found.directions()) {
             violations.add(describe(edge, direction));
@@ -82,6 +78,37 @@ final class RouteValidator {
             violations.add("経路が障害物の内部を通る: " + found.crossedIds());
         }
         return violations.isEmpty() ? Optional.empty() : Optional.of(String.join(" / ", violations));
+    }
+
+    /**
+     * VIA の区間 (分割辺) の局所検査 (ADR-0012 決定10、ADR-0013 決定2)。両端がその区間のポートに一致することと、
+     * 長さ 0 でない区間があることだけを見る。禁止領域・出口規則・接続方向は見ない。区間単位で {@link #validate} を
+     * 使うと、接続元の余白の帯の中から始まる第 2 区間 (V07 の (102,110)) を誤って侵入にするためである。
+     * 理由の文言は AUTO と同じ ({@link #NO_EFFECTIVE_SEGMENT}、始点・終点の不一致)。
+     *
+     * @param segment 区間 (内部 ID の辺。両端は元の接続点か仮想要素のピン)
+     * @param route   返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
+     * @return 違反している場合だけその理由。制約を満たしていれば空
+     */
+    static Optional<String> validateSegment(RouteRequest segment, Polyline route) {
+        List<String> violations = endpointViolations(segment, route);
+        if (route.segments().stream().noneMatch(segment1 -> segment1.from().x() != segment1.to().x()
+                || segment1.from().y() != segment1.to().y())) {
+            violations.add(NO_EFFECTIVE_SEGMENT);
+        }
+        return violations.isEmpty() ? Optional.empty() : Optional.of(String.join(" / ", violations));
+    }
+
+    /** 始点・終点が接続点に一致しないことの理由。接続元、接続先の順。 */
+    private static List<String> endpointViolations(RouteRequest edge, Polyline route) {
+        List<String> violations = new ArrayList<>(2);
+        if (!edge.source().matches(route.start())) {
+            violations.add("始点 " + route.start() + " が接続元 " + edge.source().position() + " に一致しない");
+        }
+        if (!edge.target().matches(route.end())) {
+            violations.add("終点 " + route.end() + " が接続先 " + edge.target().position() + " に一致しない");
+        }
+        return violations;
     }
 
     /** 接続方向の違反の理由。どちらの端で、指定された向きと、実際に進んだ向きを出す。 */

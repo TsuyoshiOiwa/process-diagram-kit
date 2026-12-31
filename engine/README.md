@@ -57,15 +57,15 @@ CLI以外からも同じ処理を呼べるよう、applicationは終了コード
 
 layout 側の要件として、ラベルは文字列の送り幅とベースライン基準の描画領域を区別する。layoutが描画領域を計測し、routingには本体と余白を別に渡す (ADR-0006)。余白を禁止領域に加える場所、`Node` と `Obstacle` の型分離、固定経路の扱い (現行の `LibavoidEdgeRouter` は `fixedRoutes` を配線に使わない。ADR-0003 決定7) は [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「図形」「固定経路」に書いた。
 
-配線方式ごとの処理は application が振り分ける (ADR-0002 決定10)。routing は AUTO だけを受け持つ。ADR-0012 は VIA を routing が受け持つことを決めた (下記「VIA の設計 (11)」。実装は 12)。
+配線方式ごとの処理は application が振り分ける (ADR-0002 決定10)。routing は AUTO と VIA を受け持つ (`RouteRequest` の `viaPoints` が空かどうかで区別。ADR-0012。実装は下記「VIA の実装 (12)」)。
 
 | 方式 | diagram の点列 | applicationの処理 | 自動配線との関係 |
 |---|---|---|---|
 | AUTO | なし (接続方向は任意) | 解決済みの接続点 (座標と向き) を渡す | `edges` に含める |
-| VIA | 必須通過点 | 現行は未実装 (`RouteRequest` は経由点を持たない)。ADR-0012 では `RouteRequest` の `viaPoints` に点列を入れて AUTO と同じ `edges` に渡す (実装は 12) | 必須通過点をハード制約とする。通過できない場合はその辺だけの失敗 (`UNSATISFIABLE_CONSTRAINT`) |
+| VIA | 必須通過点 | `RouteRequest` の `viaPoints` に点列 (図全体の座標系、通過する順序) を入れて AUTO と同じ `edges` に渡す。成功時の警告 (`Routed.warnings()`) を validation と Scene へ渡す (両層は未着手) | 必須通過点をハード制約とする。通過できない場合はその辺だけの失敗 (`UNSATISFIABLE_CONSTRAINT`)。正の長さの自己重複は方向候補を変えて再探索する (最大 16 起動) |
 | FIXED | 全折れ点 | 固定経路を検査し、変更せずSceneへ渡す | `fixedRoutes` に含め、`edges` から除く (現行の `LibavoidEdgeRouter` は回避に使わない。ADR-0003 決定7) |
 
-現行の VIA は未実装である。設計 (ADR-0012・0013) と現行実装の区別、旧設計 (ADR-0002 決定10 の application による未対応判定は一度も本番実装されていない) は [配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「1.4 対応状況」「3.1 配線方式の扱い」に書いた。FIXED の検査は validation、Scene への渡し方は application が担い (未着手)、routing は固定経路を変更しない。
+VIA の契約と現行実装は [配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「3.1 配線方式の扱い」、実装は [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) に書いた。旧設計 (ADR-0002 決定10 の application による未対応判定) は一度も本番実装されていない。FIXED の検査は validation、Scene への渡し方は application が担い (未着手)、routing は固定経路を変更しない。
 
 ### 結果を描画し、問題を説明する
 
@@ -134,7 +134,7 @@ flowchart TD
 
 ## 6. 現在の実装状況 (2026-12-30)
 
-フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。VIA (必須通過点) の実現性は 2026-12-29 に実プロセスで調査した (設計は未採用。試作はテスト用の範囲。下記「VIA の実現性の調査 (09)」、結果書 `docs/plans/09-via-review.md`)。その検証 (09a。通過順判定器の誤受理の修正、縦方向と水平・垂直の混在、方向規則・座標の桁数・自己重複の 3 点の推奨案、混在時の失敗の切り分け) も同日に行った (下記「VIA の適用範囲の検証 (09a)」、結果書 `docs/plans/09a-via-review.md`)。09a のレビューが見つけた試作の不具合 (微小な斜線の自己重複、符号付きゼロによる通過回数、AUTO と VIA の交互順、生成 ID の衝突) は 2026-12-30 に修正した (下記「VIA の試作の修正 (09b)」、結果書 `docs/plans/09b-via-review.md`)。そのレビューが見つけた「元の図形にない ID への端点参照が仮想ノード追加後の検査を通る」問題も同日に修正し、ID の契約差 (図形と辺の同名) を記録した (下記「VIA 試作の端点参照の検証 (09c)」、結果書 `docs/plans/09c-via-review.md`)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。ID の名前空間・予約語・内部 ID の契約は 2026-12-30 に決めた (`docs/adr/0011-id-policy.md`、下記「ID の採番・名前空間・互換性 (10)」)。これは設計判断の記録で、本番コードは変わっていない。現行の `RoutingRequest` の受理範囲はそのまま。試作 `ViaCandidateA` の予約を契約に合わせる変更と受入試験は 12 (本実装) で行う。VIA の正式仕様 (公開契約、起動前検査、展開と方向規則、座標の許容範囲、再探索の起動数上限、警告の保持) は 2026-12-30 に決めた (`docs/adr/0012-via-routing.md`、下記「VIA の設計 (11)」、結果書 `docs/plans/11-via-design-review.md`)。これも設計判断の記録で、本番コードは変わっていない。コミット後の第 3 回レビューでは、再探索の前進 (試行の前に候補を進める)、非直交の応答の分類 (グラフ全体)、最良試行の診断 (公開した試行の結果と辺ごとの回数)、保護 VIA 辺の退行を `docs/adr/0013-via-routing.md` (ADR-0013。差分のみ) で改訂した (下記「VIA の設計 (11)」)。本番コードは変わっていない。実装は 12。
+フェーズ1 (geometry / routing) の配線を実装し、固定ノード間の直交配線を ELK Libavoid で通した段階。返却経路の検証まで含めて試験している。配線以外のパッケージ (layout、scene、render、diagram、registry、process、application、cli) は未着手。validation は FIXED の固定経路の配線前検査だけを実装した (2026-12-29、ADR-0009。下記「固定経路の検査 (08)」)。その改善 (角のポートと明示方向、重大度の一元化、辺ごとの結果、検査処理の分割) は 2026-12-29 に実装した (ADR-0010。下記「固定経路の検査の改善 (08a)」)。VIA (必須通過点) の実現性は 2026-12-29 に実プロセスで調査した (設計は未採用。試作はテスト用の範囲。下記「VIA の実現性の調査 (09)」、結果書 `docs/plans/09-via-review.md`)。その検証 (09a。通過順判定器の誤受理の修正、縦方向と水平・垂直の混在、方向規則・座標の桁数・自己重複の 3 点の推奨案、混在時の失敗の切り分け) も同日に行った (下記「VIA の適用範囲の検証 (09a)」、結果書 `docs/plans/09a-via-review.md`)。09a のレビューが見つけた試作の不具合 (微小な斜線の自己重複、符号付きゼロによる通過回数、AUTO と VIA の交互順、生成 ID の衝突) は 2026-12-30 に修正した (下記「VIA の試作の修正 (09b)」、結果書 `docs/plans/09b-via-review.md`)。そのレビューが見つけた「元の図形にない ID への端点参照が仮想ノード追加後の検査を通る」問題も同日に修正し、ID の契約差 (図形と辺の同名) を記録した (下記「VIA 試作の端点参照の検証 (09c)」、結果書 `docs/plans/09c-via-review.md`)。実測に基づく判断は `docs/adr/0003-java-diagram-engine.md` (端点の補正は `docs/adr/0004-java-diagram-engine.md`、再現性の検証範囲の訂正は `docs/adr/0005-java-diagram-engine.md`)。障害物の型と余白の設計判断は `docs/adr/0006-java-diagram-engine.md` で、図形の型分離 (`RoutingShape` / `Node` / `Obstacle`)、本体と余白の分離、出口規則と接続方向の検証 (`RouteConstraints`)、探索用バッファは 2026-12-28 に実装した (実装記録は `docs/adr/0007-java-diagram-engine.md`、計画 `docs/plans/07-obstacle-implementation.md`)。そのレビューで見つかった `RouteConstraints` の誤受理 2 件 (有効な区間がない経路、同じノードの両端での余白内の折り返し) は 2026-12-29 に修正した (`docs/adr/0008-java-diagram-engine.md`、計画 `docs/plans/07a-route-constraints-fix.md`)。ID の名前空間・予約語・内部 ID の契約は 2026-12-30 に決めた (`docs/adr/0011-id-policy.md`、下記「ID の採番・名前空間・互換性 (10)」)。これは設計判断の記録で、本番コードは変わっていない。現行の `RoutingRequest` の受理範囲はそのまま。試作 `ViaCandidateA` の予約を契約に合わせる変更と受入試験は 12 (本実装) で行う。VIA の正式仕様 (公開契約、起動前検査、展開と方向規則、座標の許容範囲、再探索の起動数上限、警告の保持) は 2026-12-30 に決めた (`docs/adr/0012-via-routing.md`、下記「VIA の設計 (11)」、結果書 `docs/plans/11-via-design-review.md`)。これも設計判断の記録で、本番コードは変わっていない。コミット後の第 3 回レビューでは、再探索の前進 (試行の前に候補を進める)、非直交の応答の分類 (グラフ全体)、最良試行の診断 (公開した試行の結果と辺ごとの回数)、保護 VIA 辺の退行を `docs/adr/0013-via-routing.md` (ADR-0013。差分のみ) で改訂した (下記「VIA の設計 (11)」)。本番コードは変わっていない。VIA (必須通過点) を ADR-0011・0012・0013 に従って本番コードに実装した (2026-12-31。下記「VIA の実装 (12)」、結果書 `docs/plans/12-via-review.md`)。
 
 - Maven 座標は groupId `io.github.tsuyoshioiwa`、artifactId `pdk-engine`、version `0.1.0-SNAPSHOT`。ルートパッケージは `io.github.tsuyoshioiwa.pdk`。
 - 作成済みのクラスは次のとおり。ADR-0001 の開発順序に従い、他のパッケージは必要になった段階で追加する (空ディレクトリは Git に現れない)。
@@ -142,9 +142,10 @@ flowchart TD
 | パッケージ | クラス | 状況 |
 |---|---|---|
 | `geometry` | `Point`、`Rect`、`Polyline`、`Side`、`Segment`、`Intersections` | 座標値の検証、`right()` / `bottom()` / `expand()` / `contains()`、`isOrthogonal()`、`segments()`。`Intersections.crossesInterior` は線分 (または折れ線) が矩形の内部を通るかだけを判定し、境界に触れるだけなら交差としない |
-| `routing` | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`Endpoint`、`RoutingShape`、`Node`、`Obstacle`、`RouteConstraints`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` | 入出力の型を実装。`EdgeRouter` は `RoutingResult route(RoutingRequest)`。結果は sealed interface (`RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`)。図形は sealed interface `RoutingShape` の下に接続できる `Node(NodeId id, Rect body, double margin)` と接続できない `Obstacle(String id, Rect body, double margin)` を置き、`forbidden()` = `body.expand(margin)` を共通の default メソッドにする。`RouteConstraints` は経路の出口規則と接続方向、禁止領域の非通過を判定する (ADR-0006)。`Endpoint` は辺上の判定 `isOnEdge(Rect)` と接続点との一致 `matches(Point)` (許容 `TOLERANCE` = 1e-6) を持ち、AUTO と FIXED で共有する (ADR-0009) |
+| `routing` | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`RouteWarning`、`RouteWarningKind`、`Endpoint`、`RoutingShape`、`Node`、`Obstacle`、`RouteConstraints`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` | 入出力の型を実装。`EdgeRouter` は `RoutingResult route(RoutingRequest)`。結果は sealed interface (`RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`)。`RouteRequest` の第 4 成分 `viaPoints` (空なら AUTO)、`Routed` の第 3 成分 `warnings` (VIA の警告)。図形は sealed interface `RoutingShape` の下に接続できる `Node(NodeId id, Rect body, double margin)` と接続できない `Obstacle(String id, Rect body, double margin)` を置き、`forbidden()` = `body.expand(margin)` を共通の default メソッドにする。`RouteConstraints` は経路の出口規則と接続方向、禁止領域の非通過を判定する (ADR-0006)。`Endpoint` は辺上の判定 `isOnEdge(Rect)` と接続点との一致 `matches(Point)` (許容 `TOLERANCE` = 1e-6) を持ち、AUTO と FIXED で共有する (ADR-0009) |
 | `routing.libavoid` | `LibavoidEdgeRouter` | 実装済み。公開クラス。`AutoCloseable`。`new LibavoidEdgeRouter()` で既定 (プロセス期限 10 秒)、`withProcessTimeout(Duration)` で期限を変える |
-| `routing.libavoid` | `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` | パッケージ私有。ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge`、`KVectorChain`) はここに閉じる。辺上の判定と端点の比較は `Endpoint` に委譲 |
+| `routing.libavoid` | `ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier`、`GraphFailure`、`LaunchResult` | パッケージ私有。ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge`、`KVectorChain`) はここに閉じる。辺上の判定と端点の比較は `Endpoint` に委譲。`LibavoidEdgeRouter.launch` は 1 試行のプロトコル層 (変換、起動、プロセスの破棄、応答の形式)。失敗は `GraphFailure` として構造化して返す |
+| `routing.libavoid` (VIA) | `ViaRouting`、`ViaPreflight`、`ViaPlan`、`IdIssuer`、`ViaDummy`、`ThroughDirection`、`CandidateCursor`、`CoordinatePrecision`、`ViaOrderChecker`、`SelfOverlapAnalyzer` | パッケージ私有 (12)。VIA の起動前検査、展開、内部 ID の対応表、方向候補、復元・再検査、再探索、診断の組み立て。`ViaOrderChecker` と `SelfOverlapAnalyzer` は試作から本番に移した |
 | `validation` | `FixedRouteValidator`、`FixedEdge`、`FixedEnd`、`Diagnostic`、`DiagnosticCode`、`Severity`、`EdgeEnd` | FIXED の固定経路の配線前検査を実装 (ADR-0009、ADR-0010)。`FixedRouteValidator.validate(Request)` が `Result(diagramId, edgeValidations)` を返す。`Result` は入力順の辺ごとの結果 `EdgeValidation(edge, diagnostics)` を集計元にし、`drawable()`、`rejected()`、`hasErrors()`、`diagnostics()`、`diagnosticsFor(EdgeId)` (索引) を導く。重大度は `DiagnosticCode.severity()` からだけ決まる。`FixedEnd.effectiveSide()` は明示方向を優先する。斜線と任意の角度の折れを許容する。`routing.libavoid` に依存せず、ELK を起動しない。SemanticValidator、GeometryValidator は未着手 |
 | `validation` (パッケージ私有) | `FixedEndChecker`、`FixedIntrusionChecker` | 08a で `FixedRouteValidator` から分割 (ADR-0010)。`FixedEndChecker` は接続先の解決、指定辺上の判定 (解決済みの辺と明示方向の両方)、始点・終点の一致、明示方向の矛盾。`FixedIntrusionChecker` は余白からの退出の走査と禁止領域への侵入 |
 
@@ -157,22 +158,22 @@ flowchart TD
 | 配線の内部モデル (ADR-0002)。配線方式は AUTO / VIA / FIXED の3つで、初期実装は AUTO と FIXED のみ。失敗はグラフ全体 (`RoutingFailureKind`: `EXECUTABLE_MISSING` / `START_FAILED` / `TIMEOUT` / `ABNORMAL_EXIT` / `PROTOCOL_ERROR`) とエッジ単位 (`RouteFailureKind`: `NO_ROUTE` / `INVALID_ENDPOINT` / `UNSATISFIABLE_CONSTRAINT` / `UNSUPPORTED_CONSTRAINT`) に分ける。内部モデルを libavoid-server のプロトコル仕様に引きずらない | [配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「1.4 対応状況」「5. エラー仕様」、[配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「エラーの種別と文言」 | `RoutingResultTest` (`失敗の種別は発生単位で分かれている`) |
 | `RoutingRequest` の構築時検査。null のリストと要素、空白のID、重複する図形ID (`Node` と `Obstacle` をまたぐ)、`edges` 内と `fixedRoutes` 内の重複するエッジID、両方に含まれるエッジIDを拒否し、メッセージで発生箇所を区別する。リストは不変コピーを持つ。エッジの接続点が正しいかはここでは判定せず、配線処理が `INVALID_ENDPOINT` として返す。図形と辺は別々の名前空間で、予約語はない (ADR-0011 決定1〜4、下記「ID の採番・名前空間・互換性 (10)」) | [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「要求」 | `RoutingRequestTest` (`重複するノードIDを拒否する`、`空白のIDとnullを拒否する`)、`RoutingShapeTest` |
 | 結果の契約 (ADR-0002 決定5)。`RoutingResult.Completed` のときだけ、入力 `edges` の各エッジに同じIDの `RouteResult` をちょうど1件、入力と同じ順序で返す。応答にエッジが欠落していても成功扱いにしない (`PROTOCOL_ERROR`)。`Failed` では個別の結果を返さない。`edges` が空なら外部プロセスを起動せず、結果なしで返す。実装は応答からではなく入力の辺一覧から結果を組み立てる | [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「配線の単位」「結果」、[ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「`routeLocked` の処理順」 | `LibavoidEdgeRouterTest` (`結果は入力の辺の順序で1件ずつ返す`)、`LibavoidEdgeRouterIntegrationTest` (`エッジの入力順を入れ替えても辺ごとの経路は同じ`) |
-| VIA は未実装である。`RouteRequest` は経由点を持たず、`LibavoidEdgeRouter` は `UNSUPPORTED_CONSTRAINT` を返さない (経由点の指定を受け付ける手段がない)。application は未着手 (実装は 12。下記「VIA の設計 (11)」) | [配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「1.4 対応状況」「3.1 配線方式の扱い」、[配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」 | 本番に試験はない (試作は `src/test` の `ViaMixedSpikeTest` など) |
+| VIA (ADR-0011・0012・0013、下記「VIA の実装 (12)」)。`RouteRequest` の `viaPoints` が空でない辺を AUTO と同じ `edges` で配線する。起動前検査 (元の図形だけで端点 → 必須点 → 座標 → 方式未対応、1 辺 1 理由)、A-line への展開と内部 ID の対応表、区間の局所検査と連結後の検証 (元の辺・元の図形)、通過順、自己重複 (正の長さの重複は最大 16 起動の再探索、点接触・自己交差・再訪は警告)。結果は入力順で 1 辺 1 結果。グラフ全体の失敗では個別結果を返さない。理由に内部 ID と別名を出さない | [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) の「契約」「処理」「守る条件」「エラーの種別と文言」、[配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「3.1 配線方式の扱い」「3.2 要求の組み立て方」「4.2 経路の保証範囲」 | `RouteRequestTest`、`ViaPreflightTest`、`ViaPlanTest`、`ThroughDirectionTest`、`IdIssuerTest`、`LibavoidEdgeRouterViaTest` (模擬)、`LibavoidEdgeRouterViaIntegrationTest` (実プロセス)、`ViaOrderCheckerTest`、`SelfOverlapAnalyzerTest` |
 | 図形の型分離と余白 (ADR-0006 決定1〜3、実装 `docs/adr/0007-java-diagram-engine.md`)。`Node` と `Obstacle` を1つのリストで渡し、本体 `body` と余白 `margin` を別に持つ。禁止領域は `forbidden()` の 1 箇所で計算する。`Endpoint.nodeId` が解決するのは `Node` だけ | [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「図形」「接続点」、[座標と経路の値](../docs/design/engine/geometry.md) の `Rect` | `RoutingShapeTest`、`EndpointValidatorTest`、`EndpointTest` |
 | 経路の検証 (ADR-0006 決定4・5)。判定は `routing.RouteConstraints` に置き、`routing.libavoid.RouteValidator` がエッジ単位の `UNSATISFIABLE_CONSTRAINT` の理由に組み立てる。接続方向、出口規則、有効な区間がない経路 (07a で修正、ADR-0008)、理由の並び | [経路の検証](../docs/design/engine/routing/constraints.md) の「判定の規則」「自己ループと直接接続」、[ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「経路の検証」「エラーの種別と文言」 | `RouteConstraintsTest`、`LibavoidEdgeRouterTest` |
 | 探索用バッファ (ADR-0006 決定6)。libavoid には接続可ノードは本体を渡し、`shapeBufferDistance` には接続可ノードの「余白 + 0.5」の最大値を明示する。接続できない禁止領域は「余白 + 0.5 − バッファ」が正のときだけ事前拡張して渡す。PDK の検証はすべての図形で `forbidden()` を使う | [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「探索用バッファ」「守る条件」 | `ElkGraphMapperTest`、`LibavoidEdgeRouterTest` (`探索用バッファには接続可ノードの最大余白に0_5を加えた値を明示する`) |
 
 ### LibavoidEdgeRouter の処理
 
-処理順は設計書に移した。番号付きの説明 (10 ステップ。端点補正の前後の直交検査と「結果を入力順に並べる」を分けた現行の正) は [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「`routeLocked` の処理順」、フローチャートは [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「AUTO の処理フロー」「辺ごとの読み出しと検証」。変更時に守る条件は両設計書の「守る条件」。実測の根拠は下記「ELK Libavoid とネイティブ実行ファイル」の「連携方式」「ELK のグラフへの変換で確認した事実」「座標の平行移動による端点の丸め誤差」「再現性」「固定経路」。
+処理順は設計書に移した。番号付きの説明は [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の「`launch` の処理順 (プロトコル層)」(変換、起動、プロセスの破棄、ノード不変の確認、応答の形式) と [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) の「処理」(起動前検査、復元・再検査、再探索)、フローチャートは [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「AUTO の処理フロー」「辺ごとの読み出しと検証」と [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) の「全体の流れ」。変更時に守る条件は両設計書の「守る条件」。実測の根拠は下記「ELK Libavoid とネイティブ実行ファイル」の「連携方式」「ELK のグラフへの変換で確認した事実」「座標の平行移動による端点の丸め誤差」「再現性」「固定経路」。
 
 ### 決定済みで未実装の仕様 (ADR-0002)
 
-ADR-0002 の決定のうち、本番コードにまだ反映されていないもの。現行の形 (ADR-0012・0013 による改訂を含む) は設計書に書いた。ここには ADR-0002 からの改訂の経緯だけを残す (実装は 12)。
+ADR-0002 の決定のうち、本番コードにまだ反映されていないもの。現行の形 (ADR-0012・0013 による改訂を含む) は設計書に書いた。ここには ADR-0002 からの改訂の経緯だけを残す (VIA は 12 で実装した)。
 
 - 配線方式の振り分け (決定10)。application が行い、routing は AUTO だけを受け持つ。固定経路の「極力回避」は server プロトコルで表現できなかったため、初期実装では `fixedRoutes` を配線に渡さない (ADR-0003 決定7、下記「固定経路」)。VIA を application が `UNSUPPORTED_CONSTRAINT` として集約する部分は ADR-0012 が改訂し、VIA を扱えない `EdgeRouter` 実装だけがその辺に返すことになった (一度も本番実装されていない)。現行の契約は [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「責務と境界」「エラーの種別と文言」、[配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「1.4 対応状況」「3.1 配線方式の扱い」。
 - 事前診断の保持 (決定5)。`RoutingResult.Failed` は個別結果を持たない。application が routing の呼び出し前に検出した診断 (VIA の未対応など) は、routing がグラフ全体の `Failed` を返した場合でも捨てない。routing の内側で検出した起動前拒否 (ADR-0012) はこれに含められない (application は知り得ない)。規則は [配線の入出力と公開契約](../docs/design/engine/routing/contract.md) の「結果」と [配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「4.1 結果の受け取り方」。
-- VIA の実装 (決定2)。ADR-0002 では「内部モデルにおける制約の表現方法と、配線エンジンへの変換方法は PoC の結果を踏まえて決定する」だった。ADR-0012・0013 で決めた (下記「VIA の設計 (11)」)。実装時の決定は [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」。
+- VIA の実装 (決定2)。ADR-0002 では「内部モデルにおける制約の表現方法と、配線エンジンへの変換方法は PoC の結果を踏まえて決定する」だった。ADR-0012・0013 で決め (下記「VIA の設計 (11)」)、12 で実装した (下記「VIA の実装 (12)」、[必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md))。
 
 ### 確認済み環境
 
@@ -198,7 +199,7 @@ mvn -f engine/pom.xml test -Dgroups=integration       # 結合試験クラスだ
 mvn -f engine/pom.xml test -DexcludedGroups=integration  # 結合試験を除く (プロセスを起動できない環境)
 ```
 
-結合試験は `@Tag("integration")` が付いた 4 クラス (`LibavoidEdgeRouterIntegrationTest`、`ViaFeasibilitySpikeTest`、`ViaVerificationSpikeTest`、`ViaMixedSpikeTest`。後の 3 つは VIA の試作を実プロセスに渡す試験)。`LibavoidEdgeRouterIntegrationTest` にはプロセスを起動しない試験が 2 件含まれる (「試験結果」参照)。生成物は `engine/target/` (Git 管理外)。試験結果は `engine/target/surefire-reports/`。`test` / `verify` は削除したソースの古いレポートを消さないので、試験件数を数えるときは `mvn -f engine/pom.xml clean verify` を実行してから確認する。結合試験のレポートには各ケースの経路と性能測定の標準出力が残る。
+結合試験は `@Tag("integration")` が付いた 5 クラス (`LibavoidEdgeRouterIntegrationTest`、`LibavoidEdgeRouterViaIntegrationTest`、`ViaFeasibilitySpikeTest`、`ViaVerificationSpikeTest`、`ViaMixedSpikeTest`。後の 3 つは VIA の試作を実プロセスに渡す試験)。`LibavoidEdgeRouterIntegrationTest` にはプロセスを起動しない試験が 2 件含まれる (「試験結果」参照)。生成物は `engine/target/` (Git 管理外)。試験結果は `engine/target/surefire-reports/`。`test` / `verify` は削除したソースの古いレポートを消さないので、試験件数を数えるときは `mvn -f engine/pom.xml clean verify` を実行してから確認する。結合試験のレポートには各ケースの経路と性能測定の標準出力が残る。
 
 ### ELK Libavoid とネイティブ実行ファイル
 
@@ -630,19 +631,78 @@ VIA の必須通過点を現行の ELK Libavoid (0.12.2、libavoid-server v0.3.1
 
 VIA (必須通過点) の正式仕様と配線方式を `docs/adr/0012-via-routing.md` (ADR-0012) に決めた (同日のレビューで改訂。再探索の対象分類、座標の根拠、候補の逐次生成などを訂正)。コミット後の第 3 回レビューでは決定7・10・13 の一部を `docs/adr/0013-via-routing.md` (ADR-0013。差分のみ) で改訂した (カーソルの契約と前進、区間の局所検査の違反の分類、退行の定義、最良試行の診断)。計画は `docs/plans/11-via-design.md`、API 例・判断表・12 の試験表 (P01〜P11) への期待値・調査の記録・レビューへの対応は `docs/plans/11-via-design-review.md`。ADR-0002 決定2 (VIA は保留) と決定10 (VIA 未対応は application が判定) を改訂する。**本番コード・依存・入力データは変わっていない。** 実装は 12。
 
-**公開契約 (12 で実装)。** `RouteRequest` の `viaPoints` (空なら AUTO。3 引数のコンストラクターは残る)、VIA の意味 (指定した点を指定順に必ず通り、その間を自動配線する。必須点の削除・並べ替え・座標の丸め・補正、失敗時の AUTO への切替をしない)、失敗の 3 分類 (入力不変条件は例外、辺単位は `INVALID_ENDPOINT` / `UNSATISFIABLE_CONSTRAINT` / `UNSUPPORTED_CONSTRAINT`、グラフ全体は既存の 5 種で個別結果を返さない)、成功時の警告 `RouteResult.Routed(edgeId, route, List<RouteWarning> warnings)` は ADR-0012 決定1〜3・14 の本体と、設計書 [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」(決定番号つきの要約)、[配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「3.1 配線方式の扱い」に書いた。警告を validation と Scene へ渡す処理は両層が未実装で、`DiagnosticCode` との対応はそのときに決める。FIXED の検査は変えない。
+**公開契約 (12 で実装)。** `RouteRequest` の `viaPoints` (空なら AUTO。3 引数のコンストラクターは残る)、VIA の意味 (指定した点を指定順に必ず通り、その間を自動配線する。必須点の削除・並べ替え・座標の丸め・補正、失敗時の AUTO への切替をしない)、失敗の 3 分類 (入力不変条件は例外、辺単位は `INVALID_ENDPOINT` / `UNSATISFIABLE_CONSTRAINT` / `UNSUPPORTED_CONSTRAINT`、グラフ全体は既存の 5 種で個別結果を返さない)、成功時の警告 `RouteResult.Routed(edgeId, route, List<RouteWarning> warnings)` は ADR-0012 決定1〜3・14 の本体と、設計書 [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) (11 時点では [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」にあった要約。12 で独立させた)(決定番号つきの要約)、[配線 (routing) の概要](../docs/design/engine/routing/overview.md) の「3.1 配線方式の扱い」に書いた。警告を validation と Scene へ渡す処理は両層が未実装で、`DiagnosticCode` との対応はそのときに決める。FIXED の検査は変えない。
 
 **起動前検査 (仮想ノードを加える前に、元の図形だけ)。** 1 辺 1 理由、順序は 端点 (`INVALID_ENDPOINT`) → 必須点の入力不成立 → 座標の表現可能性 → 方式未対応ピン。拒否した辺の仮想要素・区間は作らず送らない。全辺が拒否なら起動 0 回。必須点の位置ごとの可否 (前の点と同じ地点、終点と同じ地点・始点・終点を途中で通る点、非連続の再訪、第三者の図形の内部、禁止領域の境界上、接続元・接続先の本体の内部、余白の帯の中) の表は ADR-0012 決定4・5 の本体にある (設計書の VIA の章は順序だけを載せる)。実測で確かめたこと: 終点と同じ地点や始点・終点を途中で通る点は位置によらず拒否する (主軸規則の向きでは再検証違反になり、他の向きでは端点を通るループになる。一時試験 Q9)。接続元・接続先のノードの本体の内部の点は、試作では探索後に `[A]` として現れた (一時試験 Q6)。
 
-**展開と方向。** 1 点に仮想要素 1 つ (A-line)、方向は主軸規則、n 点を n+1 区間に分け AUTO と同じグラフで候補 1 回につき 1 起動、内部 ID は ADR-0011 決定6・7。規則は ADR-0012 決定6〜8 と設計書 [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」の展開・方向・送信の行に書いた。
+**展開と方向。** 1 点に仮想要素 1 つ (A-line)、方向は主軸規則、n 点を n+1 区間に分け AUTO と同じグラフで候補 1 回につき 1 起動、内部 ID は ADR-0011 決定6・7。規則は ADR-0012 決定6〜8 と設計書 [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) (11 時点では [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」にあった要約。12 で独立させた)の展開・方向・送信の行に書いた。
 
 **復元と再検査。** 区間番号順に連結して接合を確認し、区間の局所検査と結合後検査に分ける。応答の欠落・重複・非有限・非直交はグラフ全体の `PROTOCOL_ERROR`、長さ 0 のみ・両端不一致は辺単位の `UNSATISFIABLE_CONSTRAINT` (ADR-0013 決定2。現行 `LibavoidEdgeRouter` の AUTO 辺と同じ分類)。区間単位では禁止領域・出口規則・接続方向を見ない (V07)。規則は ADR-0012 決定9・10、ADR-0013 決定2 と同設計書の復元・再検査の行に書いた。
 
 **座標。** 必須点の X・Y が「+1000 の平行移動後に有効 6 桁 (半分は偶数へ) で戻るか」(ずれ ≤ 1e-6) を起動前に判定し、戻らなければ `UNSATISFIABLE_CONSTRAINT` (理由に読み取り後の値とずれ)。例 `60.125 → 1060.125 → 1060.12 → 60.11999999999989 (ずれ 0.005)`。保てる刻みは原座標 −900 〜 0 で 0.001、0 〜 9000 で 0.01 (0.125 は除く)、9000 〜 99000 で 0.1、99000 〜 999000 で 1 (99001 も 99003 も保たれる)、999000 以上は座標の絶対値が 10 倍になるごとに 10 倍 (999000 〜 9999000 で 10。例: 999001 は 999000 に戻る)。ADR-0012 決定11 の「99000 以上は整数」は 999000 までで、それ以上の記載は設計書 [ELK Libavoid との接続](../docs/design/engine/routing/libavoid.md) の備考を参照。丸めは server の出力の 1 回だけである (ELK 0.12.2 は座標を `Double.toString` で書くことを `javap` で確認。入力の丸めはない)。仮想要素の半寸法 (±0.5) を経由するピンの座標も、机上の走査 12,578 点 (桁境界と中間値を含む) と実プロセス 30 点 (水平線・垂直線、99001 等のレビューの反例を含む) で 1 回の丸めの判定と一致した (改訂前の「0.5 は各帯の刻みの整数倍」という根拠は誤りで、撤回した)。判定は方向候補によらない。応答後の検査も残す。AUTO の端点は変えない (既存どおり探索後に不一致で失敗)。座標は丸めない。
 
-**自己重複と再探索。** 規則 (正の長さの重複は再探索の対象で、解消しなければ辺単位の `UNSATISFIABLE_CONSTRAINT`。点接触・自己交差・非連続の再訪は警告。retryTargets / protectedEdges / excludedEdges の 3 分類、退行の定義、カーソルの前進、起動数の上限 16、時間による打ち切りをしないこと、最良試行の公開と辺ごとの診断) は ADR-0012 決定12・13、ADR-0013 決定1・3・4 と設計書 [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」の自己重複・再探索の行と用語の表に書いた。所要時間の目安は実測 (1 辺 7〜12ms、119 辺 23〜55ms/回) の 16 倍で、理論上の上限は約 168 秒 (各起動が期限ぎりまで応答する場合)。実測 (今回の一時試験): 09a で自己重複の出た 3 入力と非連続の再訪は代替 2〜3 (3〜4 起動目) で解消、2 辺の同時失敗は 4 起動で解消、自己重複・出口規則違反・成功の混在も 4 起動で採用できた (対象外の失敗辺は採用を妨げない)。退行・候補なし・上限到達、VIA の保護辺の自己重複による退行 (R3)、再探索対象が別の理由で失敗する場合 (R1)、辺ごとの試行回数 (R2) は脚本化した追跡で確認した (実プロセスでは未再現)。
+**自己重複と再探索。** 規則 (正の長さの重複は再探索の対象で、解消しなければ辺単位の `UNSATISFIABLE_CONSTRAINT`。点接触・自己交差・非連続の再訪は警告。retryTargets / protectedEdges / excludedEdges の 3 分類、退行の定義、カーソルの前進、起動数の上限 16、時間による打ち切りをしないこと、最良試行の公開と辺ごとの診断) は ADR-0012 決定12・13、ADR-0013 決定1・3・4 と設計書 [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md) (11 時点では [配線 (routing) 開発者向け](../docs/design/engine/routing/developer-guide.md) の「VIA の設計 (実装時)」にあった要約。12 で独立させた)の自己重複・再探索の行と用語の表に書いた。所要時間の目安は実測 (1 辺 7〜12ms、119 辺 23〜55ms/回) の 16 倍で、理論上の上限は約 168 秒 (各起動が期限ぎりまで応答する場合)。実測 (今回の一時試験): 09a で自己重複の出た 3 入力と非連続の再訪は代替 2〜3 (3〜4 起動目) で解消、2 辺の同時失敗は 4 起動で解消、自己重複・出口規則違反・成功の混在も 4 起動で採用できた (対象外の失敗辺は採用を妨げない)。退行・候補なし・上限到達、VIA の保護辺の自己重複による退行 (R3)、再探索対象が別の理由で失敗する場合 (R1)、辺ごとの試行回数 (R2) は脚本化した追跡で確認した (実プロセスでは未再現)。
 
 **試験コマンド。** `mvn -f engine/pom.xml clean verify` は 379 件、失敗 0、スキップ 0 (10 と同じ)。調査に使った一時試験 (Q1・Q4〜Q6 の 4 件、改訂で Q7〜Q9 の 3 件) は出力を記録して削除した。`git diff --check` は指摘なし。第 3 回の改訂 (`f2d6b1b`) でも 379 件、失敗 0、エラー 0、スキップ 0 (コードは変わっていない)。脚本化した追跡 (S1〜S6 の再実行、R1〜R5) は結果書 §5.4・§8 (プロセスなし)。
+
+### VIA の実装 (12、2026-12-31)
+
+計画 `docs/plans/12-via-implementation.md` に従い、ADR-0011 (ID)、ADR-0012・0013 (VIA) を本番コードに反映した。結果書 (受入試験 P01〜P11 と ADR 決定・試験名の対応、実測、設計書の期待値との差) は `docs/plans/12-via-review.md`。設計書は [必須通過点 (VIA) の配線](../docs/design/engine/routing/via.md)。試作 (`ViaCandidateA`、`ViaEdge`、`ViaFeasibilitySpikeTest`、`ViaVerificationSpikeTest`、`ViaMixedSpikeTest`) は `src/test` に残し、`ViaOrderChecker` と `SelfOverlapAnalyzer` だけ本番に移した (`ViaCandidateA` は移した本体を参照する)。
+
+**公開契約の変更。** `RouteRequest` の第 4 成分 `List<Point> viaPoints` (3 引数のコンストラクターは残す。空なら AUTO)、`RouteResult.Routed` の第 3 成分 `List<RouteWarning> warnings` (2 引数は残す)、`RouteWarning(EdgeId, RouteWarningKind, reason)` と `RouteWarningKind { POINT_CONTACT, SELF_CROSSING, REVISIT }` を新設。`RoutingRequest`、`RoutingResult`、`RouteFailureKind`、`EdgeRouter.route` の署名は変わらない。利用コードはないので移行は不要。AUTO 単独の要求の結果は変わらない (P10)。
+
+**最小の呼び出し例。** A [0, 80, 100, 60] の EAST (100, 110) から B [400, 80, 100, 60] の WEST (400, 110) へ、外部ラベル「公開可否判断」(本体 [190, 94, 120, 32]、余白 4) を避けて必須点 (150, 60)、(350, 60) を通る。
+
+```java
+RouteRequest v3 = new RouteRequest(new EdgeId("V3"), aEast, bWest, List.of(new Point(150, 60), new Point(350, 60)));
+RouteRequest f1 = new RouteRequest(new EdgeId("F1"), aEast, bWest);            // AUTO (3 引数 = viaPoints 空)
+
+RoutingRequest request = new RoutingRequest(List.of(nodeA, nodeB, label), List.of(v3, f1), List.of());
+RoutingResult result;
+try (LibavoidEdgeRouter router = new LibavoidEdgeRouter()) {
+    result = router.route(request);
+}
+switch (result) {
+    case RoutingResult.Completed completed -> {
+        for (RouteResult r : completed.results()) {                         // 入力順: V3, F1
+            switch (r) {
+                case RouteResult.Routed routed -> {
+                    routed.route();      // V3 = (100,110) (125,110) (125,60) (150,60) (350,60) (375,60) (375,110) (400,110)。必須点は頂点
+                    routed.warnings();   // 点接触・自己交差・再訪。V3 と F1 は空
+                }
+                case RouteResult.Failed failed -> failed.kind(); failed.reason();
+            }
+        }
+    }
+    case RoutingResult.Failed failed -> failed.kind();                      // グラフ全体の失敗。個別結果はない
+}
+```
+
+**結果の形 (成功・個別失敗・警告・全体失敗)。** 同じ図形で V3 のほかに V2 (必須点 (250, 60)) と V5 (必須点 (250, 110)。ラベルの本体内部) を渡すとする。
+
+| 状態 | `RoutingResult` | 辺ごとの結果 |
+|---|---|---|
+| すべて成功 | `Completed([V2=Routed, V3=Routed])` | `Routed.route` は必須点を頂点として保持し、`warnings` は空 |
+| 警告つきの成功 | `Completed([V2=Routed(…, warnings=[SELF_CROSSING …])])` | 点接触・自己交差・非連続の再訪。`kind` で分岐する。成功を妨げない |
+| 1 辺だけ失敗 (起動前) | `Completed([V5=Failed(UNSATISFIABLE_CONSTRAINT, "必須点 0 Point[x=250.0, y=110.0] が図形 GTW-001002.label の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある"), …])` | プロセスを起動しない辺は `Failed` として元の位置に返る。他の辺は続行する。全辺が拒否なら起動 0 回 |
+| 1 辺だけ失敗 (配線後) | `Completed([… Failed(UNSATISFIABLE_CONSTRAINT, "経路が障害物の内部を通る: [A]") …])` | 連結後の再検証違反、必須点を通れない、正の長さの自己重複が 16 起動の再探索で解消しない (「経路が自己重複する: 逆走 (区間 0 と区間 1、…) / 対向ポートの代替候補を 3 回試したが採用に至らなかった (候補なし) / 試行 3 でこの辺は clean だったが採用できなかった (保護辺の退行)」) |
+| 接続点が不正 (AUTO も VIA も) | `Completed([… Failed(INVALID_ENDPOINT, "接続元: ノード Z が接続可能な図形にない") …])` | 必須点の不成立より先に返す |
+| グラフ全体の失敗 | `Failed(kind, reason)` 1 件 | 実行ファイルの欠落、起動失敗、期限切れ、異常終了、`PROTOCOL_ERROR` (応答の欠落・重複、非有限、非直交、ノードの移動)。初回も再探索中も同じ。起動前拒否も公開結果には現れない |
+
+**ID の移行例 (ADR-0011)。** 破壊的変更はないので利用者の入力を改名する必要はない。図形と辺が同名 (Node `A` と AUTO 辺 `A`、Node `A` と VIA 辺 `A`) は受理される。予約語はなく、`__pdk_`、`__via__`、`#`、`~` を含む ID を宣言も参照もできる。内部 ID (VIA の区間 `{辺}#{k}`、仮想要素 `__via__{辺}#{i}`) が利用者の ID や未定義参照と衝突するときは生成物の側が `~1`、`~2`… に別名になり、別名は結果にも理由にも出ない。例: VIA `V2` と AUTO `V2#1` がある入力で区間 1 の応答が欠落すると、理由は `応答に辺「V2」の区間 1 の経路がない` (別名 `V2#1~1` は出ない)。利用者の辺 `V2#1~1` が欠落した場合は `応答に辺「V2#1~1」の経路がない`。文言からどちらかを推測する必要はない (対応表で引いてから文字列化するため)。対応表は入力順を変えても同じで、反復 10 回・64 並列で 1 種類 (`ViaPlanTest`、`LibavoidEdgeRouterViaTest`)。
+
+**座標・探索の制限。**
+
+- 必須点の座標は「+1000 平行移動後に有効 6 桁 (半分は偶数へ) で戻るか」(ずれ ≤ 1e-6) を起動前に判定し、戻らなければその辺だけを `UNSATISFIABLE_CONSTRAINT` で拒否する。丸めはしない。保てる刻みは原座標 −900 〜 0 で 0.001、0 〜 9000 で 0.01 (0.125 のような 3 桁は除く)、9000 〜 99000 で 0.1、99000 〜 999000 で 1、999000 以上は 10 刻みでさらに 10 倍ずつ粗くなる。例: 60.125 → 1060.125 → `1060.12` → 60.11999999999989 (ずれ 0.005)。AUTO の端点は変えない (従来どおり探索後に端点不一致で失敗)。
+- 再探索は初回に正の長さの自己重複の出た VIA 辺だけを対象にし、試行の前に方向候補を 1 つずつ進め、起動数 16 (初回を含む) で打ち切る。時間による打ち切りはなく、結果は起動数だけで決まる。各起動にプロセス期限 (既定 10 秒) が適用され、理論上の上限は約 168 秒。実測では 1 辺 7〜12ms/回、119 辺で VIA 混在 25〜55ms/回 (下記「P11 の実測」)。clean な入力は起動 1 回。
+- 必須点そのものの 90 度の折れは表現できない (折れは点の外 0.5px の先)。必須点がポートと同じ X/Y にないとき、仮想要素のバッファ (0.5) の外周を回る 0.5px 単位の折れが出ることがある (09a の手動方向の M02 で (220,170)→(220,170.5) の 0.5px 区間を観測。主軸規則の候補 0 では M02・M03 には出なかった)。見た目は未確認。
+- 仮想要素は他の AUTO 辺の経路を変え得る (P11 で縦横混在のセットは 111 辺中 9 辺)。変わった経路も制約は満たす。
+
+**application への接続点。** application は未実装 (diagram、layout も未実装)。実装時には diagram の RoutingSpec から `viaPoints` (図全体の座標系、layout が接続点を確定したあと) を作り、AUTO と同じ `edges` に渡し、`Routed.warnings()` を validation (`Diagnostic` WARNING) と Scene (DEBUG カテゴリ) へ渡す。`DiagnosticCode` のコード名と表示形式はそのときに決める。VIA を一律に `UNSUPPORTED_CONSTRAINT` とする処理はコードに存在しなかった (本ガイドの表だけ) ので、コードの変更はない。
+
+**試験コマンド。** `mvn -f engine/pom.xml clean verify` は 489 件、失敗 0、エラー 0、スキップ 0 (着手前 379 から +110。単体 316 → 413、結合 63 → 76)。`git diff --check` は指摘なし。単体と結合の内訳、P01〜P11 との対応、環境は結果書 `docs/plans/12-via-review.md`。
+
+**P11 の実測 (V12x。10×10・119 辺、VIA 8 ・AUTO 111)。** 余白 0・4 × 経路上・経路外 × 水平だけのセット・縦横複数点のセットの 8 条件を各 10 回 (要求ごとに新規プロセス)。すべての条件で全辺 `Routed`、119 辺の ID・順序が毎回元のグリッドと一致、1 回 1 起動 (初回で全 VIA が clean)、10 回で結果 1 種類、警告 0。対照 (すべて AUTO) から変わった他辺は水平だけのセットで 0/111、縦横混在で 9/111 (09a〜09c と同じ 9 辺)。所要時間は中央値 25〜36ms、最大 29〜53ms (09b の 23〜37ms・25〜55ms と同程度。閾値にはしない)。
 
 ### 未検証
 
@@ -658,15 +718,15 @@ VIA (必須通過点) の正式仕様と配線方式を `docs/adr/0012-via-routi
 - 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする)。diagram の RoutingSpec から `FixedEnd` を作る処理 (明示の有無、layout が最初と最後の変位から向きを決める処理) は application が未実装。08a で `FixedEnd` は明示方向と解決済みの辺が違っても拒否しなくなったので、角の接続点では layout の解決結果と利用者の明示をそのまま渡せる (検査が不整合を返す)。SemanticValidator、GeometryValidator は未着手。
 - `COLLINEARITY_TOLERANCE` (1e-9) がツール生成の小数座標で適切か。08a で座標差の誤差伝播に基づく方式と比較した (上記「同一直線判定の比較」)。現行は変位 < ulp(座標) / 1e-9 (≈ 座標 × 1〜2e-7) の短い区間があると丸め誤差を折れと誤る。座標 1e7 では変位 2 px 程度から、通常の座標 (始点 X = 9000) では 1e-4 px 程度の区間で WARNING になることをレビューで確認した。2e-9 px 程度の意図的なずれは比較版だけが折れとして検出する。採否は未判断で、layout が小数座標を自動生成する状況 (そのような短い区間が実図に出るか) と、実図でツールから 1e-9 rad 以下のずれが出るかを見てから決める。
 - 実プロセスが自己ループ (同じポートに戻る辺、同じノードの別ポートに戻る辺) に返す経路。07a の入力は模擬応答だけで、libavoid-server が長さ 0 の点列や帯の中での折り返しを返すかは確認していない (上記「出口規則の訂正」)。
-- VIA と余白 (経由点が帯の中にある場合)。09 では A の余白 4 の帯の中の直進 (V07 (102,110)) と、帯の中で折れが必要な点 (V07 (102,112)、再検証で拒否) だけを測った。仮想要素に余白を付けた場合 (B が変わる) は未実施。帯の中の点は連結後の出口規則で判定することを ADR-0012 で決めた (上記「VIA の設計 (11)」)。仮想要素の余白は未決定。
+- VIA と余白 (経由点が帯の中にある場合)。09 では A の余白 4 の帯の中の直進 (V07 (102,110)) と、帯の中で折れが必要な点 (V07 (102,112)、再検証で拒否) だけを測り、12 で本番 API でも同じ結果を確認した (上記「VIA の実装 (12)」)。仮想要素に余白を付けた場合 (B が変わる) は未実施。仮想要素の余白は未決定。
 - 5×5・10×10 以外の規模、別マシン・別ビルド間の再現性 (ADR-0005 から引き継ぎ)。
 - Maven Wrapper の要否。
 - VIA のダミーノード変換の可否。09 で調査し (上記「VIA の実現性の調査 (09)」)、09a で適用範囲を検証した (上記「VIA の適用範囲の検証 (09a)」)。幅・高さ 0 は異常終了、正寸法は中心を通らず、退化した線 + 対向ピンは四方向・混在・3 点以上で成立。残る未検証 (macOS / Windows 版での 0 サイズの挙動、ポートなしの辺、線の高さ、必須点での折れの表現、図形の小数座標が 6 桁を超える場合) は `docs/plans/09a-via-review.md` §11。主軸規則 → 全探索の 2 段の選択の費用は ADR-0012 で再探索 (並列ラウンド、起動数上限 16) として決めた (上記「VIA の設計 (11)」)。
-- 09b の試作の修正で残った未検証。ルーター `LibavoidEdgeRouter` の返却順そのものの逆転 (現行は入力順に組み立て、decorator では変えられない。写像の順序への非依存は `assemble` の単体確認で代替)。斜線どうしの交点の座標は表示値。本番実装の設計で決める事項 (座標仕様、再探索の予算、警告の受け渡し、起動前検査を routing と application のどちらに置くか) は ADR-0012 で決めた (上記「VIA の設計 (11)」)。記録は `docs/plans/09b-via-review.md` §7。グラフ全体の失敗の理由に内部 ID が現れることの変換は契約を決めた (ADR-0011 決定7。上記「ID の採番・名前空間・互換性 (10)」)。実装は 12。
+- 09b の試作の修正で残った未検証。ルーター `LibavoidEdgeRouter` の返却順そのものの逆転 (現行は入力順に組み立て、偽のサーバーでは変えられない。結果の順序への非依存は入力順を変えた試験で代替)。斜線どうしの交点の座標は表示値。グラフ全体の失敗の理由への内部 ID の混入は 12 で構造化して解消した (ADR-0011 決定7。上記「VIA の実装 (12)」)。記録は `docs/plans/09b-via-review.md` §7。
 - 10 の ID 方針で残った未検証。ELK が `identifier` を server に送らないことは ELK 0.12.2 のバイトコードから読んだ事実で、仕様として保証されたものではない (版を上げたら再確認)。P1・P2・P6 は Linux 版の server で 1 回ずつ。配線結果の点列が入力順を変えても一致するか (内部 ID の対応表は入力順非依存だが、libavoid の経路は辺の追加順に依存し得る)。ルーターの失敗の構造化と復元は設計だけで実装・実測は未着手。NBSP・ZWSP のみの ID と前後空白付きの ID を拒否するか、利用者向け ID の自動採番の方式 (層ごとの責務で分ける)、公開 API に構造化した失敗を加えるか、SVG の `id` 属性の一意性 (render 未実装) は未決定 (`docs/adr/0011-id-policy.md`「未決定・検証事項」、`docs/plans/10-id-policy-review.md` §8)。
 - 09c の端点参照の検証で残った未検証。水平だけの V12x セットは VIA が先頭 8 本 (E0〜E7) に固まるため、そのセットだけでは AUTO を挟む混在を検証していない (縦横混在のセットと B06〜B08・C01〜C07 で検証)。C01〜C09 を修正前のコードで実行していない (修正前の値は再現試験による)。`EndpointProblem` の 3 分類は本番 `EndpointValidator` の理由の種類に依存し、本番の理由が増えた場合は合わせる必要がある。本番で決める事項 (端点の不成立と起動前検査の診断の優先順位、3 分類を公開する種別にするか、VIA の `INVALID_ENDPOINT` を `RouteResult.Failed` に統一するか) は ADR-0012 で決めた (端点を優先、3 分類は理由の文言で区別し `RouteFailureKind` には加えない、VIA の `INVALID_ENDPOINT` は `RouteResult.Failed` に統一。上記「VIA の設計 (11)」)。記録は `docs/plans/09c-via-review.md` §7。
 - server のテキスト出力の有効数字 6 桁により、平行移動後に 6 桁で表せない小数座標のポートは AUTO でも端点がずれて `UNSATISFIABLE_CONSTRAINT` になる (09 の V08、09a の §5 で確認。原座標 0.001 や 250.125 は 0.005 ずれる)。保てる刻みは原座標 −900 〜 0 で 0.001、0 〜 9000 で 0.01、9000 〜 99000 で 0.1、99000 〜 999000 で 1、999000 以上は 10 刻みでさらに 10 倍ずつ粗くなる (上記「VIA の設計 (11)」の「座標」)。VIA の必須点は配線前に拒否することを ADR-0012 で決めた (上記「VIA の設計 (11)」)。AUTO の端点への起動前判定と layout が生成する座標の桁数の規則は未決定 (layout の座標仕様と ELK の本採用を決めるとき)。server が書く文字列そのものは観測していない (模擬と読み取り値の一致による推定)。
-- 11 の VIA 設計で残った未検証。再探索の上限 16 と列挙順の妥当性は一時試験の入力 (1 辺 4 入力、2 辺 1 入力、混在 1 入力) と脚本化した追跡 (S1〜S6、第 3 回で R1〜R5) だけによる (実図で自己重複の出る入力の数、「候補なし」「上限到達」になる実入力、保護辺の退行 (VIA の保護辺が再探索中に自己重複を出すこと、R3)、再探索対象が自己重複以外の理由で失敗する実入力 (R1)、並列ラウンドが貪欲であることと列挙順の偏り (n ≥ 5 で先頭の点の方向が 16 起動で変わらない) の影響は未確認。12 の P08 は模擬で代替)。再検証違反が方向に依存する入力は端点と一致する必須点のほかに把握していない。座標の前提 (ELK が `Double.toString` で座標を書く、server がピン位置を倍精度で計算して 6 桁で出す) は `javap` とソースと実測によるもので、server が書く文字列そのものは観測していない (版を上げたら再確認)。水平線・垂直線の実測は 30 点、机上の走査は 12,578 点で、全組ではない。必須点がポートと同じ X/Y にないとき仮想要素のバッファ (0.5) の外周を回る 0.5px 単位の折れの見た目は未確認。警告の `DiagnosticCode` との対応と Scene の DEBUG 表示は validation・scene の実装時。`readRoute` のセクション数の検査 (重複した応答) は実プロセスで再現する手段がない (模擬のみ)。AUTO 端点への起動前判定は導入しなかった (`docs/adr/0012-via-routing.md`「未決定・検証事項」、`docs/plans/11-via-design-review.md` §9)。第 3 回の改訂 (`docs/adr/0013-via-routing.md`) で決まった前進・分類・退行・診断は本番コードにまだなく、脚本だけで確認している (実装は 12)。
+- 11 の VIA 設計で残った未検証。再探索の上限 16 と列挙順の妥当性は一時試験の入力 (1 辺 4 入力、2 辺 1 入力、混在 1 入力) と脚本化した追跡 (S1〜S6、第 3 回で R1〜R5) だけによる (実図で自己重複の出る入力の数、「候補なし」「上限到達」になる実入力、保護辺の退行 (VIA の保護辺が再探索中に自己重複を出すこと、R3)、再探索対象が自己重複以外の理由で失敗する実入力 (R1)、並列ラウンドが貪欲であることと列挙順の偏り (n ≥ 5 で先頭の点の方向が 16 起動で変わらない) の影響は未確認。12 の P08 は模擬で代替)。再検証違反が方向に依存する入力は端点と一致する必須点のほかに把握していない。座標の前提 (ELK が `Double.toString` で座標を書く、server がピン位置を倍精度で計算して 6 桁で出す) は `javap` とソースと実測によるもので、server が書く文字列そのものは観測していない (版を上げたら再確認)。水平線・垂直線の実測は 30 点、机上の走査は 12,578 点で、全組ではない。必須点がポートと同じ X/Y にないとき仮想要素のバッファ (0.5) の外周を回る 0.5px 単位の折れの見た目は未確認。警告の `DiagnosticCode` との対応と Scene の DEBUG 表示は validation・scene の実装時。`readRoute` のセクション数の検査 (重複した応答) は実プロセスで再現する手段がない (模擬のみ)。AUTO 端点への起動前判定は導入しなかった (`docs/adr/0012-via-routing.md`「未決定・検証事項」、`docs/plans/11-via-design-review.md` §9)。第 3 回の改訂 (`docs/adr/0013-via-routing.md`) で決まった前進・分類・退行・診断は 12 で実装した。退行・候補なし・上限到達は脚本化した模擬 (`LibavoidEdgeRouterViaTest`) だけで、実プロセスでの再現は未確認 (上記「VIA の実装 (12)」、`docs/plans/12-via-review.md` §8)。
 - 固定経路の「極力回避」の表現 (指令がない。「固定経路」参照)。
 - 配線後の座標丸めによる制約違反。
 - プロセス再利用時の非再現性の原因。スパイクではプール再利用で 10×10 が 10 回中 10 種類になったが、現行のアダプターでプール破棄を無効にしても再現しなかった (「再現性」参照)。測定条件の違いと原因は特定できていない。10×10 の新規プロセスでの反復は結合試験で固定済み。7×7 の新規プロセスでの反復は未測定、その他の規模と別マシン・別ビルド間の一致は未検証 (ADR-0005)。

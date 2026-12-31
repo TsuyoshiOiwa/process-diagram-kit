@@ -731,7 +731,7 @@ class ViaVerificationSpikeTest {
                             List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
             CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
             double rawStart = capture.root == null ? Double.NaN
-                    : ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET).orElseThrow().start().x();
+                    : ((ElkGraphMapper.RouteRead.Present) ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET)).route().start().x();
             rows.put("AUTO " + probe.what(), simulated.describe() + " | 実測 生の始点 x=" + rawStart + " | " + outcome(first(result)));
             assertEquals(simulated.kept(), probe.expectKept());
             assertEquals(simulated.restored(), rawStart, 0, "読み取った生の始点は模擬と一致");
@@ -754,7 +754,7 @@ class ViaVerificationSpikeTest {
                     List.of(top, new Node(new NodeId("U"), new Rect(1000, 400, 100, 60), 0)),
                     List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
             CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
-            double rawStart = ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET).orElseThrow().start().x();
+            double rawStart = ((ElkGraphMapper.RouteRead.Present) ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET)).route().start().x();
             rows.put("AUTO center " + probe.what(), simulated.describe() + " | 実測 生の始点 x=" + rawStart + " | " + outcome(first(result)));
             assertEquals(simulated.kept(), probe.expectKept());
             assertEquals(simulated.restored(), rawStart, 0);

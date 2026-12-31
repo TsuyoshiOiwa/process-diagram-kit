@@ -270,17 +270,31 @@ class ElkGraphMapperTest {
         section.getBendPoints().add(bendPoint);
         section.setEndLocation(400 + OFFSET, 110 + OFFSET);
 
-        Optional<Polyline> route = ElkGraphMapper.readRoute(edge, OFFSET);
+        ElkGraphMapper.RouteRead route = ElkGraphMapper.readRoute(edge, OFFSET);
 
-        assertEquals(Optional.of(Polyline.of(new Point(100, 110), new Point(143, 110), new Point(400, 110))), route);
+        assertEquals(new ElkGraphMapper.RouteRead.Present(
+                Polyline.of(new Point(100, 110), new Point(143, 110), new Point(400, 110))), route);
     }
 
     @Test
-    void セクションがなければ空() {
+    void セクションがなければ欠落() {
         RoutingRequest request = RoutingFixtures.labelCase();
         ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, request.edges(), OFFSET);
 
-        assertTrue(ElkGraphMapper.readRoute(mapped.edges().get(RoutingFixtures.F1), OFFSET).isEmpty());
+        assertEquals(new ElkGraphMapper.RouteRead.Missing(),
+                ElkGraphMapper.readRoute(mapped.edges().get(RoutingFixtures.F1), OFFSET));
+    }
+
+    @Test
+    void セクションが2つ以上あれば重複として読み取る() {
+        // server は全コネクタを 1 回ずつ出力する。2 つ以上は経路探索の失敗ではなくプロトコルの問題 (ADR-0012 決定9)
+        RoutingRequest request = RoutingFixtures.labelCase();
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(request, request.edges(), OFFSET);
+        ElkEdge edge = mapped.edges().get(RoutingFixtures.F1);
+        ElkGraphUtil.createEdgeSection(edge).setStartLocation(100 + OFFSET, 110 + OFFSET);
+        ElkGraphUtil.createEdgeSection(edge).setStartLocation(100 + OFFSET, 110 + OFFSET);
+
+        assertEquals(new ElkGraphMapper.RouteRead.Duplicated(2), ElkGraphMapper.readRoute(edge, OFFSET));
     }
 
     @Test
@@ -305,17 +319,20 @@ class ElkGraphMapperTest {
 
         ElkNode label = mapped.root().getChildren().get(2);
         label.setX(label.getX() + 1);
-        assertTrue(before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow()
-                .contains("GTW-001002.label"));
+        ElkGraphMapper.Moved moved = before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow();
+        assertEquals("GTW-001002.label", moved.node().value(), "変わったノードの ID は型付きで返す (理由の文字列に埋め込まない)");
+        assertTrue(moved.detail().startsWith("位置・寸法が変わった: "), moved.detail());
         label.setX(label.getX() - 1);
 
         ElkPort portB = mapped.root().getChildren().get(1).getPorts().get(0);
         portB.setX(-0.0);
-        assertTrue(before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow()
-                .contains("ポート"), "0.0 と -0.0 の違いも検出する");
+        ElkGraphMapper.Moved portMoved = before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow();
+        assertEquals("B", portMoved.node().value());
+        assertTrue(portMoved.detail().contains("ポート"), "0.0 と -0.0 の違いも検出する: " + portMoved.detail());
         portB.setX(0.0);
 
         mapped.root().getChildren().get(1).getPorts().clear();
-        assertTrue(before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow().contains("ポート数"));
+        ElkGraphMapper.Moved countMoved = before.differenceFrom(ElkGraphMapper.GeometrySnapshot.of(mapped.root())).orElseThrow();
+        assertEquals("ポート数が変わった", countMoved.detail());
     }
 }

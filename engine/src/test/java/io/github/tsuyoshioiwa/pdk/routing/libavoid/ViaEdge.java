@@ -9,7 +9,7 @@ import java.util.Objects;
 
 /**
  * 試験用の入力。元の辺 ID、両端の接続点、順序付きの必須通過点を保持する (計画 09-1)。
- * 座標系は図全体。公開 API には追加しない。本番の {@code RouteRequest} は経由点を持たない。
+ * 座標系は図全体。本番では {@code RouteRequest} の第 4 成分 {@code viaPoints} を使う (12)。ここは試作の入力型として残す。
  * 重複点・始終点と一致する点もそのまま保持し、黙って除去しない (V09 で意味を決める)。
  *
  * @param edgeId    元の辺の ID

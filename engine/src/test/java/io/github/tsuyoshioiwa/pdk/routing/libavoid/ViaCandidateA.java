@@ -50,7 +50,8 @@ import java.util.function.UnaryOperator;
  * {@code {辺 ID}#{区間番号}}。結果は対応表から元の ID で戻す。利用者が {@code #} や {@code __via__} を使っていても、
  * 文字列の見た目で仮 ID を判別しない。元の入力自体の重複 (図形 ID、AUTO・VIA・FIXED の辺 ID) は例外で拒否する。
  * 図形と辺が同じ ID になることも拒すので、現行の {@code RoutingRequest} (図形と辺を別々に検査する) より厳しい
- * (09c-2 の契約差。方針は計画 10 で決める。ここでは全体一意制約や予約語の禁止を新たに入れない)。
+ * (09c-2 の契約差)。方針は ADR-0011 で決まり、本番 (12。{@code ViaPlan}、{@code IdIssuer}) は図形用と辺用の 2 つの予約集合を
+ * 持ち図形と辺の同名を受理する。試作は 09b・09c の記録としてこのままにしてある。
  *
  * <p><b>元の辺の端点は、仮想ノードを加える前に元の図形だけで検査する</b> (09c-1)。{@link #plan} が元の図形だけの索引で
  * AUTO・VIA の始点と終点に既存の端点検査 ({@code EndpointValidator.validate}) を適用し、解決できない辺 (未定義の ID、
@@ -991,7 +992,8 @@ final class ViaCandidateA {
                     continue;
                 }
                 try {
-                    raws.put(id, new RawRoute(ElkGraphMapper.readRoute(edge, LibavoidEdgeRouter.COORDINATE_OFFSET).orElse(null), null));
+                    raws.put(id, new RawRoute(ElkGraphMapper.readRoute(edge, LibavoidEdgeRouter.COORDINATE_OFFSET)
+                            instanceof ElkGraphMapper.RouteRead.Present present ? present.route() : null, null));
                 } catch (IllegalArgumentException nonFinite) {
                     raws.put(id, new RawRoute(null, "有限でない座標: " + nonFinite.getMessage()));
                 }

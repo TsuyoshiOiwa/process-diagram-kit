@@ -29,7 +29,8 @@ import java.util.Set;
  *
  * @param shapes      自動配線の辺が通ってはいけない領域を持つ図形。接続点を持つノードを含む。不変。
  *                    {@code Node} だけ、{@code Obstacle} だけのリストも渡せる
- * @param edges       自動配線するエッジ。結果はこの順序で1件ずつ返る。不変
+ * @param edges       自動配線するエッジ。AUTO と VIA ({@link RouteRequest#viaPoints()} が空でない辺) を混在させられる。
+ *                    結果はこの順序で1件ずつ返る。不変
  * @param fixedRoutes 自動配線の対象外の固定経路。設計上は他の辺の回避対象 (ADR-0002 決定10) だが、
  *                    現行の {@code LibavoidEdgeRouter} は配線に使わず、指定しても配線結果は変わらない
  *                    (ADR-0003 決定7)。エッジ ID の重複検査には使う。不変

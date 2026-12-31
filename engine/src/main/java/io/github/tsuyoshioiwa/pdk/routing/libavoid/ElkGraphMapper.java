@@ -34,11 +34,15 @@ import java.util.Set;
 /**
  * {@link RoutingRequest} と ELK のグラフ ({@code ElkNode}、{@code ElkPort}、{@code ElkEdge}) を相互に変換する。
  * ELK 固有の型はこのクラス内に閉じる (ADR-0001)。変換の規則 (図形は 1 つの {@code ElkNode} でポートを持てるのは
- * {@link Node} だけ、余白は探索用バッファで表す、座標系全体を平行移動する、マイクロレイアウトは省く) と、
+ * {@link Node} と VIA の仮想要素だけ、余白は探索用バッファで表す、座標系全体を平行移動する、マイクロレイアウトは省く) と、
  * ELK 0.12.2 の実動作で確認した事項は {@code docs/design/engine/routing/libavoid.md}「ELK のグラフへの変換」
  * 「探索用バッファ」にまとめている。
  */
 final class ElkGraphMapper {
+
+    /** 配線の前後で変わったノードと、ID を含まない説明 (ADR-0011 決定7)。 */
+    record Moved(NodeId node, String detail) {
+    }
 
     /** ELK の {@code layout()} 前後で比較する、ノードとポートの現在位置。 */
     record GeometrySnapshot(Map<String, double[]> nodes, Map<String, List<double[]>> ports) {
@@ -58,22 +62,24 @@ final class ElkGraphMapper {
         }
 
         /** {@code other} と違う要素の説明。一致していれば空。ビット単位で比較し、{@code -0.0} の違いも検出する。 */
-        Optional<String> differenceFrom(GeometrySnapshot other) {
+        Optional<Moved> differenceFrom(GeometrySnapshot other) {
             for (String id : nodes.keySet()) {
                 double[] before = nodes.get(id);
                 double[] after = other.nodes.get(id);
                 if (after == null || !bitsEqual(before, after)) {
-                    return Optional.of("ノード " + id + " の位置・寸法が変わった: " + describe(after) + " (配線前 " + describe(before) + ")");
+                    return Optional.of(new Moved(new NodeId(id),
+                            "位置・寸法が変わった: " + describe(after) + " (配線前 " + describe(before) + ")"));
                 }
                 List<double[]> beforePorts = ports.get(id);
                 List<double[]> afterPorts = other.ports.get(id);
                 if (afterPorts == null || beforePorts.size() != afterPorts.size()) {
-                    return Optional.of("ノード " + id + " のポート数が変わった");
+                    return Optional.of(new Moved(new NodeId(id), "ポート数が変わった"));
                 }
                 for (int i = 0; i < beforePorts.size(); i++) {
                     if (!bitsEqual(beforePorts.get(i), afterPorts.get(i))) {
-                        return Optional.of("ノード " + id + " のポート " + i + " の位置が変わった: "
-                                + describe(afterPorts.get(i)) + " (配線前 " + describe(beforePorts.get(i)) + ")");
+                        return Optional.of(new Moved(new NodeId(id),
+                                "ポート " + i + " の位置が変わった: " + describe(afterPorts.get(i))
+                                        + " (配線前 " + describe(beforePorts.get(i)) + ")"));
                     }
                 }
             }
@@ -110,11 +116,32 @@ final class ElkGraphMapper {
     /**
      * 変換結果のグラフ。
      *
-     * @param root            ELK のルートノード。子として各図形を持つ
-     * @param edges           エッジIDと ELK のエッジの対応。配線対象の辺の順序を保つ
-     * @param beforeLayout    配線前のノード・ポートの位置
+     * @param root         ELK のルートノード。子として各図形と仮想要素を持つ
+     * @param edges        エッジIDと ELK のエッジの対応。配線対象の辺の順序を保つ
+     * @param beforeLayout 配線前のノード・ポートの位置
      */
     record Mapped(ElkNode root, Map<EdgeId, ElkEdge> edges, GeometrySnapshot beforeLayout) {
+    }
+
+    /**
+     * 配線後のエッジから読み取った経路。
+     *
+     * <p>server は全コネクタを 1 回ずつ出力するので、セクション 0 個 (欠落) も 2 個以上 (重複) も経路探索の失敗ではなく
+     * アダプターかプロトコルの問題である。どちらもグラフ全体の失敗にする (ADR-0012 決定9、ADR-0013 決定2)。
+     */
+    sealed interface RouteRead permits RouteRead.Present, RouteRead.Missing, RouteRead.Duplicated {
+
+        /** 経路が 1 つあった。 */
+        record Present(Polyline route) implements RouteRead {
+        }
+
+        /** セクションがない (応答にエッジが欠落した状態)。 */
+        record Missing() implements RouteRead {
+        }
+
+        /** セクションが 2 つ以上ある。 */
+        record Duplicated(int sections) implements RouteRead {
+        }
     }
 
     private ElkGraphMapper() {
@@ -135,6 +162,7 @@ final class ElkGraphMapper {
      * 接続可ノードは事前拡張すると端点が余白込み矩形の辺へ動くので渡せず (06 A-08)、全ノード分の余白を
      * バッファで一律に確保する。離れた場所の禁止領域の大きな余白をバッファに反映させると他の場所の通過を
      * 妨げるので、禁止領域は {@link #preExpansion} で事前拡張してバッファには含めない (06 B-06)。
+     * VIA の仮想要素は余白 0 で、元の図形だけから計算する (ADR-0012 決定6)。
      */
     static double shapeBufferDistance(List<? extends RoutingShape> shapes) {
         double maxMargin = 0;
@@ -162,45 +190,53 @@ final class ElkGraphMapper {
         };
     }
 
+    /** 仮想要素のないグラフ (AUTO だけ)。{@link #toElk(List, List, List, double)} に仮想要素なしで渡す。 */
+    static Mapped toElk(RoutingRequest request, List<RouteRequest> edges, double offset) {
+        return toElk(request.shapes(), List.of(), edges, offset);
+    }
+
     /**
-     * 配線対象の辺だけを ELK のグラフに変換する。探索用バッファ ({@code shapeBufferDistance}) は
+     * 配線対象の辺を ELK のグラフに変換する。探索用バッファ ({@code shapeBufferDistance}) は
      * {@link #shapeBufferDistance} の値に明示する (既定値 4 には依存しない)。
      *
-     * @param request 配線要求。{@code shapes()} をノードに変換する
-     * @param edges   配線する辺 ({@code request.edges()} の部分列、ただし順序は保持)
+     * @param shapes  元の図形。ノードに変換する。探索用バッファはここだけから計算する
+     * @param dummies VIA の仮想要素。図形のあとにノードに変換する。余白 0、本体をそのまま渡す
+     *                ({@code Node} の検査を緩めて通すのではない。ADR-0012 決定6)
+     * @param edges   配線する辺 (AUTO の辺と VIA の区間)。順序は保持
      * @param offset  座標系全体に加える平行移動量
      */
-    static Mapped toElk(RoutingRequest request, List<RouteRequest> edges, double offset) {
-        Objects.requireNonNull(request, "request");
+    static Mapped toElk(List<? extends RoutingShape> shapes, List<ViaDummy> dummies, List<RouteRequest> edges,
+            double offset) {
+        Objects.requireNonNull(shapes, "shapes");
+        Objects.requireNonNull(dummies, "dummies");
         Objects.requireNonNull(edges, "edges");
 
         ElkNode root = ElkGraphUtil.createGraph();
-        // 既定では ELK がポート座標を書き換える (0.0 → -0.0) ので、マイクロレイアウトを省く
+        // 既定では ELK がポート座標を書き換える (0.0 → -0.0) のので、マイクロレイアウトを省く
         root.setProperty(LibavoidOptions.OMIT_NODE_MICRO_LAYOUT, true);
         root.setProperty(LibavoidOptions.EDGE_ROUTING, EdgeRouting.ORTHOGONAL);
         root.setProperty(CoreOptions.DEBUG_MODE, false);
-        double buffer = shapeBufferDistance(request.shapes());
+        double buffer = shapeBufferDistance(shapes);
         root.setProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE, buffer);
 
-        // 接続点を持てる図形だけ。ポートの親はここから引く
+        // ポートを持てる図形 (元の Node と仮想要素)。ポートの親はここから引く
         Map<NodeId, ElkNode> nodesById = new LinkedHashMap<>();
         Set<String> identifiers = new HashSet<>();
         double maxX = 0;
         double maxY = 0;
-        for (RoutingShape shape : request.shapes()) {
+        for (RoutingShape shape : shapes) {
             Rect rect = elkRect(shape, buffer);
-            ElkNode node = ElkGraphUtil.createNode(root);
-            node.setIdentifier(shape.diagnosticId());
-            node.setLocation(rect.x() + offset, rect.y() + offset);
-            node.setDimensions(rect.width(), rect.height());
-            if (!identifiers.add(shape.diagnosticId())) {
-                throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
-            }
+            ElkNode node = createNode(root, shape.diagnosticId(), rect, offset, identifiers);
             if (shape instanceof Node connectable) {
                 nodesById.put(connectable.id(), node);
             }
             maxX = Math.max(maxX, rect.right() + offset);
             maxY = Math.max(maxY, rect.bottom() + offset);
+        }
+        for (ViaDummy dummy : dummies) {
+            // 退化した線 (0×1 または 1×0) をそのまま渡す。ピンは必須点上に置くので端点は必須点に一致する (09 V01)
+            ElkNode node = createNode(root, dummy.id().value(), dummy.body(), offset, identifiers);
+            nodesById.put(dummy.id(), node);
         }
         root.setDimensions(maxX, maxY);
 
@@ -214,6 +250,17 @@ final class ElkGraphMapper {
             mappedEdges.put(edge.edgeId(), elkEdge);
         }
         return new Mapped(root, Collections.unmodifiableMap(mappedEdges), GeometrySnapshot.of(root));
+    }
+
+    private static ElkNode createNode(ElkNode root, String identifier, Rect rect, double offset, Set<String> identifiers) {
+        ElkNode node = ElkGraphUtil.createNode(root);
+        node.setIdentifier(identifier);
+        node.setLocation(rect.x() + offset, rect.y() + offset);
+        node.setDimensions(rect.width(), rect.height());
+        if (!identifiers.add(identifier)) {
+            throw new IllegalArgumentException("duplicate shape id: " + identifier);
+        }
+        return node;
     }
 
     private static ElkPort portFor(Endpoint endpoint, double offset, Map<NodeId, ElkNode> nodesById,
@@ -248,20 +295,24 @@ final class ElkGraphMapper {
 
     /**
      * 配線後のエッジから経路を読み取る。最初のセクションの始点・折れ点・終点を並べ、平行移動を戻す。
-     * セクションがなければ空 (応答にエッジが欠落した状態)。
+     * セクションがなければ {@link RouteRead.Missing}、2 つ以上あれば {@link RouteRead.Duplicated}
+     * (ADR-0012 決定9)。
      *
      * @throws IllegalArgumentException 座標が有限でない場合
      */
-    static Optional<Polyline> readRoute(ElkEdge edge, double offset) {
+    static RouteRead readRoute(ElkEdge edge, double offset) {
         List<ElkEdgeSection> sections = edge.getSections();
         if (sections.isEmpty()) {
-            return Optional.empty();
+            return new RouteRead.Missing();
+        }
+        if (sections.size() >= 2) {
+            return new RouteRead.Duplicated(sections.size());
         }
         ElkEdgeSection section = sections.get(0);
         List<Point> points = new ArrayList<>(section.getBendPoints().size() + 2);
         points.add(new Point(section.getStartX() - offset, section.getStartY() - offset));
         section.getBendPoints().forEach(bp -> points.add(new Point(bp.getX() - offset, bp.getY() - offset)));
         points.add(new Point(section.getEndX() - offset, section.getEndY() - offset));
-        return Optional.of(new Polyline(points));
+        return new RouteRead.Present(new Polyline(points));
     }
 }
