@@ -8,12 +8,14 @@ import java.util.Objects;
 /**
  * 辺の配置指定。
  *
- * <p>両端は図形の出現IDを参照する。図形と辺の ID 空間は別々で (ADR-0011 決定1)、同じ文字列を両方に使える。
- * 配線方式と点列の関係は ADR-0002 決定1 に従い、AUTO は点列を持たない。FIXED が折れ点を持たないことは許す。
+ * <p>両端は図形またはコンテナ (Pool・Lane) の出現IDを参照する (ADR-0020 決定1)。型ごとの接続可否属性や業務上の接続制約は
+ * 設けない。参照先が配置されていなければ配置時に {@code UNKNOWN_SHAPE} になる。図形と辺の ID 空間は別々で
+ * (ADR-0011 決定1)、同じ文字列を両方に使える。配線方式と点列の関係は ADR-0002 決定1 に従い、AUTO は点列を持たない。
+ * FIXED が折れ点を持たないことは許す。
  *
  * @param id         辺ID。空白でない
- * @param sourceId   接続元の出現ID。空白でない
- * @param targetId   接続先の出現ID。空白でない
+ * @param sourceId   接続元の出現ID。図形またはコンテナ。空白でない
+ * @param targetId   接続先の出現ID。図形またはコンテナ。空白でない
  * @param sourceSide 接続元の接続方向。null なら layout が決める
  * @param targetSide 接続先の接続方向。null なら layout が決める
  * @param mode       配線方式

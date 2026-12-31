@@ -9,6 +9,7 @@ import java.util.Set;
 
 /**
  * 未指定の接続方向を決める。接続点と外向きを組にして候補を評価する (13-layout-design.md §5)。
+ * 図形とコンテナ (Pool・Lane) で同じ規則を使い、外接矩形だけを受け取って種類を区別しない (ADR-0020 決定1)。
  *
  * <p>候補は外接矩形の上下左右の中央。候補ごとに「その候補の接続点から参照点への線分」を見て、
  * 「辺の外向き ・ (参照点 − 接続点)」が最大の候補を選ぶ。辺が未確定でも評価できるので、
@@ -30,7 +31,7 @@ final class ConnectionResolver {
     /**
      * 参照点に最も向いている辺を選ぶ。
      *
-     * @param bounds       図形の外接矩形
+     * @param bounds       図形またはコンテナの外接矩形
      * @param explicitSide 明示された辺。null なら未指定
      * @param reference    参照点。相手の中心、必須通過点、折れ点のいずれか
      * @param excluded     選択から除く辺。自己ループで他方の端に選んだ辺
@@ -70,11 +71,11 @@ final class ConnectionResolver {
      * 少なくとも一端を自動決定する自己ループでは、両端が同じ辺になる組を候補から除く。
      * 除いても候補は残る (未指定の端は 4 辺のうち 3 辺が残る) ため、両端を明示すれば例外にはならない。
      *
-     * @param source         接続元の外接矩形
+     * @param source         接続元の外接矩形。図形またはコンテナ
      * @param explicitSource 接続元の明示された辺。null なら未指定
-     * @param target         接続先の外接矩形
+     * @param target         接続先の外接矩形。図形またはコンテナ
      * @param explicitTarget 接続先の明示された辺。null なら未指定
-     * @param selfLoop       両端が同じ図形か
+     * @param selfLoop       両端が同じ要素 (図形またはコンテナ) か
      * @return 始端と終端の接続点
      */
     static Pair nearest(Rect source, Side explicitSource, Rect target, Side explicitTarget, boolean selfLoop) {

@@ -21,6 +21,10 @@ import java.util.TreeMap;
  * (ADR-0016 決定9)、図形の絶対矩形が決まった後でラベルを計測・配置する (ADR-0017 決定5)。YAML や台帳の参照規則は知らない。
  * 描画順、障害物の判定、経路探索は行わない。ラベルの有無は図形本体の位置・寸法と接続点に影響しない。
  *
+ * <p>辺の両端は図形とコンテナ (Pool・Lane) のどちらにも接続できる (ADR-0020 決定1)。型ごとの接続可否属性や業務上の接続制約は
+ * 設けず、配置済みの要素なら同じ規則で接続点と外向きを返す。参照先が配置されていなければ
+ * {@link LayoutDiagnosticCode#UNKNOWN_SHAPE} として辺を結果から除く。
+ *
  * <p>最も重要な条件は、ある図形を追加・削除・変更しても、同じ定義や座標系を参照していない図形の位置が変わらないこと
  * (13-layout-design.md §1)。配置は ID と親子関係だけから決まり、入力のリストの順序に依存しない。ラベルの計測も
  * 出現ごとに独立で、同じ文字列を持つ別の出現は互いに影響しない。
@@ -379,6 +383,7 @@ public final class LayoutEngine {
             for (EdgeSpec edge : edges) {
                 counts.merge(edge.id(), 1, Integer::sum);
             }
+            Map<String, Rect> connectable = connectableBounds();
             List<EdgeSpec> ordered = new ArrayList<>(edges);
             ordered.sort(Comparator.comparing(EdgeSpec::id));
             Set<String> reported = new HashSet<>();
@@ -389,22 +394,50 @@ public final class LayoutEngine {
                     }
                     continue;
                 }
-                if (!placedShapes.containsKey(edge.sourceId())) {
+                Rect source = connectable.get(edge.sourceId());
+                if (source == null) {
                     diagnose(LayoutDiagnosticCode.UNKNOWN_SHAPE, edge.id(),
                             "接続元 `" + edge.sourceId() + "` が配置されていないため配線指定を解決しない");
                     continue;
                 }
-                if (!placedShapes.containsKey(edge.targetId())) {
+                Rect target = connectable.get(edge.targetId());
+                if (target == null) {
                     diagnose(LayoutDiagnosticCode.UNKNOWN_SHAPE, edge.id(),
                             "接続先 `" + edge.targetId() + "` が配置されていないため配線指定を解決しない");
                     continue;
                 }
-                resolvePoints(edge);
+                resolvePoints(edge, source, target);
             }
         }
 
-        /** 点列を絶対座標に変換できれば辺を配置する。基準が不明または表現不能な点があれば診断を返す。 */
-        private boolean resolvePoints(EdgeSpec edge) {
+        /**
+         * 辺の両端が参照できる配置済みの要素 (コンテナと図形) の外接矩形を、ID で引けるようにする (ADR-0020 決定1)。
+         * 親 ({@code parentId}) と点列の基準 ({@code frameId}) はコンテナだけを参照するため、図形を {@code containerBounds}
+         * に加えることはできず、辺の両端用にはこの写像を使う。
+         *
+         * <p>コンテナと図形は同じ ID 空間にあり、重複した ID はどちらにも配置されないため ({@link #indexShapes})、
+         * 参照は ID の完全一致だけで決まる。「図形を先に探し、なければコンテナ」とような検索順で解決すると、
+         * この不変条件が破れたときに片方に黙って接続する (先勝ち) ことになるため、書かない。写像の作成時に ID の衝突を検査する。
+         */
+        private Map<String, Rect> connectableBounds() {
+            Map<String, Rect> bounds = new HashMap<>(placedContainers.size() + placedShapes.size());
+            for (PlacedContainer container : placedContainers.values()) {
+                bounds.put(container.id(), container.bounds());
+            }
+            for (PlacedShape shape : placedShapes.values()) {
+                if (bounds.put(shape.id(), shape.bounds()) != null) {
+                    // indexShapes が保証するため起きない。黙って上書きしないための検査。
+                    throw new IllegalStateException("container and shape share the id " + shape.id());
+                }
+            }
+            return bounds;
+        }
+
+        /**
+         * 点列を絶対座標に変換できれば辺を配置する。基準が不明または表現不能な点があれば診断を返す。
+         * 両端の矩形は配置済みの図形またはコンテナの外接矩形で、接続点と外向きは図形とコンテナで同じ規則で決める。
+         */
+        private void resolvePoints(EdgeSpec edge, Rect sourceBounds, Rect targetBounds) {
             List<Point> points = new ArrayList<>(edge.points().size());
             for (PointSpec spec : edge.points()) {
                 Rect frame = null;
@@ -413,7 +446,7 @@ public final class LayoutEngine {
                     if (frame == null) {
                         diagnose(LayoutDiagnosticCode.UNKNOWN_FRAME, edge.id(),
                                 "点列の基準 `" + spec.frameId() + "` が配置されていないため配線指定を解決しない");
-                        return false;
+                        return;
                     }
                 }
                 double originX = frame == null ? 0 : frame.x();
@@ -431,20 +464,18 @@ public final class LayoutEngine {
                 if (!Double.isFinite(x) || !Double.isFinite(y)) {
                     diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, edge.id(),
                             "点列の座標を有限値で表せないため配線指定を解決しない");
-                    return false;
+                    return;
                 }
                 points.add(new Point(x, y));
             }
-            Rect sourceBounds = placedShapes.get(edge.sourceId()).bounds();
-            Rect targetBounds = placedShapes.get(edge.targetId()).bounds();
             ConnectionResolver.Pair ends = resolveEnds(edge, sourceBounds, targetBounds, points);
             placedEdges.add(new PlacedEdge(edge.id(), edge.sourceId(), edge.targetId(), ends.source(), ends.target(),
                     edge.mode(), points));
-            return true;
         }
 
         /**
          * 両端の接続点と外向きを決める。明示された辺を最優先にする (ADR-0002 決定6・9)。
+         * 図形とコンテナで同じ規則を使い、コンテナは外周矩形の辺の中央を候補にする (ADR-0020 決定1)。
          *
          * <ul>
          *   <li>AUTO は相手の中心を参照する。</li>
@@ -457,6 +488,12 @@ public final class LayoutEngine {
          * <p>自己ループでは、少なくとも一端を自動決定するとき、先に決めた端の辺を後で決める端の候補から除く
          * (折れ点のない FIXED は両端が同じ辺になる組を候補から除く)。両端とも未指定なら始端を先に決める。
          * 両端とも明示された場合は同じ辺でもそのまま返す。明示された辺と折れ点の方向が矛盾しても修正しない (検査は validation)。
+         *
+         * @param edge   辺の配置指定。両端の ID は配置済みの図形またはコンテナを指す
+         * @param source 接続元の外接矩形
+         * @param target 接続先の外接矩形
+         * @param points 絶対座標に変換済みの点列
+         * @return 始端と終端の接続点
          */
         private static ConnectionResolver.Pair resolveEnds(EdgeSpec edge, Rect source, Rect target,
                                                            List<Point> points) {

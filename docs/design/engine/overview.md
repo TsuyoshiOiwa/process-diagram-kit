@@ -34,7 +34,7 @@ geometry ← layout
 | 設計書 | 対象 | 主要な型 |
 |---|---|---|
 | [座標と経路の値](geometry.md) | 座標・矩形・線分・折れ線・向きの値と内部交差の判定 | `Point`、`Rect`、`Segment`、`Polyline`、`Side`、`Intersections` |
-| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開型の索引、入出力の型の関係の図)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic` |
+| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点 (図形とコンテナ)、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開型の索引、入出力の型の関係の図)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic` |
 | [配置 (layout) 開発者向け](layout/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、1 回の配置の処理フロー、守る条件、エラーを組み立てる場所、変更対象と確認する試験 | `LayoutEngine` (`Placer`)、`ConnectionResolver`、`LabelPlacer`、`BundledFont`、`LayoutChecks` |
 | [図形ラベルの計測と配置](layout/labels.md) | 開発者向け。ラベルの入出力の契約、計測条件 (同梱の IPAゴシック、送り幅とインク)、処理順 (明示改行、幅による分割、整列、実描画領域の集約)、フォントの読み込み、守る条件、エラーの文言、備考 | `LabelSpec`、`PlacedLabel`、`LabelLine`、`HorizontalAlignment`、`VerticalAlignment`、`LabelPlacer`、`BundledFont` |
 | [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開型の索引、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
@@ -67,7 +67,7 @@ application が順序を制御する。
 ## その他のパッケージ
 
 - `validation` の `GeometryValidator`。`Diagnostic` などの型は使える。業務上の意味検査 (`SemanticValidator`) は作らない (ADR-0016 決定8)。
-- `layout`。diagram が解決した図のモデルから、型で確定した寸法と配置指定に基づく絶対矩形、接続点 (未指定の接続方向) の確定、指定点列の絶対座標化、図形ラベルの各行の位置と実描画領域を実装済み ([配置 (layout) の概要](layout/overview.md)、[図形ラベルの計測と配置](layout/labels.md))。辺ラベルの配置と配置領域の auto は未着手。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
+- `layout`。diagram が解決した図のモデルから、型で確定した寸法と配置指定に基づく絶対矩形、接続点 (図形とコンテナの両端、未指定の接続方向) の確定、指定点列の絶対座標化、図形ラベルの各行の位置と実描画領域を実装済み ([配置 (layout) の概要](layout/overview.md)、[図形ラベルの計測と配置](layout/labels.md))。辺ラベルの配置と配置領域の auto は未着手。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
 - `scene`。解決済みの図のモデル、LayoutResult、配線結果と検査済み固定経路から矩形・円・文字・アイコン・折れ線へ組み立てる。描画順は z の昇順、同値なら ID 順 (ADR-0016 決定7。ADR-0002 決定7 を改訂)。
 - `render`。Scene を SVG などへ変換する。
 - `diagram`。図の原本 `diagram.yaml` (出現、辺、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向) と、registry を引いて参照を解決した図のモデル。参照不成立はここで検出する (ADR-0016 決定2〜4)。

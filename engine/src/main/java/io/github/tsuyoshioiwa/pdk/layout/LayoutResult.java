@@ -8,6 +8,9 @@ import java.util.List;
  * <p>成立した要素だけを含む。不成立の要素は {@link diagnostics} に対応する診断があり、ここには含まれない。
  * 各リストは ID 順で、入力のリストの順序に依存しない。診断は対象ID順、同じ対象内ではコードの名前順。
  *
+ * <p>辺の両端の ID ({@link PlacedEdge#sourceId()} / {@link PlacedEdge#targetId()}) は図形またはコンテナを指し、
+ * {@code shapes} または {@code containers} のいずれかに同じ ID で現れる (ADR-0020 決定1)。
+ *
  * @param containers 配置済みのコンテナ
  * @param shapes     配置済みの図形
  * @param edges      配置済みの辺の指定

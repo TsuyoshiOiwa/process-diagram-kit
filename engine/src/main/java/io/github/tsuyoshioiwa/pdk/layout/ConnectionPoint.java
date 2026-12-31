@@ -29,9 +29,9 @@ public record ConnectionPoint(Point point, Side side) {
 
     /**
      * 矩形の指定辺の中央を接続点として返す。矩形・円・ひし形とも、外接矩形の上下左右の中央を初期候補にする
-     * (13-layout-design.md §5)。
+     * (13-layout-design.md §5)。コンテナ (Pool・Lane) の外周矩形も同じように扱う (ADR-0020 決定1)。
      *
-     * @param bounds 外接矩形
+     * @param bounds 図形またはコンテナの外接矩形
      * @param side   辺
      * @return 指定辺の中央に置いた接続点
      * @throws NullPointerException {@code bounds} または {@code side} が null の場合

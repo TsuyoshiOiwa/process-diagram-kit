@@ -121,6 +121,28 @@ class LayoutEngineTest {
     }
 
     @Test
+    void コンテナを両端に含む辺もリストの順序を逆にしても結果は等しい() {
+        LayoutInput input = new LayoutInput(
+                List.of(new ContainerSpec("pool", null, new LayoutPosition.Absolute(new Point(100, 100)),
+                        new LayoutSize(400, 200)),
+                        new ContainerSpec("lane", "pool", new LayoutPosition.Grid(1, 1), new LayoutSize(200, 100))),
+                List.of(new ShapeSpec("task", "lane", new LayoutPosition.Grid(5, 2), ShapeKind.RECTANGLE,
+                        new LayoutSize(40, 40))),
+                List.of(new EdgeSpec("a", "task", "pool", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("b", "pool", "lane", null, null, RoutingMode.VIA,
+                                List.of(new PointSpec("lane", new LayoutPosition.Grid(2, 3))))));
+
+        LayoutResult result = engine.layout(new LayoutInput(reverse(input.containers()), reverse(input.shapes()),
+                reverse(input.edges())));
+
+        assertFalse(result.hasDiagnostics());
+        assertEquals(2, result.containers().size());
+        assertEquals(1, result.shapes().size());
+        assertEquals(List.of("a", "b"), result.edges().stream().map(PlacedEdge::id).toList());
+        assertEquals(engine.layout(input), result);
+    }
+
+    @Test
     void 結果と診断はID順で返す() {
         LayoutResult result = engine.layout(new LayoutInput(
                 List.of(new ContainerSpec("z", null, new LayoutPosition.Absolute(new Point(0, 0)),

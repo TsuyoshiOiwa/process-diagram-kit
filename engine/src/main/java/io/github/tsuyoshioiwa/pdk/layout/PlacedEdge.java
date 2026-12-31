@@ -11,9 +11,14 @@ import java.util.Objects;
  * <p>両端の接続点と外向きは解決済みで、routing へ未設定のまま渡ることはない。指定点列は図全体の座標系に変換し、
  * 通過する順序を保つ。探索済みの経路は含まない。
  *
+ * <p>{@code sourceId} / {@code targetId} は図形またはコンテナ (Pool・Lane) の出現IDで、{@link LayoutResult} の
+ * {@code shapes} または {@code containers} のいずれかに同じ ID で現れる (ADR-0020 決定1)。辺はどちらに接続したかを
+ * 示す型を持たないため、呼び出し側は ID で照合する。コンテナに接続した端の接続点は外周矩形の辺の中央にあり、
+ * 接続点と外向きの決め方に図形との違いはない。
+ *
  * @param id       辺ID
- * @param sourceId 接続元の出現ID
- * @param targetId 接続先の出現ID
+ * @param sourceId 接続元の出現ID。図形またはコンテナ
+ * @param targetId 接続先の出現ID。図形またはコンテナ
  * @param source   接続元の接続点と外向き
  * @param target   接続先の接続点と外向き
  * @param mode     配線方式

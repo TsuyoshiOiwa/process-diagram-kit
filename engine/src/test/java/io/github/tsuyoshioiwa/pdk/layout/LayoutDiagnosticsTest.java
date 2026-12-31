@@ -143,6 +143,89 @@ class LayoutDiagnosticsTest {
     }
 
     @Test
+    void 接続先が不明のIDならコンテナを接続元にした辺もUNKNOWN_SHAPEになり_両端が配置済みの辺は残る() {
+        LayoutResult result = engine.layout(new LayoutInput(
+                List.of(new ContainerSpec("pool", null, new LayoutPosition.Absolute(new Point(0, 0)), SIZE)),
+                List.of(shape("a")),
+                List.of(new EdgeSpec("e1", "pool", "gone", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e2", "gone", "pool", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e3", "gone", "also", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("ok", "pool", "a", null, null, RoutingMode.AUTO, List.of()))));
+
+        assertEquals(List.of("UNKNOWN_SHAPE:e1", "UNKNOWN_SHAPE:e2", "UNKNOWN_SHAPE:e3"), codes(result));
+        assertEquals(List.of("ok"), result.edges().stream().map(PlacedEdge::id).toList());
+        assertTrue(result.diagnostics().get(0).message().contains("接続先 `gone`"));
+        assertTrue(result.diagnostics().get(1).message().contains("接続元 `gone`"));
+    }
+
+    @Test
+    void 配置に失敗した親を持つコンテナと図形を接続先にした辺はUNKNOWN_SHAPEになる() {
+        // bad は寸法が 0 のために不成立。子の lane と task は親不明で配置されないため、辺の両端としても解決しない。
+        // 不成立の原因は親側の診断が伝えるので、辺は「配置されていない」だけを返す
+        LayoutResult result = engine.layout(new LayoutInput(
+                List.of(new ContainerSpec("bad", null, new LayoutPosition.Absolute(new Point(0, 0)),
+                        new LayoutSize(0, 10)),
+                        new ContainerSpec("lane", "bad", new LayoutPosition.Grid(1, 1), SIZE),
+                        new ContainerSpec("ok", null, new LayoutPosition.Absolute(new Point(500, 500)), SIZE)),
+                List.of(new ShapeSpec("task", "bad", ROOT, ShapeKind.RECTANGLE, SIZE), shape("a")),
+                List.of(new EdgeSpec("e1", "a", "bad", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e2", "a", "lane", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e3", "task", "a", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e4", "a", "ok", null, null, RoutingMode.AUTO, List.of()))));
+
+        assertEquals(List.of("INVALID_SIZE:bad", "UNKNOWN_SHAPE:e1", "UNKNOWN_SHAPE:e2", "UNKNOWN_SHAPE:e3",
+                "UNKNOWN_PARENT:lane", "UNKNOWN_PARENT:task"), codes(result));
+        assertEquals(List.of("e4"), result.edges().stream().map(PlacedEdge::id).toList());
+        assertTrue(result.diagnostics().get(1).message().contains("接続先 `bad`"));
+        assertTrue(result.diagnostics().get(2).message().contains("接続先 `lane`"));
+        assertTrue(result.diagnostics().get(3).message().contains("接続元 `task`"));
+    }
+
+    @Test
+    void 図形とコンテナの同名IDは辺の両端にも解決せず_入力順によらない() {
+        // same はコンテナと図形で重複するためどちらも配置されない。辺は図形にもコンテナにも接続せず、先勝ちにしない
+        LayoutInput input = new LayoutInput(
+                List.of(new ContainerSpec("same", null, new LayoutPosition.Absolute(new Point(0, 0)), SIZE)),
+                List.of(shape("same"), shape("a")),
+                List.of(new EdgeSpec("e1", "same", "a", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("e2", "a", "same", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("ok", "a", "a", null, null, RoutingMode.AUTO, List.of())));
+
+        LayoutResult result = engine.layout(input);
+
+        // 診断は対象ID順 (e1, e2, same)
+        assertEquals(List.of("UNKNOWN_SHAPE:e1", "UNKNOWN_SHAPE:e2", "DUPLICATE_ID:same"), codes(result));
+        assertTrue(result.containers().isEmpty());
+        assertEquals(List.of("a"), result.shapes().stream().map(PlacedShape::id).toList());
+        assertEquals(List.of("ok"), result.edges().stream().map(PlacedEdge::id).toList());
+        assertTrue(result.diagnostics().get(0).message().contains("接続元 `same`"));
+        assertTrue(result.diagnostics().get(1).message().contains("接続先 `same`"));
+
+        // コンテナと図形の記述順を逆にし、辺も逆にしても同じ結果
+        LayoutResult reversed = engine.layout(new LayoutInput(input.containers(),
+                List.of(shape("a"), shape("same")),
+                List.of(input.edges().get(2), input.edges().get(1), input.edges().get(0))));
+        assertEquals(result.diagnostics(), reversed.diagnostics());
+        assertEquals(result.shapes(), reversed.shapes());
+        assertEquals(result.edges(), reversed.edges());
+    }
+
+    @Test
+    void 辺の両端には図形を指定できるが_親と点列の基準にはコンテナだけを指定できる() {
+        // 辺の参照 (sourceId / targetId) は図形とコンテナを合わせて解決する。親 (parentId) と基準 (frameId) はコンテナだけで、図形を指せば親不明・基準不明
+        LayoutResult result = engine.layout(new LayoutInput(List.of(),
+                List.of(shape("a"), new ShapeSpec("child", "a", ROOT, ShapeKind.RECTANGLE, SIZE)),
+                List.of(new EdgeSpec("self", "a", "a", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("toChild", "a", "child", null, null, RoutingMode.AUTO, List.of()),
+                        new EdgeSpec("frame", "a", "a", null, null, RoutingMode.VIA,
+                                List.of(new PointSpec("a", new LayoutPosition.Grid(1, 1)))))));
+
+        // child は親が図形のため配置されず、これを接続先にした辺は UNKNOWN_SHAPE
+        assertEquals(List.of("UNKNOWN_PARENT:child", "UNKNOWN_FRAME:frame", "UNKNOWN_SHAPE:toChild"), codes(result));
+        assertEquals(List.of("self"), result.edges().stream().map(PlacedEdge::id).toList());
+    }
+
+    @Test
     void 点列の基準が不明な辺を報告する() {
         LayoutResult result = engine.layout(new LayoutInput(List.of(), List.of(shape("a")), List.of(
                 new EdgeSpec("e", "a", "a", null, null, RoutingMode.VIA,

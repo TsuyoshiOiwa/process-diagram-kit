@@ -8,6 +8,8 @@ import java.util.Objects;
  * <p>位置は左上を表す。このコンテナの左上が、子のグリッド座標の原点になる。親のあるコンテナは {@link LayoutPosition.Grid} で配置し、
  * 親を動かすと配下の出現が追従する。{@link LayoutPosition.Absolute} は図の直下 (外枠) だけで使う。
  *
+ * <p>辺の接続元・接続先にも指定できる (ADR-0020 決定1)。配置後の外周矩形の辺の中央が接続点になり、決め方は図形と同じである。
+ *
  * @param id       出現ID。空白でない
  * @param parentId 親コンテナの出現ID。図の直下なら null
  * @param position 位置
