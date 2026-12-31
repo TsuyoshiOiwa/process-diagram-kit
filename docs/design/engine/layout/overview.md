@@ -135,28 +135,18 @@ placedLabel.ink();                                // 実描画領域 (絶対座�
 - ラベルがあっても `placed.bounds()` と辺の接続点は変わらない。
 - ラベルが領域を超えても全文が `lines` に入り、`diagnostics` には出ない。
 
-### 2.2 公開API一覧
+### 2.2 公開型の索引
 
-パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.layout`。
+パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.layout`。各型・コンストラクタ・メソッドの契約 (引数の意味、null の許容、構築時の例外、結果の内容と順序) は Javadoc を正本とする。契約を確認するときは `engine/src/main/java/` 配下のソースを直接読む。HTML として通読するときは [エンジン開発ガイド](../../../../engine/README.md) の「コマンド」で生成する ([文書・コメント規約](../documentation-policy.md#2-設計書の構成))。ここは目的から型を引く索引で、Javadoc と同じ内容は書かない。
 
-| 目的 | 型・メソッド | 内容 |
+| 目的 | 型・メソッド | この文書で扱うこと |
 |---|---|---|
-| 配置を実行する | `LayoutEngine.layout(LayoutInput)` | `LayoutResult` を返す。null は返さない。失敗は例外ではなく `diagnostics` に入る |
-| 要求を組む | `new LayoutInput(containers, shapes, edges)` | 3 つのリストは不変コピーされる。順序は結果に影響しない |
-| コンテナを指定する | `new ContainerSpec(id, parentId, position, size)` | 位置は左上。`parentId` は null (図の直下) かコンテナの ID。親があるときは `Grid` |
-| 図形を指定する | `new ShapeSpec(id, parentId, position, shape, size)`、`new ShapeSpec(id, parentId, position, shape, size, label)` | 位置は中心。`shape` は `RECTANGLE` / `DIAMOND` / `CIRCLE`。`label` は解決済みの `LabelSpec` (なければ null。5 引数のコンストラクタと同じ) |
-| ラベルを指定する | `new LabelSpec(text, fontSize, lineHeight, wrap, area, horizontal, vertical)` | `text` は null 不可 (空文字は可)。`fontSize` は図内px、`lineHeight` は倍率 (有限値)。`wrap` は折り返しの真偽。`area` は本体の左上を原点とする相対 `Rect` (原点は負も可、幅・高さは 0 以上)。揃えは `HorizontalAlignment` (`LEFT` / `CENTER` / `RIGHT`) と `VerticalAlignment` (`TOP` / `CENTER` / `BOTTOM`) |
-| 辺を指定する | `new EdgeSpec(id, sourceId, targetId, sourceSide, targetSide, mode, points)` | `sourceSide` / `targetSide` は null なら layout が決める。`points` は VIA の必須点、FIXED の折れ点、AUTO は空 |
-| 指定点を置く | `new PointSpec(frameId, position)` | `frameId` は基準コンテナの ID (null は図の原点)。`Absolute` の点に `frameId` は指定できない |
-| 位置 | `new LayoutPosition.Absolute(Point)`、`new LayoutPosition.Grid(x, y)` | `Absolute` は図全体の座標 (丸めない)。`Grid` は親の左上が原点、間隔 `LayoutEngine.GRID` (20) |
-| 寸法 | `new LayoutSize(width, height)` | 有限値。0 以下は `INVALID_SIZE` |
-| ID | `id`、`parentId`、`sourceId`、`targetId`、`frameId` | `String`。空白は不可。null を許すのは `parentId`、`frameId`、`sourceSide`、`targetSide` |
-| 座標 | `new Point(x, y)`、`new Rect(x, y, 幅, 高さ)`、`Side` | `geometry` の型。原点は左上、右が正の X、下が正の Y、単位は図内の px。有限値のみ |
-| 結果 | `LayoutResult.containers()`、`shapes()`、`edges()`、`diagnostics()`、`hasDiagnostics()` | 各リストは ID 順 (診断は対象ID順)。不成立の要素は含まれない |
-| 配置済みの要素 | `PlacedContainer.bounds()`、`PlacedShape.bounds()` / `label()`、`PlacedEdge.source()` / `target()` / `points()` | `bounds` は図全体の座標系の `Rect`。`label` は `PlacedLabel` (なければ null)。`PlacedEdge` の両端は `ConnectionPoint`、`points` は絶対座標 |
-| 配置済みのラベル | `PlacedLabel.area()`、`lines()`、`ink()`、`LabelLine.text()` / `start()` | `area` は配置領域、`lines` は上から順の行、`ink` は実描画領域 (全行にインクがなければ null)。`start` はベースライン上の描画開始点。すべて図全体の座標系 |
-| 接続点 | `ConnectionPoint.point()`、`side()`、`ConnectionPoint.at(Rect, Side)` | `at` は矩形の指定辺の中央を作る静的ファクトリ |
-| 診断 | `LayoutDiagnostic.code()`、`subjectId()`、`message()`、`display()`、`LayoutDiagnosticCode` | `code` で分岐し `message` に依存しない (5. エラー仕様) |
+| 配置を実行する | `LayoutEngine.layout(LayoutInput)` | 4.1 結果の受け取り方、5. エラー仕様 |
+| 要求を組む | `LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec` | 3.1 位置と寸法、3.2 点列と接続方向、3.4 ID のルール、3.5 入力時の例外、3.6 ラベル |
+| 位置と寸法 | `LayoutPosition` (`Absolute` / `Grid`)、`LayoutSize`、`LayoutEngine.GRID` | 3.1 |
+| 座標 | `geometry` の `Point`、`Rect`、`Side` | [座標と経路の値](../geometry.md) |
+| 結果を受け取る | `LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedEdge`、`PlacedLabel`、`LabelLine`、`ConnectionPoint` | 4.2 保証範囲、3.3 方向の決め方、[図形ラベルの計測と配置](labels.md) |
+| 診断を見る | `LayoutDiagnostic`、`LayoutDiagnosticCode` | 5. エラー仕様 |
 
 ### 2.3 入出力の型の関係
 

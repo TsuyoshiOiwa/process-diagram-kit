@@ -32,6 +32,9 @@ public record RouteRequest(EdgeId edgeId, Endpoint source, Endpoint target, List
     /**
      * AUTO のエッジを作るコンストラクタ。{@code viaPoints} は空になる。
      *
+     * @param edgeId エッジのID
+     * @param source 接続元
+     * @param target 接続先
      * @throws NullPointerException {@code edgeId}、{@code source} または {@code target} が null の場合
      */
     public RouteRequest(EdgeId edgeId, Endpoint source, Endpoint target) {
@@ -59,7 +62,11 @@ public record RouteRequest(EdgeId edgeId, Endpoint source, Endpoint target, List
         return List.copyOf(viaPoints);
     }
 
-    /** このエッジの配線方式が VIA (必須点がある) か。 */
+    /**
+     * このエッジの配線方式が VIA (必須点がある) か。
+     *
+     * @return {@code viaPoints} が空でなければ {@code true} (VIA)。空なら {@code false} (AUTO)
+     */
     public boolean isVia() {
         return !viaPoints.isEmpty();
     }

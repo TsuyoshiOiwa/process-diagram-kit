@@ -7,5 +7,12 @@ package io.github.tsuyoshioiwa.pdk.geometry;
  * geometry に置く。外部ライブラリの同じ名前の列挙とはアダプターで変換する。
  */
 public enum Side {
-    NORTH, EAST, SOUTH, WEST
+    /** 上辺。外向きは Y の負方向。 */
+    NORTH,
+    /** 右辺。外向きは X の正方向。 */
+    EAST,
+    /** 下辺。外向きは Y の正方向。 */
+    SOUTH,
+    /** 左辺。外向きは X の負方向。 */
+    WEST
 }

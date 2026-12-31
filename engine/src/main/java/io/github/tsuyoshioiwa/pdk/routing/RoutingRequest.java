@@ -84,6 +84,8 @@ public record RoutingRequest(
      * {@link Endpoint#nodeId()} が接続できない要素に解決することはない (ADR-0006 決定1)。
      * 順序は {@link #shapes()} の並び、内容は変更できない。呼び出すたびに組み立てるので、
      * 辺ごとではなく配線 (要求) ごとに 1 回呼ぶこと。
+     *
+     * @return 接続点を持てる図形だけを ID で引く写像。不変
      */
     public Map<NodeId, Node> nodesById() {
         Map<NodeId, Node> nodes = new LinkedHashMap<>();

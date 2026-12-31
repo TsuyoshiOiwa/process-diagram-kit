@@ -64,7 +64,11 @@ public final class RouteConstraints {
             Objects.requireNonNull(forbidden, "forbidden");
         }
 
-        /** 診断に使う要素ID ({@link RoutingShape#diagnosticId()})。 */
+        /**
+         * 診断に使う要素ID ({@link RoutingShape#diagnosticId()})。
+         *
+         * @return 図形の {@code diagnosticId()}
+         */
         public String diagnosticId() {
             return shape.diagnosticId();
         }
@@ -112,7 +116,11 @@ public final class RouteConstraints {
             directions = List.copyOf(directions);
         }
 
-        /** 違反がなければ {@code true}。 */
+        /**
+         * 違反がなければ {@code true}。
+         *
+         * @return {@code crossedIds} も {@code directions} も空で {@code noEffectiveSegment} が {@code false} なら {@code true}
+         */
         public boolean isEmpty() {
             return crossedIds.isEmpty() && directions.isEmpty() && !noEffectiveSegment;
         }

@@ -13,7 +13,11 @@ import java.util.Objects;
  */
 public sealed interface RouteResult permits RouteResult.Routed, RouteResult.Failed {
 
-    /** 対象のエッジID。 */
+    /**
+     * 対象のエッジID。
+     *
+     * @return この結果に対応する {@link RouteRequest#edgeId()} と同じ ID
+     */
     EdgeId edgeId();
 
     /**
@@ -31,6 +35,8 @@ public sealed interface RouteResult permits RouteResult.Routed, RouteResult.Fail
         /**
          * 警告なしのコンストラクタ。{@code warnings} は空になる。
          *
+         * @param edgeId エッジID
+         * @param route  経路。始点は接続元、終点は接続先の接続点に一致する
          * @throws NullPointerException {@code edgeId} または {@code route} が null の場合
          */
         public Routed(EdgeId edgeId, Polyline route) {

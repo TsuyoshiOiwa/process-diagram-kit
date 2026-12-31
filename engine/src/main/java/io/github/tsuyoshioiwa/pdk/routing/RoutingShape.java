@@ -22,10 +22,18 @@ import io.github.tsuyoshioiwa.pdk.geometry.Rect;
  */
 public sealed interface RoutingShape permits Node, Obstacle {
 
-    /** 本体。ノードなら図形の矩形、禁止領域ならラベル・見出しの矩形。図全体の座標系。 */
+    /**
+     * 本体。
+     *
+     * @return ノードなら図形の矩形、禁止領域ならラベル・見出しの矩形。図全体の座標系
+     */
     Rect body();
 
-    /** 余白 (px)。有限で 0 以上。 */
+    /**
+     * 余白 (px)。
+     *
+     * @return 余白。有限で 0 以上
+     */
     double margin();
 
     /**
@@ -35,6 +43,8 @@ public sealed interface RoutingShape permits Node, Obstacle {
      *
      * <p>呼び出すたびに新しい矩形を作る。図形数 × 辺数の回数呼ばないこと。要求ごとに図形について 1 回だけ
      * 計算し、辺間で使い回す。
+     *
+     * @return 禁止領域 (= 本体 + 余白)。呼ぶたびに新しい矩形
      */
     default Rect forbidden() {
         return body().expand(margin());
@@ -43,6 +53,8 @@ public sealed interface RoutingShape permits Node, Obstacle {
     /**
      * 診断文言に使う要素ID。{@link RoutingRequest} 内では種類をまたいで一意である
      * ({@code Node} と {@code Obstacle} に同じ ID を指定することはできない)。
+     *
+     * @return 診断文言に使う要素ID。{@link Node} は {@link NodeId#value()}、{@link Obstacle} は {@code id}
      */
     String diagnosticId();
 }

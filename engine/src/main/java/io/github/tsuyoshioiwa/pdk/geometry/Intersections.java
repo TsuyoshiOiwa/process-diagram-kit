@@ -18,10 +18,13 @@ public final class Intersections {
     }
 
     /**
-     * 線分が矩形の内部を通るかを返す。境界に触れるだけ、境界上を走るだけの場合は {@code false}。
+     * 線分が矩形の内部を通るかを返す。
      *
      * <p>長さ 0 の線分は点として扱い、その点が矩形の内部にあれば {@code true}。
      *
+     * @param segment 判定する線分
+     * @param rect    判定する矩形。内部 (境界を含まない) を対象にする
+     * @return 内部を通れば {@code true}。境界に触れるだけ、境界上を走るだけの場合は {@code false}
      * @throws NullPointerException 引数が null の場合
      */
     public static boolean crossesInterior(Segment segment, Rect rect) {
@@ -41,8 +44,11 @@ public final class Intersections {
     }
 
     /**
-     * 折れ線の少なくとも 1 区間が矩形の内部を通るかを返す。
+     * 折れ線の少なくとも 1 区間が矩形の内部を通るかを返す。区間ごとに {@link #crossesInterior(Segment, Rect)} で判定する。
      *
+     * @param polyline 判定する折れ線
+     * @param rect     判定する矩形。内部 (境界を含まない) を対象にする
+     * @return 1 区間でも内部を通れば {@code true}。境界に触れるだけ、境界上を走るだけなら {@code false}
      * @throws NullPointerException 引数が null の場合
      */
     public static boolean crossesInterior(Polyline polyline, Rect rect) {

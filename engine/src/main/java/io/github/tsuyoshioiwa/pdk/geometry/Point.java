@@ -24,8 +24,10 @@ public record Point(double x, double y) {
     }
 
     /**
-     * この点から {@code other} までのユークリッド距離を返す。
+     * この点から {@code other} までの距離。
      *
+     * @param other もう一方の点
+     * @return ユークリッド距離 (px)。{@link Math#hypot} で計算する
      * @throws NullPointerException {@code other} が null の場合
      */
     public double distanceTo(Point other) {

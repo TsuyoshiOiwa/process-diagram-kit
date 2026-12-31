@@ -33,12 +33,20 @@ public record Rect(double x, double y, double width, double height) {
         }
     }
 
-    /** 右端のX座標。 */
+    /**
+     * 右端のX座標。
+     *
+     * @return {@code x + width}
+     */
     public double right() {
         return x + width;
     }
 
-    /** 下端のY座標。 */
+    /**
+     * 下端のY座標。
+     *
+     * @return {@code y + height}
+     */
     public double bottom() {
         return y + height;
     }
@@ -64,6 +72,9 @@ public record Rect(double x, double y, double width, double height) {
     /**
      * 点が境界を含めて矩形内にあるかを返す。
      *
+     * @param point 判定する点
+     * @return 矩形内 (境界を含む) にあれば {@code true}。{@link Intersections#crossesInterior(Segment, Rect)} の
+     *         「内部」(境界を含まない) とは境界扱いが逆である
      * @throws NullPointerException {@code point} が null の場合
      */
     public boolean contains(Point point) {

@@ -34,10 +34,10 @@ geometry ← layout
 | 設計書 | 対象 | 主要な型 |
 |---|---|---|
 | [座標と経路の値](geometry.md) | 座標・矩形・線分・折れ線・向きの値と内部交差の判定 | `Point`、`Rect`、`Segment`、`Polyline`、`Side`、`Intersections` |
-| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開API一覧、入出力の型の関係の図)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic` |
+| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開型の索引、入出力の型の関係の図)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic` |
 | [配置 (layout) 開発者向け](layout/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、1 回の配置の処理フロー、守る条件、エラーを組み立てる場所、変更対象と確認する試験 | `LayoutEngine` (`Placer`)、`ConnectionResolver`、`LabelPlacer`、`BundledFont`、`LayoutChecks` |
 | [図形ラベルの計測と配置](layout/labels.md) | 開発者向け。ラベルの入出力の契約、計測条件 (同梱の IPAゴシック、送り幅とインク)、処理順 (明示改行、幅による分割、整列、実描画領域の集約)、フォントの読み込み、守る条件、エラーの文言、備考 | `LabelSpec`、`PlacedLabel`、`LabelLine`、`HorizontalAlignment`、`VerticalAlignment`、`LabelPlacer`、`BundledFont` |
-| [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開API一覧、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
+| [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開型の索引、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
 | [配線 (routing) 開発者向け](routing/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の主題の型 |
 | [必須通過点 (VIA) の配線](routing/via.md) | 開発者向け。VIA の起動前検査、展開、復元・再検査、再探索 (処理フロー)、診断の文言、守る条件 | `ViaRouting`、`ViaPlan`、`ViaPreflight`、`IdIssuer`、`CandidateCursor`、`ViaOrderChecker`、`SelfOverlapAnalyzer` |
 | [配線の入出力と公開契約](routing/contract.md) | 配線の要求・結果・失敗の種別、図形と接続点の型 | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`RoutingShape`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` |

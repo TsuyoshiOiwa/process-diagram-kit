@@ -116,26 +116,17 @@ switch (result) {
 - `close()` は通常不要だが、`AutoCloseable` なので try-with-resources に書ける。
 - VIA で返る結果の形 (成功・個別失敗・警告・全体失敗) と ID の移行例は [エンジン開発ガイド](../../../../engine/README.md) の「VIA の実装 (12)」。
 
-### 2.2 公開API一覧
+### 2.2 公開型の索引
 
-パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.routing`、`io.github.tsuyoshioiwa.pdk.routing.libavoid`。
+パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.routing`、`io.github.tsuyoshioiwa.pdk.routing.libavoid`。各型・コンストラクタ・メソッドの契約 (引数の意味、null の許容、構築時の例外、結果の内容と順序) は Javadoc を正本とする。契約を確認するときは `engine/src/main/java/` 配下のソースを直接読む (HTML として通読するときは [エンジン開発ガイド](../../../../engine/README.md) の「コマンド」)。ここは目的から型を引く索引で、Javadoc と同じ内容は書かない。Javadoc に置けない型ごとの事情 (例外メッセージ、パッケージ私有の検証、ID の空白文字の扱い) は [配線の入出力と公開契約](contract.md)。
 
-| 目的 | 型・メソッド | 内容 |
+| 目的 | 型・メソッド | この文書で扱うこと |
 |---|---|---|
-| 配線を実行する | `EdgeRouter.route(RoutingRequest)` | グラフ単位で配線し、`RoutingResult` を返す。null は返さない |
-| 実装を使う | `new LibavoidEdgeRouter()`、`withProcessTimeout(Duration)`、`close()` | ELK Libavoid を使う実装。既定のプロセス期限は `DEFAULT_PROCESS_TIMEOUT` (10 秒)。`withProcessTimeout` は期限だけを変えた**別のインスタンス**を返す (インスタンスは不変) |
-| 要求を組む | `new RoutingRequest(shapes, edges, fixedRoutes)` | 3 つのリストは不変コピーされる |
-| 辺を指定する | `new RouteRequest(EdgeId, Endpoint source, Endpoint target)`、`new RouteRequest(EdgeId, Endpoint source, Endpoint target, List<Point> viaPoints)` | 3 引数は AUTO。`viaPoints` が空でなければ VIA (3.1)。`viaPoints` は不変コピー |
-| 接続点を指定する | `new Endpoint(NodeId, Point position, Side side)` | `position` は接続先ノードの**本体**の辺上。`side` はノードの外向き |
-| 接続できる図形 | `new Node(NodeId, Rect body, double margin)` | タスク・イベント・ゲートウェイなどの本体。`margin` は余白 (px、0 以上) |
-| 接続できない図形 | `new Obstacle(String id, Rect body, double margin)` | 外部ラベル、見出しなどの禁止領域 |
-| 固定経路を登録する | `new FixedRoute(EdgeId, Polyline)` | 固定経路の登録。現行実装では配線結果に影響しない (3.2) |
-| ID | `new NodeId(String)`、`new EdgeId(String)` | 空白は不可 |
-| 座標 | `new Point(x, y)`、`new Rect(x, y, 幅, 高さ)`、`Polyline.of(Point...)` | 原点は左上、右が正の X、下が正の Y、単位は図内の px。有限値のみ |
-| 結果 (グラフ) | `RoutingResult.Completed`、`RoutingResult.Failed` | `Completed.results()`、`Completed.find(EdgeId)`、`Failed.kind()`、`Failed.reason()` |
-| 結果 (辺) | `RouteResult.Routed`、`RouteResult.Failed` | `Routed.route()` は `Polyline`、`Routed.warnings()` は `List<RouteWarning>` (VIA だけ。空もあり得る)。`Failed.kind()`、`Failed.reason()` |
-| 警告 | `RouteWarning(EdgeId, RouteWarningKind, String reason)`、`RouteWarningKind { POINT_CONTACT, SELF_CROSSING, REVISIT }` | VIA の成功した経路に対する警告。`kind` で分岐し `reason` に依存しない |
-| エラーの種別 | `RoutingFailureKind`、`RouteFailureKind` | 5. エラー仕様 |
+| 配線を実行する | `EdgeRouter.route(RoutingRequest)`、実装 `LibavoidEdgeRouter` (`withProcessTimeout`、`close`) | 3.1 配線方式の扱い、6.2 プロセス期限と `route()` の応答時間 |
+| 要求を組む | `RoutingRequest`、`RouteRequest`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute` | 3.1、3.2 要求の組み立て方 |
+| ID と座標 | `NodeId`、`EdgeId`、`geometry` の `Point`、`Rect`、`Polyline` | 3.3 ID のルール、[座標と経路の値](../geometry.md) |
+| 結果を受け取る | `RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`、`RouteWarning` / `RouteWarningKind` | 4. 出力仕様 |
+| 失敗の種別 | `RoutingFailureKind`、`RouteFailureKind` | 5. エラー仕様 |
 
 ### 2.3 入出力の型の関係
 

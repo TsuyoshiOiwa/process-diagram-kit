@@ -21,7 +21,7 @@
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
 | layout が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (配置指定の解決、接続点、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手) | [配置 (layout) の概要](layout/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](layout/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](layout/overview.md#13-担当しないこと)、[1.4 対応状況](layout/overview.md#14-対応状況) | `LayoutEngine`、`LayoutInput`、`LayoutResult` | `LayoutEngineTest` |
-| 最小の呼び出し例、公開API一覧 | [配置 (layout) の概要](layout/overview.md#2-利用方法) | `LayoutEngine`、`ContainerSpec`、`ShapeSpec`、`EdgeSpec`、`LabelSpec` | `LayoutEngineTest`、`LabelLayoutTest` |
+| 最小の呼び出し例、公開型の索引 (契約の詳細は Javadoc) | [配置 (layout) の概要](layout/overview.md#2-利用方法) | `LayoutEngine`、`ContainerSpec`、`ShapeSpec`、`EdgeSpec`、`LabelSpec` | `LayoutEngineTest`、`LabelLayoutTest` |
 | 入力と出力の型の関係 (Spec と Placed の対応、`LabelSpec` と `PlacedLabel`、`ConnectionPoint` と routing の `Endpoint` の違い) | [配置 (layout) の概要](layout/overview.md#23-入出力の型の関係) | `LayoutInput`、`LayoutResult`、`PlacedEdge`、`PlacedLabel`、`ConnectionPoint` | `LayoutInputTest`、`LabelSpecTest` |
 | グリッド座標・絶対位置・寸法・点列の入力規則、ID のルール、入力時の例外 | [配置 (layout) の概要](layout/overview.md#3-入力仕様)、[3.5 入力時の例外](layout/overview.md#35-入力時の例外) | `LayoutPosition`、`LayoutSize`、`PointSpec`、`EdgeSpec` | `LayoutInputTest` |
 | ラベルの入力 (文字列、フォントサイズ、行高倍率、折り返し、相対矩形と揃え)。明示改行、幅による分割の規則、領域超過は診断にしない | [配置 (layout) の概要](layout/overview.md#36-ラベル) | `LabelSpec`、`HorizontalAlignment`、`VerticalAlignment` | `LabelSpecTest`、`LabelLayoutTest` (`折り返しが有効なときだけ…`、`幅が送り幅と同じなら…`、`領域を超えても全文を返し…`) |
@@ -65,7 +65,7 @@
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
 | routing が何をし、何を他の層に委ねるか。AUTO / VIA / FIXED の対応状況 (設計と実装の区別) | [配線 (routing) の概要](routing/overview.md#1-責務と境界)、[対応状況](routing/overview.md#14-対応状況) | `EdgeRouter`、`FixedRoute` | `LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`)、`LibavoidEdgeRouterViaIntegrationTest` |
-| routing を外部から呼び出すときに使うクラス・メソッド・型、最小の呼び出し例 | [配線 (routing) の概要](routing/overview.md#2-利用方法) (`最小の呼び出し例`、`公開API一覧`、`入出力の型の関係`)。[エンジン開発ガイド](../../../engine/README.md) の「VIA の実装 (12)」(成功・個別失敗・警告・全体失敗、ID の移行例) | `EdgeRouter`、`LibavoidEdgeRouter`、`RoutingRequest`、`RouteRequest`、`Endpoint`、`Node`、`Obstacle`、`RoutingResult`、`RouteResult`、`RouteWarning` | `LibavoidEdgeRouterIntegrationTest` (`対照ケース_ノードAとBだけ`、`ラベルありケース_余白込み矩形の内部を通らない`)、`LibavoidEdgeRouterViaIntegrationTest` |
+| routing を外部から呼び出すときに使うクラス・メソッド・型、最小の呼び出し例 | [配線 (routing) の概要](routing/overview.md#2-利用方法) (`最小の呼び出し例`、`公開型の索引`、`入出力の型の関係`)。[エンジン開発ガイド](../../../engine/README.md) の「VIA の実装 (12)」(成功・個別失敗・警告・全体失敗、ID の移行例) | `EdgeRouter`、`LibavoidEdgeRouter`、`RoutingRequest`、`RouteRequest`、`Endpoint`、`Node`、`Obstacle`、`RoutingResult`、`RouteResult`、`RouteWarning` | `LibavoidEdgeRouterIntegrationTest` (`対照ケース_ノードAとBだけ`、`ラベルありケース_余白込み矩形の内部を通らない`)、`LibavoidEdgeRouterViaIntegrationTest` |
 | AUTO / VIA / FIXED の切り替えをどこでやるか、VIA の意味と契約 | [配線 (routing) の概要](routing/overview.md#31-配線方式の扱い) | `RouteRequest` (`viaPoints`)、`FixedRoute`、validation の `FixedEdge` | `RouteRequestTest`、`LibavoidEdgeRouterTest` (`固定経路だけのグラフでもプロセスを起動しない`)、`LibavoidEdgeRouterViaTest` (`VIAを扱わない実装はVIAの辺だけUNSUPPORTED_CONSTRAINTを返す_P10`) |
 | 要求の組み立て方 (図形、辺、接続点の向き、固定経路)、ID のルール、入力時の例外 | [配線 (routing) の概要](routing/overview.md#3-入力仕様) | `RoutingRequest`、`RouteRequest`、`Endpoint`、`NodeId`、`EdgeId` | `RoutingRequestTest` (`重複するノードIDを拒否する`、`空白のIDとnullを拒否する`)、`EndpointTest` |
 | 結果の受け取り方、経路の保証範囲 (期待してよいこと、保証なしのこと) | [配線 (routing) の概要](routing/overview.md#4-出力仕様) | `RoutingResult.Completed` / `Failed`、`RouteResult` | `RoutingResultTest` |

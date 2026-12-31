@@ -192,7 +192,7 @@ ADR-0002 の決定のうち、本番コードにまだ反映されていない�
 | ELK | `org.eclipse.elk:org.eclipse.elk.alg.libavoid` 0.12.2 (Maven Central、2026-11-25 公開)。同梱の libavoid-server は v0.3.1 |
 | JUnit | `org.junit.jupiter:junit-jupiter` 6.1.3 |
 | フォント | IPAゴシック `fonts/opentype/ipafont-gothic/ipag.ttf` (6,235,344 バイト、sha256 `503af4a8b84d1079b8e2e358dc7f7a7fb8cb7a1f212f35eaef6782dbfc75a55e`) を JAR に同梱 (13e-2)。計測は Java2D (`java.desktop`)。`java.awt.headless=true` で動作 |
-| ビルドプラグイン | enforcer 3.8.0、compiler 3.16.0、surefire 3.7.0、jar 3.5.1 (版を固定) |
+| ビルドプラグイン | enforcer 3.8.0、compiler 3.16.0、surefire 3.7.0、jar 3.5.1、javadoc 3.12.0 (版を固定) |
 
 `pom.xml` の enforcer は Maven 3.9.0 以上と Java 21 以上を要求する。`maven.compiler.release` は 21。
 
@@ -205,7 +205,10 @@ mvn -f engine/pom.xml verify                          # 環境の確認、コン
 mvn -f engine/pom.xml test                            # 試験だけ
 mvn -f engine/pom.xml test -Dgroups=integration       # 結合試験クラスだけ (実プロセスを使うケースを含む)
 mvn -f engine/pom.xml test -DexcludedGroups=integration  # 結合試験を除く (プロセスを起動できない環境)
+mvn -f engine/pom.xml javadoc:javadoc                   # 公開 API の Javadoc を engine/target/reports/apidocs/ へ生成
 ```
+
+Javadoc は公開 API の契約の正本 ([文書・コメント規約](../docs/design/engine/documentation-policy.md) 2章)。契約を確認するときはソースの Javadoc コメントを直接読む。このコマンドは、HTML として通読するときと、doclint でタグの欠落 (`@param`・`@return`・コメントなし) を検査するときに使う。`verify` には組み込まない。`doclint` は `all`。2026-12-31 時点で geometry・layout・routing は警告なし、validation に 16 件 (`no @return` / `no @param` / `no comment`) が残る。警告があっても生成は成功する。
 
 結合試験は `@Tag("integration")` が付いた 5 クラス (`LibavoidEdgeRouterIntegrationTest`、`LibavoidEdgeRouterViaIntegrationTest`、`ViaFeasibilitySpikeTest`、`ViaVerificationSpikeTest`、`ViaMixedSpikeTest`。後の 3 つは VIA の試作を実プロセスに渡す試験)。`LibavoidEdgeRouterIntegrationTest` にはプロセスを起動しない試験が 2 件含まれる (「試験結果」参照)。生成物は `engine/target/` (Git 管理外)。試験結果は `engine/target/surefire-reports/`。`test` / `verify` は削除したソースの古いレポートを消さないので、試験件数を数えるときは `mvn -f engine/pom.xml clean verify` を実行してから確認する。結合試験のレポートには各ケースの経路と性能測定の標準出力が残る。
 

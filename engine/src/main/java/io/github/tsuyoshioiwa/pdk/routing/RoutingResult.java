@@ -61,6 +61,8 @@ public sealed interface RoutingResult permits RoutingResult.Completed, RoutingRe
         /**
          * 指定したエッジの結果を返す。結果はエッジごとに高々 1 件なので、一致は最初の 1 件だけである。
          *
+         * @param edgeId 引くエッジのID
+         * @return 同じ ID の結果。なければ空 ({@code edges} にない ID や、グラフ全体の失敗で返れなかった辺)
          * @throws NullPointerException {@code edgeId} が null の場合
          */
         public Optional<RouteResult> find(EdgeId edgeId) {
