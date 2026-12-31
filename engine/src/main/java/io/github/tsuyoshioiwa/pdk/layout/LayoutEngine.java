@@ -26,7 +26,9 @@ import java.util.TreeMap;
  * 出現ごとに独立で、同じ文字列を持つ別の出現は互いに影響しない。
  *
  * <p>親は記述順に依らず先に配置する。不成立の要素は結果から除いて {@link LayoutDiagnostic} として返し、
- * 成立した要素は結果に含める (13e-layout-implementation.md §2)。ラベルが領域を超えても不成立にせず、診断も出さない。
+ * 成立した要素は結果に含める (13e-layout-implementation.md §2)。親参照の循環に参加しているコンテナは
+ * {@link LayoutDiagnosticCode#PARENT_CYCLE}、循環している親を持つが自分は参加していない要素は
+ * {@link LayoutDiagnosticCode#UNKNOWN_PARENT} として返す。ラベルが領域を超えても不成立にせず、診断も出さない。
  *
  * <p>ラベルの計測には JAR に同梱した IPAゴシックを使う (ADR-0017 決定4)。フォントはラベルを持つ図形を最初に配置するときに
  * 1 回だけ読み込む。読み込めなければラベルを持つ図形を {@link LayoutDiagnosticCode#FONT_UNAVAILABLE} として返し、
@@ -43,6 +45,10 @@ public final class LayoutEngine {
     private static final Comparator<LayoutDiagnostic> DIAGNOSTIC_ORDER = Comparator
             .comparing(LayoutDiagnostic::subjectId)
             .thenComparing(diagnostic -> diagnostic.code().name());
+
+    /** 重複 ID の文言。対象の ID は {@link LayoutDiagnostic#display()} が別に出すため含めない。 */
+    private static final String DUPLICATE_SHAPE_MESSAGE = "ID が重複しているため、該当する要素を配置しない";
+    private static final String DUPLICATE_EDGE_MESSAGE = "ID が重複しているため、該当する辺を配置しない";
 
     private final FontSource fontSource;
 
@@ -141,25 +147,23 @@ public final class LayoutEngine {
             Set<String> reported = new HashSet<>();
             for (ContainerSpec container : containers) {
                 if (shapeIdCounts.get(container.id()) > 1 && reported.add(container.id())) {
-                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, container.id(),
-                            "ID `" + container.id() + "` が重複しているため、該当する要素を配置しない");
+                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, container.id(), DUPLICATE_SHAPE_MESSAGE);
                 }
             }
             for (ShapeSpec shape : shapes) {
                 if (shapeIdCounts.get(shape.id()) > 1 && reported.add(shape.id())) {
-                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, shape.id(),
-                            "ID `" + shape.id() + "` が重複しているため、該当する要素を配置しない");
+                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, shape.id(), DUPLICATE_SHAPE_MESSAGE);
                 }
             }
         }
 
         /**
          * 親が配置済みのコンテナから順に配置する。1周で配置または不成立が決まった要素を取り除き、決まらなくなったら終わる。
-         * 残った要素は親参照が循環している。
+         * 残った要素の親は必ず残った要素の中にいるため、親参照をたどると循環に至る。循環に参加している要素は
+         * {@code PARENT_CYCLE}、循環の外側で循環している親を持つ要素は {@code UNKNOWN_PARENT} として報告する。
          */
         private void placeContainers() {
             TreeMap<String, ContainerSpec> pending = new TreeMap<>(uniqueContainers);
-            Set<String> failed = new HashSet<>();
             boolean progress = true;
             while (progress) {
                 progress = false;
@@ -168,45 +172,67 @@ public final class LayoutEngine {
                     ContainerSpec container = iterator.next();
                     String parentId = container.parentId();
                     if (parentId == null) {
-                        placeContainer(container, null, failed);
+                        placeContainer(container, null);
                         iterator.remove();
                         progress = true;
                         continue;
                     }
                     Rect parent = containerBounds.get(parentId);
                     if (parent != null) {
-                        placeContainer(container, parent, failed);
+                        placeContainer(container, parent);
                         iterator.remove();
                         progress = true;
                     } else if (uniqueContainers.containsKey(parentId) && pending.containsKey(parentId)) {
                         // 親の成否がまだ決まっていない。次周で親が配置されれば追従し、不成立になれば親不明として報告する。
                     } else {
-                        diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, container.id(),
-                                "親 `" + parentId + "` が配置されていないため配置しない");
-                        failed.add(container.id());
+                        diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, container.id(), unknownParentMessage(parentId));
                         iterator.remove();
                         progress = true;
                     }
                 }
             }
+            diagnoseUnplacedContainers(pending);
+        }
+
+        /**
+         * 緩和が止まった時点で残ったコンテナを診断する。出発点から親参照をたどると、残った要素のどれかが再登場する。
+         * 出発点自身が再登場すればその要素は循環に参加していて、別の要素が再登場すれば循環の外側である。
+         * 外側の要素は直接の親が配置できなかったため {@code UNKNOWN_PARENT} とし、循環の当事者にはしない (13f R2)。
+         */
+        private void diagnoseUnplacedContainers(TreeMap<String, ContainerSpec> pending) {
             for (ContainerSpec container : pending.values()) {
-                diagnose(LayoutDiagnosticCode.PARENT_CYCLE, container.id(),
-                        "親参照が循環しているため配置しない");
+                if (inParentCycle(container, pending)) {
+                    diagnose(LayoutDiagnosticCode.PARENT_CYCLE, container.id(),
+                            "親 `" + container.parentId() + "` への参照が循環しているため配置しない");
+                } else {
+                    diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, container.id(),
+                            unknownParentMessage(container.parentId()));
+                }
             }
         }
 
-        private void placeContainer(ContainerSpec container, Rect parent, Set<String> failed) {
+        /** 出発点から親参照をたどり、出発点自身に戻ってくれば循環に参加している。たどり先はすべて {@code pending} にいる。 */
+        private static boolean inParentCycle(ContainerSpec start, Map<String, ContainerSpec> pending) {
+            Set<String> visited = new HashSet<>();
+            visited.add(start.id());
+            String current = start.parentId();
+            while (!visited.contains(current)) {
+                visited.add(current);
+                current = pending.get(current).parentId();
+            }
+            return current.equals(start.id());
+        }
+
+        private void placeContainer(ContainerSpec container, Rect parent) {
             if (container.parentId() != null && container.isAbsolute()) {
                 diagnose(LayoutDiagnosticCode.INVALID_POSITION, container.id(),
                         "親 `" + container.parentId() + "` を持つ要素はグリッド座標で配置する必要があるため配置しない");
-                failed.add(container.id());
                 return;
             }
             if (!isPositive(container.size())) {
                 diagnose(LayoutDiagnosticCode.INVALID_SIZE, container.id(),
                         "寸法は 0 より大きい必要があるため配置しない (幅 " + container.size().width()
                                 + "、高さ " + container.size().height() + ")");
-                failed.add(container.id());
                 return;
             }
             double originX = parent == null ? 0 : parent.x();
@@ -225,7 +251,6 @@ public final class LayoutEngine {
             if (bounds == null) {
                 diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, container.id(),
                         "左上の座標を有限値で表せないため配置しない");
-                failed.add(container.id());
                 return;
             }
             containerBounds.put(container.id(), bounds);
@@ -241,7 +266,7 @@ public final class LayoutEngine {
                     parent = containerBounds.get(shape.parentId());
                     if (parent == null) {
                         diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, shape.id(),
-                                "親 `" + shape.parentId() + "` が配置されていないため配置しない");
+                                unknownParentMessage(shape.parentId()));
                         continue;
                     }
                     if (shape.position() instanceof LayoutPosition.Absolute) {
@@ -360,8 +385,7 @@ public final class LayoutEngine {
             for (EdgeSpec edge : ordered) {
                 if (counts.get(edge.id()) > 1) {
                     if (reported.add(edge.id())) {
-                        diagnose(LayoutDiagnosticCode.DUPLICATE_ID, edge.id(),
-                                "ID `" + edge.id() + "` が重複しているため、該当する辺を配置しない");
+                        diagnose(LayoutDiagnosticCode.DUPLICATE_ID, edge.id(), DUPLICATE_EDGE_MESSAGE);
                     }
                     continue;
                 }
@@ -430,8 +454,9 @@ public final class LayoutEngine {
          *       線分と端点が互いの確定を待つ状態にならない (ADR-0002 決定9)。</li>
          * </ul>
          *
-         * <p>自己ループでは、先に決めた端の辺を後で決める端の候補から除く。両端とも未指定なら始端を先に決める。
-         * 明示された辺と折れ点の方向が矛盾しても修正しない (検査は validation)。
+         * <p>自己ループでは、少なくとも一端を自動決定するとき、先に決めた端の辺を後で決める端の候補から除く
+         * (折れ点のない FIXED は両端が同じ辺になる組を候補から除く)。両端とも未指定なら始端を先に決める。
+         * 両端とも明示された場合は同じ辺でもそのまま返す。明示された辺と折れ点の方向が矛盾しても修正しない (検査は validation)。
          */
         private static ConnectionResolver.Pair resolveEnds(EdgeSpec edge, Rect source, Rect target,
                                                            List<Point> points) {
@@ -468,6 +493,11 @@ public final class LayoutEngine {
 
         private void diagnose(LayoutDiagnosticCode code, String subjectId, String message) {
             diagnostics.add(new LayoutDiagnostic(code, subjectId, message));
+        }
+
+        /** 親不明の文言。親が配置されていない原因 (不明、重複、不成立、循環) は親側の診断が伝える。 */
+        private static String unknownParentMessage(String parentId) {
+            return "親 `" + parentId + "` が配置されていないため配置しない";
         }
 
         private static boolean isPositive(LayoutSize size) {

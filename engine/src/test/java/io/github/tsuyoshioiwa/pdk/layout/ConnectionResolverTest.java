@@ -92,4 +92,29 @@ class ConnectionResolverTest {
         assertEquals(new ConnectionPoint(new Point(100, 125), Side.SOUTH), pair.source());
         assertEquals(new ConnectionPoint(new Point(100, 75), Side.NORTH), pair.target());
     }
+
+    @Test
+    void 折れ点のないFIXEDの自己ループで両端を明示したら_同じ辺でもその組を返す() {
+        // 両端を明示したら除外しない。除外すると候補が残らず、例外で図全体の配置が止まる (13f R1)
+        Rect rect = new Rect(50, 75, 100, 50);
+
+        ConnectionResolver.Pair pair = ConnectionResolver.nearest(rect, Side.EAST, rect, Side.EAST, true);
+
+        assertEquals(new ConnectionPoint(new Point(150, 100), Side.EAST), pair.source());
+        assertEquals(new ConnectionPoint(new Point(150, 100), Side.EAST), pair.target());
+    }
+
+    @Test
+    void 折れ点のないFIXEDの自己ループで片端だけ明示したら_他端はその辺を避けて最短を選ぶ() {
+        // 東 (150, 100) から西は 100、南 (100, 125) と北 (100, 75) は 75 で同点。南を先に選ぶ
+        Rect rect = new Rect(50, 75, 100, 50);
+
+        ConnectionResolver.Pair sourceExplicit = ConnectionResolver.nearest(rect, Side.EAST, rect, null, true);
+        assertEquals(new ConnectionPoint(new Point(150, 100), Side.EAST), sourceExplicit.source());
+        assertEquals(new ConnectionPoint(new Point(100, 125), Side.SOUTH), sourceExplicit.target());
+
+        ConnectionResolver.Pair targetExplicit = ConnectionResolver.nearest(rect, null, rect, Side.EAST, true);
+        assertEquals(new ConnectionPoint(new Point(100, 125), Side.SOUTH), targetExplicit.source());
+        assertEquals(new ConnectionPoint(new Point(150, 100), Side.EAST), targetExplicit.target());
+    }
 }

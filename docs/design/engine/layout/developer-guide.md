@@ -102,7 +102,7 @@ flowchart TD
     class DIAG1,DIAG2,DIAG3,DIAG4 efail
 ```
 
-- コンテナは「親が配置済みのものから順に」1 周で配置を決め、決まらなくなったら残りは親参照の循環として報告する。
+- コンテナは「親が配置済みのものから順に」1 周で配置を決める。決まらなくなった時点で残った要素の親は必ず残った要素の中にいるため、親参照をたどって分類する。出発点の ID が再登場する要素は循環に参加しているので `PARENT_CYCLE`、別の ID が再登場する要素は循環の外側なので `UNKNOWN_PARENT` (直接の親が配置できなかった)。残りを一律に循環にすると、循環していない子孫まで当事者として報告される。
 - 図形は ID 順に処理し、ある図形の成否は他の図形の位置に影響しない (辺は両端の図形が配置済みかだけを見る)。
 - ラベルの処理順と計算方法は [図形ラベルの計測と配置](labels.md#処理)。ラベルの有無は本体の矩形と接続点に影響しない。
 - 辺の接続方向の決め方 (AUTO・VIA・FIXED、折れ点なし、自己ループ) は [方向の決め方](overview.md#33-方向の決め方)。
@@ -131,16 +131,16 @@ flowchart TD
 
 | 作る場所 | 種別 | 文言の由来 |
 |---|---|---|
-| `Placer.indexShapes` | `DUPLICATE_ID` | 「ID `x` が重複しているため、該当する要素を配置しない」。図形 (コンテナと図形の同じ ID 空間) は 1 ID 1 件 |
+| `Placer.indexShapes` | `DUPLICATE_ID` | 「ID が重複しているため、該当する要素を配置しない」。対象の ID は `LayoutDiagnostic.display()` が別に出すため文言には入れない。図形 (コンテナと図形の同じ ID 空間) は 1 ID 1 件 |
 | `Placer.placeContainers` / `placeEdges` | `DUPLICATE_ID` | 辺は「該当する辺を配置しない」 |
-| `Placer.placeContainers` | `UNKNOWN_PARENT`、`PARENT_CYCLE`、`INVALID_POSITION`、`INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE` | 親の ID、親を持つ要素の絶対位置、幅と高さ、「左上の座標を有限値で表せない」 |
+| `Placer.placeContainers` / `diagnoseUnplacedContainers` | `UNKNOWN_PARENT`、`PARENT_CYCLE`、`INVALID_POSITION`、`INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE` | 親の ID (親不明は「親 `x` が配置されていない」、循環は「親 `x` への参照が循環している」)、親を持つ要素の絶対位置、幅と高さ、「左上の座標を有限値で表せない」 |
 | `Placer.placeShapes` | `UNKNOWN_PARENT`、`INVALID_POSITION`、`INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE` | 「中心の座標を有限値で表せない」 |
 | `Placer.hasValidSize` / `placeLabel` | `INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE`、`FONT_UNAVAILABLE` | ラベルの値と座標、`BundledFont.load` が作るフォントの原因 ([図形ラベルの計測と配置](labels.md#エラーの種別と文言)) |
 | `Placer.placeEdges` / `resolvePoints` | `UNKNOWN_SHAPE`、`UNKNOWN_FRAME`、`UNREPRESENTABLE_COORDINATE` | 接続元を先に調べる。点列は先頭から順に |
 
 ## 備考
 
-- 親子が長く連なる入力では、コンテナの配置は 1 周で決まらない要素を繰り返すため、コンテナ数の 2 乗に比例する時間がかかり得る。実図の規模では問題になっていない (未測定)。
+- 親子が長く連なる入力では、コンテナの配置は 1 周で決まらない要素を繰り返すため、コンテナ数の 2 乗に比例する時間がかかり得る。循環の判定も残った要素ごとに親をたどすため同じオーダーで、緩和が止まった後の要素だけを対象にする。実図の規模では問題になっていない (未測定)。
 - 出現での width / height / z / icon / label の上書きの要否、辺の型の既定値を個々の辺で上書きできる範囲は未決定 (ADR-0016 未決定・検証事項)。layout は解決済みの値を受け取るだけで、この決定に依存しない。
 - 負の z の図形を接続先に指定した場合の扱い、図形の z が −1 と 0 の境界、ラベルを障害物にするかどうかは application の設計時 (ADR-0014、ADR-0016 決定10)。
 - 別 JDK・別 OS でのフォントの計測値の一致、SVG 描画との一致は未確認 ([図形ラベルの計測と配置](labels.md#備考))。
@@ -149,4 +149,4 @@ flowchart TD
 
 - 利用者向けの [layout/overview.md](overview.md)。主題ごとの設計書は [図形ラベルの計測と配置](labels.md)。[横断の概要](../overview.md)、[座標と経路の値](../geometry.md)、[配線の入出力と公開契約](../routing/contract.md) (layout の出力を受け取る側)。
 - ADR-0015 決定1〜5 (配置を原本に記録、20 単位のグリッド、寸法は型で確定、再整列しない)、ADR-0016 決定5・8・9・10 (ID、診断の扱い、layout の入出力、障害物の選別)、ADR-0017 決定1〜5 (ラベル)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)。
-- 実装前に決めた点と根拠は `docs/plans/13e-layout-implementation.md` §2、ラベルは `docs/plans/13e-2-label-layout.md`。実測と試験結果は [エンジン開発ガイド](../../../../engine/README.md) の「Layout の設計と実装 (13、13e)」。
+- 実装前に決めた点と根拠は `docs/plans/13e-layout-implementation.md` §2、ラベルは `docs/plans/13e-2-label-layout.md`、実装レビューへの修正 (自己ループの両端明示、循環と親不明の分離、診断の表示) は `docs/plans/13f-layout-implementation-review.md`。実測と試験結果は [エンジン開発ガイド](../../../../engine/README.md) の「Layout の設計と実装 (13、13e)」。

@@ -4,6 +4,8 @@ import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,17 +59,30 @@ class LayoutDiagnosticsTest {
     }
 
     @Test
-    void 親参照の循環を報告する() {
-        LayoutResult result = engine.layout(new LayoutInput(
-                List.of(new ContainerSpec("a", "b", new LayoutPosition.Grid(1, 1), SIZE),
-                        new ContainerSpec("b", "a", new LayoutPosition.Grid(1, 1), SIZE),
-                        new ContainerSpec("under", "a", new LayoutPosition.Grid(1, 1), SIZE),
-                        new ContainerSpec("ok", null, new LayoutPosition.Absolute(new Point(0, 0)), SIZE)),
-                List.of(), List.of()));
+    void 親参照の循環は循環に参加するコンテナだけに報告し_外側の子孫は親不明になる() {
+        // a ⇄ b が循環。c (親 a) とその子 d は循環の外側。self は自己参照。ok は無関係 (13f R2)
+        List<ContainerSpec> containers = List.of(
+                new ContainerSpec("a", "b", new LayoutPosition.Grid(1, 1), SIZE),
+                new ContainerSpec("b", "a", new LayoutPosition.Grid(1, 1), SIZE),
+                new ContainerSpec("c", "a", new LayoutPosition.Grid(1, 1), SIZE),
+                new ContainerSpec("d", "c", new LayoutPosition.Grid(1, 1), SIZE),
+                new ContainerSpec("self", "self", new LayoutPosition.Grid(1, 1), SIZE),
+                new ContainerSpec("ok", null, new LayoutPosition.Absolute(new Point(0, 0)), SIZE));
 
-        assertEquals(List.of("PARENT_CYCLE:a", "PARENT_CYCLE:b", "PARENT_CYCLE:under"), codes(result));
+        LayoutResult result = engine.layout(new LayoutInput(containers, List.of(), List.of()));
+
+        assertEquals(List.of("PARENT_CYCLE:a", "PARENT_CYCLE:b", "UNKNOWN_PARENT:c", "UNKNOWN_PARENT:d",
+                "PARENT_CYCLE:self"), codes(result));
         assertEquals(1, result.containers().size());
         assertEquals("ok", result.containers().get(0).id());
+
+        // 入力順を逆にしても、診断の内容 (文言を含む) と順序は同じ
+        List<ContainerSpec> reversed = new ArrayList<>(containers);
+        Collections.reverse(reversed);
+        LayoutResult reversedResult = engine.layout(new LayoutInput(reversed, List.of(), List.of()));
+
+        assertEquals(result.diagnostics(), reversedResult.diagnostics());
+        assertEquals(result.containers(), reversedResult.containers());
     }
 
     @Test
@@ -158,11 +173,38 @@ class LayoutDiagnosticsTest {
     }
 
     @Test
-    void 診断の表示はコードと文言を全角空白でつなぐ() {
+    void 診断の表示はコードと対象IDと文言を全角空白でつなぐ() {
         LayoutResult result = engine.layout(new LayoutInput(List.of(), List.of(shape("x"), shape("x")), List.of()));
 
-        assertEquals("DUPLICATE_ID　ID `x` が重複しているため、該当する要素を配置しない",
+        assertEquals("DUPLICATE_ID　[x]　ID が重複しているため、該当する要素を配置しない",
                 result.diagnostics().get(0).display());
+    }
+
+    @Test
+    void 同じ原因の診断は表示だけで対象を区別できる() {
+        // どちらも親 missing。文言は同じで、対象 ID だけが違う (13f R3)
+        LayoutResult result = engine.layout(new LayoutInput(List.of(),
+                List.of(new ShapeSpec("a", "missing", ROOT, ShapeKind.RECTANGLE, SIZE),
+                        new ShapeSpec("b", "missing", ROOT, ShapeKind.RECTANGLE, SIZE)), List.of()));
+
+        assertEquals(List.of("UNKNOWN_PARENT　[a]　親 `missing` が配置されていないため配置しない",
+                "UNKNOWN_PARENT　[b]　親 `missing` が配置されていないため配置しない"),
+                result.diagnostics().stream().map(LayoutDiagnostic::display).toList());
+    }
+
+    @Test
+    void 辺の診断と辺の重複IDも表示だけで対象を区別できる() {
+        LayoutResult result = engine.layout(new LayoutInput(List.of(), List.of(shape("a")), List.of(
+                new EdgeSpec("gone-source", "gone", "a", null, null, RoutingMode.AUTO, List.of()),
+                new EdgeSpec("gone-target", "a", "gone", null, null, RoutingMode.AUTO, List.of()),
+                new EdgeSpec("dup", "a", "a", null, null, RoutingMode.AUTO, List.of()),
+                new EdgeSpec("dup", "a", "a", null, null, RoutingMode.AUTO, List.of()))));
+
+        assertEquals(List.of(
+                "DUPLICATE_ID　[dup]　ID が重複しているため、該当する辺を配置しない",
+                "UNKNOWN_SHAPE　[gone-source]　接続元 `gone` が配置されていないため配線指定を解決しない",
+                "UNKNOWN_SHAPE　[gone-target]　接続先 `gone` が配置されていないため配線指定を解決しない"),
+                result.diagnostics().stream().map(LayoutDiagnostic::display).toList());
     }
 
     @Test

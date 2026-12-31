@@ -10,7 +10,8 @@ import java.util.Objects;
  *
  * @param code      診断コード
  * @param subjectId 対象の ID。コンテナと図形は出現ID、辺は辺ID
- * @param message   文言。対象の ID と原因を含む
+ * @param message   文言。原因と、原因に関わる参照先 (親、接続元・接続先、点列の基準) の ID を含む。
+ *                  対象自身の ID は {@link #display()} が別に出すため含めない
  */
 public record LayoutDiagnostic(LayoutDiagnosticCode code, String subjectId, String message) {
 
@@ -29,11 +30,13 @@ public record LayoutDiagnostic(LayoutDiagnosticCode code, String subjectId, Stri
     }
 
     /**
-     * 表示用の文字列。コード、全角空白、文言の順。
+     * 表示用の文字列。コード、全角空白、対象 ID を角括弧で囲んだもの、全角空白、文言の順。
+     * 例: {@code UNKNOWN_PARENT　[a]　親 `missing` が配置されていないため配置しない}。
+     * 同じ原因で複数の要素が不成立でも、この文字列だけで対象を区別できる。分岐には {@link #code()} を使う。
      *
-     * @return コードと文言をつないだ文字列
+     * @return コード、対象 ID、文言をつないだ文字列
      */
     public String display() {
-        return code + SEPARATOR + message;
+        return code + SEPARATOR + "[" + subjectId + "]" + SEPARATOR + message;
     }
 }

@@ -115,10 +115,10 @@ class LayoutInputTest {
     }
 
     @Test
-    void 診断はコードと文言を全角空白でつなぐ() {
+    void 診断はコードと対象IDと文言を全角空白でつなぐ() {
         LayoutDiagnostic diagnostic = new LayoutDiagnostic(LayoutDiagnosticCode.INVALID_SIZE, "task", "寸法が 0");
 
-        assertEquals("INVALID_SIZE　寸法が 0", diagnostic.display());
+        assertEquals("INVALID_SIZE　[task]　寸法が 0", diagnostic.display());
     }
 
     @Test

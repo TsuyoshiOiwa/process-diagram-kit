@@ -64,7 +64,11 @@ final class ConnectionResolver {
 
     /**
      * FIXED で折れ点がない場合に、両端の候補を組み合わせて評価する。接続点間のマンハッタン距離が最小の組を選ぶ。
-     * 同点のときは始端の外向き、次に終端の外向きを {@link #ORDER} の順に選ぶ。自己ループでは同じ辺の組を除く。
+     * 同点のときは始端の外向き、次に終端の外向きを {@link #ORDER} の順に選ぶ。
+     *
+     * <p>両端とも明示されている場合は評価せず、その組を返す。自己ループで同じ辺でも修正しない (検査は validation)。
+     * 少なくとも一端を自動決定する自己ループでは、両端が同じ辺になる組を候補から除く。
+     * 除いても候補は残る (未指定の端は 4 辺のうち 3 辺が残る) ため、両端を明示すれば例外にはならない。
      *
      * @param source         接続元の外接矩形
      * @param explicitSource 接続元の明示された辺。null なら未指定
@@ -72,16 +76,17 @@ final class ConnectionResolver {
      * @param explicitTarget 接続先の明示された辺。null なら未指定
      * @param selfLoop       両端が同じ図形か
      * @return 始端と終端の接続点
-     * @throws IllegalStateException 自己ループで候補の組がすべて除かれている場合
      */
     static Pair nearest(Rect source, Side explicitSource, Rect target, Side explicitTarget, boolean selfLoop) {
+        // 両端を明示した自己ループで同じ辺を除くと候補が残らず、例外で図全体の配置が止まる。除くのは一端でも自動決定するときだけ。
+        boolean avoidSameSide = selfLoop && (explicitSource == null || explicitTarget == null);
         Side bestSource = null;
         Side bestTarget = null;
         double bestDistance = Double.POSITIVE_INFINITY;
         for (Side sourceSide : candidates(explicitSource)) {
             Point from = ConnectionPoint.at(source, sourceSide).point();
             for (Side targetSide : candidates(explicitTarget)) {
-                if (selfLoop && sourceSide == targetSide) {
+                if (avoidSameSide && sourceSide == targetSide) {
                     continue;
                 }
                 Point to = ConnectionPoint.at(target, targetSide).point();
@@ -94,7 +99,8 @@ final class ConnectionResolver {
             }
         }
         if (bestSource == null) {
-            throw new IllegalStateException("no side pair: self loop with every pair excluded");
+            // 上の条件では起きない。候補の作り方を変えたときに、黙って null の辺で接続点を作らないための検査。
+            throw new IllegalStateException("no side pair: every pair excluded");
         }
         return new Pair(ConnectionPoint.at(source, bestSource), ConnectionPoint.at(target, bestTarget));
     }

@@ -235,6 +235,36 @@ class LayoutConnectionTest {
         LayoutResult result = run(self,
                 new EdgeSpec("l", "a", "a", Side.EAST, Side.EAST, RoutingMode.AUTO, List.of()));
 
+        assertPoint(target(result), Side.EAST, 150, 100);
         assertEquals(result.edges().get(0).source(), result.edges().get(0).target());
+    }
+
+    @Test
+    void 折れ点のないFIXED自己ループで両端に同じ辺を明示したらそのまま返し_他の図形も配置する() {
+        // 両端を明示したら候補は評価しない。自己ループでも同じ辺を除外しない (13f R1)。矛盾は validation が検査する
+        List<ShapeSpec> shapes = List.of(shape("a", 100, 100, 100, 50), shape("b", 400, 100, 100, 50));
+
+        LayoutResult result = run(shapes,
+                new EdgeSpec("e", "a", "a", Side.EAST, Side.EAST, RoutingMode.FIXED, List.of()));
+
+        assertPoint(source(result), Side.EAST, 150, 100);
+        assertPoint(target(result), Side.EAST, 150, 100);
+        assertEquals(List.of("a", "b"), result.shapes().stream().map(PlacedShape::id).toList());
+    }
+
+    @Test
+    void 折れ点のないFIXED自己ループで片端だけ明示したら_他端は別の辺を選ぶ() {
+        // 東 (150, 100) から南 (100, 125) と北 (100, 75) は同距離 (75)。南を先に選ぶ
+        List<ShapeSpec> self = List.of(shape("a", 100, 100, 100, 50));
+
+        LayoutResult sourceExplicit = run(self,
+                new EdgeSpec("e", "a", "a", Side.EAST, null, RoutingMode.FIXED, List.of()));
+        assertPoint(source(sourceExplicit), Side.EAST, 150, 100);
+        assertPoint(target(sourceExplicit), Side.SOUTH, 100, 125);
+
+        LayoutResult targetExplicit = run(self,
+                new EdgeSpec("e", "a", "a", null, Side.EAST, RoutingMode.FIXED, List.of()));
+        assertPoint(source(targetExplicit), Side.SOUTH, 100, 125);
+        assertPoint(target(targetExplicit), Side.EAST, 150, 100);
     }
 }

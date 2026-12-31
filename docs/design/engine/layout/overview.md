@@ -1,5 +1,5 @@
 # 配置 (layout) の概要
-対象　`io.github.tsuyoshioiwa.pdk.layout` を application などから呼び出す人向けの仕様。呼び出しに使う型、入力・出力の契約、エラー、実行特性を示す。ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)、内部の構成は [配置 (layout) 開発者向け](developer-guide.md)。設計の経緯と実装前に決めた点は `docs/plans/13-layout-design.md`、`docs/plans/13e-layout-implementation.md`、`docs/plans/13e-2-label-layout.md`。
+対象　`io.github.tsuyoshioiwa.pdk.layout` を application などから呼び出す人向けの仕様。呼び出しに使う型、入力・出力の契約、エラー、実行特性を示す。ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)、内部の構成は [配置 (layout) 開発者向け](developer-guide.md)。設計の経緯と実装前に決めた点は `docs/plans/13-layout-design.md`、`docs/plans/13e-layout-implementation.md`、`docs/plans/13e-2-label-layout.md`、実装レビューへの修正は `docs/plans/13f-layout-implementation-review.md`。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 1. 責務と境界
@@ -65,8 +65,8 @@ flowchart TD
 |---|---|---|
 | グリッド座標・絶対位置から絶対矩形を求める | 対応済み (2026-12-31、13e-1)。`LayoutEngine.layout` | ADR-0015 決定3・4、ADR-0016 決定9 |
 | 指定点列の絶対座標化 | 対応済み (13e-1) | 13-layout-design.md §5 |
-| 未指定の接続方向の確定 | 対応済み (13e-3)。AUTO・VIA・FIXED、折れ点なし、自己ループ | ADR-0002 決定6・9、3.3 |
-| 配置の失敗の診断 | 対応済み (13e-1)。成立した要素は結果に残す | ADR-0016 決定8 |
+| 未指定の接続方向の確定 | 対応済み (13e-3)。AUTO・VIA・FIXED、折れ点なし、自己ループ。両端を明示した折れ点なしの FIXED 自己ループは 13f で修正 | ADR-0002 決定6・9、3.3 |
+| 配置の失敗の診断 | 対応済み (13e-1)。成立した要素は結果に残す。親参照の循環の当事者と循環している親を持つ要素の区別、表示に対象 ID の追加は 13f | ADR-0016 決定8 |
 | 図形ラベルの計測、明示改行、幅による分割、整列、実描画領域 | 対応済み (13e-2)。`LabelSpec` → `PlacedLabel`。同梱の IPAゴシックで計測 | ADR-0017 決定2〜5、3.6、[図形ラベルの計測と配置](labels.md) |
 | 辺ラベルの配置、配置領域の auto、複数ラベル | 未実装 (追加要件) | ADR-0017 |
 | 配置に必須の情報が欠けたまま SVG を出力しない | 呼び出し側 (application、未実装) が `diagnostics` で判断 | ADR-0016 決定8 |
@@ -318,7 +318,7 @@ classDiagram
 - **グリッド座標**　`Grid(x, y)` は `int` で負も許す。親の左上を原点とし、`(原点X + 20 × x, 原点Y + 20 × y)` に変換する。小数の黙示的な丸めはしない。一律の最大値は定めない。
 - **絶対位置**　指定値をそのまま使い、20 の倍数へ丸めない。
 - **寸法**　`LayoutSize` は有限値。0 以下は `INVALID_SIZE`。右端・下端を含めて有限でない座標は `UNREPRESENTABLE_COORDINATE`。
-- **親**　`parentId` は配置済みのコンテナの ID。親は記述順に依らず先に配置される。親が配置されていなければ `UNKNOWN_PARENT`、親参照が循環していれば `PARENT_CYCLE`。
+- **親**　`parentId` は配置済みのコンテナの ID。親は記述順に依らず先に配置される。親が配置されていなければ `UNKNOWN_PARENT`、その要素自身が親参照の循環に参加していれば `PARENT_CYCLE`。循環している親を持つだけの要素は `UNKNOWN_PARENT` になる (5.1)。
 
 ### 3.2 点列と接続方向
 
@@ -349,7 +349,7 @@ classDiagram
 
 FIXED の向きは、候補ごとにその接続点から最初 (最後) の折れ点への線分で決める。辺が未確定でも候補ごとに線分が引けるため、ADR-0002 決定9 の「最初と最後の線分から向きを決める」をそのまま適用でき、線分と端点が互いの確定を待つ状態にならない。
 
-自己ループでは先に決めた端の辺を他方の候補から除く。両端とも未指定なら始端を先に決める。100×50 の矩形では、AUTO (参照点は自分の中心) も折れ点のない FIXED (最短の組) も南 → 北になる。両端に同じ辺を明示した場合はそのまま返し、修正しない。
+自己ループでは、少なくとも一端を自動決定するときは両端が同じ辺にならないようにする。端を順に決める方式では先に決めた端の辺を他方の候補から除き、両端とも未指定なら始端を先に決める。折れ点のない FIXED では両端が同じ辺になる組を候補から除く。100×50 の矩形では、AUTO (参照点は自分の中心) も折れ点のない FIXED (最短の組) も南 → 北になる。両端とも明示された場合は候補を評価せずにそのまま返し、同じ辺でも修正しない (検査は validation)。
 
 ### 3.4 ID のルール
 
@@ -400,7 +400,7 @@ flowchart TD
 
 - `LayoutResult` は常に返る。失敗は例外ではなく `diagnostics` に入る。成立した要素は `containers` / `shapes` / `edges` に含まれ、不成立の要素は含まれない。
 - 各リストは ID 順、診断は対象ID順。入力のリストの順序に依らない。
-- 呼び出し側は `code` を使って処理を分岐する。`message` は診断情報として使い、文言に依存した分岐は行わない。`display()` はコードと文言を全角空白でつなぐ。
+- 呼び出し側は `code` を使って処理を分岐する。`message` は診断情報として使い、文言に依存した分岐は行わない。`display()` はコード、対象 ID を `[...]` で囲んだもの、文言をこの順に全角空白でつなぐ。同じ原因で複数の要素が不成立でも、表示だけで対象を区別できる (5.2)。
 - 診断があっても独立な要素は配置されている。ただし、配置に必須の情報が欠けたまま SVG を出力しない (ADR-0016 決定8)。通常は診断が1件でもあればビルドを止める。
 
 ### 4.2 保証範囲
@@ -435,8 +435,8 @@ flowchart TD
 | コード | 対象 | 発生条件 |
 |---|---|---|
 | `DUPLICATE_ID` | 図形、辺 | 同じ ID が2回以上ある。該当する要素はすべて配置しない (先勝ちにしない) |
-| `UNKNOWN_PARENT` | コンテナ、図形 | 親が配置されていない (不明、重複、不成立) |
-| `PARENT_CYCLE` | コンテナ | 親参照が循環している |
+| `UNKNOWN_PARENT` | コンテナ、図形 | 親が配置されていない (不明、重複、不成立、親参照の循環)。循環の外側で循環している親を持つ要素もこれになる |
+| `PARENT_CYCLE` | コンテナ | そのコンテナ自身が親参照の循環に参加している (自己参照を含む)。循環している親を持つだけで自分は参加していない要素は `UNKNOWN_PARENT` |
 | `INVALID_POSITION` | コンテナ、図形 | 親のある要素を絶対位置で配置した |
 | `INVALID_SIZE` | コンテナ、図形 | 図形・コンテナの寸法が 0 以下。または図形のラベルのフォントサイズ・行高倍率・配置領域の幅・高さが 0 以下 (文言でどの値かを識別) |
 | `UNREPRESENTABLE_COORDINATE` | コンテナ、図形、辺 | 計算した座標 (右端・下端、点列、ラベルの配置領域や行の位置) が有限でない |
@@ -450,7 +450,7 @@ flowchart TD
 - 図形は `UNKNOWN_PARENT` → `INVALID_POSITION` → `INVALID_SIZE` (本体の寸法、次にラベルのフォントサイズ → 行高倍率 → 配置領域) → `UNREPRESENTABLE_COORDINATE` (本体の中心、次にラベルの配置領域、次にラベルの行の位置) と `FONT_UNAVAILABLE` (配置領域の座標が有限で、ラベルの計測にフォントが必要なとき)。1 図形 1 診断。
 - 辺は `DUPLICATE_ID` → `UNKNOWN_SHAPE` (接続元、次に接続先) → 点列を先頭から順に (`UNKNOWN_FRAME` / `UNREPRESENTABLE_COORDINATE`)。
 - ラベルが配置領域を超えることは診断にならない (ADR-0017 決定3)。
-- 文言は対象の ID と原因を含む。例: `DUPLICATE_ID　ID `x` が重複しているため、該当する要素を配置しない`、`FONT_UNAVAILABLE　ラベルを計測するフォントを読み込めないため配置しない (資源 /fonts/ipag.ttf がクラスパスに見つからない)`。文言の例は `LayoutDiagnosticsTest` の「診断の表示はコードと文言を全角空白でつなぐ」と `LabelLayoutTest`。
+- 文言は原因と、原因に関わる参照先 (親、接続元・接続先、点列の基準) の ID を含む。対象自身の ID は文言に含めず、`display()` が別に出す。表示の例: `UNKNOWN_PARENT　[a]　親 `missing` が配置されていないため配置しない`、`PARENT_CYCLE　[a]　親 `b` への参照が循環しているため配置しない`、`DUPLICATE_ID　[x]　ID が重複しているため、該当する要素を配置しない`、`FONT_UNAVAILABLE　[a]　ラベルを計測するフォントを読み込めないため配置しない (資源 /fonts/ipag.ttf がクラスパスに見つからない)`。文言の例は `LayoutDiagnosticsTest` の「診断の表示はコードと対象IDと文言を全角空白でつなぐ」と `LabelLayoutTest`。
 
 ## 6. 実行特性と制約
 
@@ -482,5 +482,5 @@ Java 21 の標準 API (`java.desktop` の Java2D) だけを使い、外部ライ
 - [索引](../README.md)、[概要](../overview.md) (依存方向、処理の段階)、[座標と経路の値](../geometry.md) (`Point`、`Rect`、`Side`)。
 - [図形ラベルの計測と配置](labels.md) (ラベルの契約、処理順、整列の計算、守る条件、フォントの読み込み)、[配置 (layout) 開発者向け](developer-guide.md) (内部の責務の一覧、処理フロー、変更対象と確認する試験)。
 - [配線 (routing) の概要](../routing/overview.md) (layout の出力を受け取る側の位置付け)、[配線の入出力と公開契約](../routing/contract.md) (`Node`、`Obstacle`、`Endpoint` の契約、余白を加える場所)、[FIXED の配線前検査](../validation/fixed.md) (明示方向と固定経路の矛盾の検査)。
-- `docs/plans/13-layout-design.md` (設計)、`docs/plans/13-layout-design-review.md` (レビューと合意)、`docs/plans/13e-layout-implementation.md` (実装前に決めた点と根拠、試験、結果)、`docs/plans/13e-2-label-layout.md` (ラベルの計画と結果)。
+- `docs/plans/13-layout-design.md` (設計)、`docs/plans/13-layout-design-review.md` (レビューと合意)、`docs/plans/13e-layout-implementation.md` (実装前に決めた点と根拠、試験、結果)、`docs/plans/13e-2-label-layout.md` (ラベルの計画と結果)、`docs/plans/13f-layout-implementation-review.md` (実装レビューと修正の結果)。
 - ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別)、ADR-0017 (ラベルの定義と配置パターン、領域超過、フォントの配布、処理境界)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)。
