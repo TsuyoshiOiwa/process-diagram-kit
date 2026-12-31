@@ -15,6 +15,17 @@
 |---|---|---|---|
 | パッケージ間の依存方向、AUTO と FIXED で共有する規則 | [概要](overview.md) の「依存方向」 | — | — |
 | 原本の階層 (registry と `diagram.yaml`)、process の廃止、意味検査なし、描画順 (z → ID)、障害物の選別 (`z >= 0`) | ADR-0016 (本体は `docs/adr/`、[エンジン開発ガイド](../../../engine/README.md) の「5. 初回PoCの完了条件」に一覧)、[概要](overview.md) の「依存方向」「その他のパッケージ」 | — | — |
+
+### layout (利用者向け)
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| layout が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (配置指定の解決と接続点は実装済み、文字計測とラベル領域は未着手) | [配置 (layout) の概要](layout/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](layout/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](layout/overview.md#13-担当しないこと)、[1.4 対応状況](layout/overview.md#14-対応状況) | `LayoutEngine`、`LayoutInput`、`LayoutResult` | `LayoutEngineTest` |
+| 最小の呼び出し例、公開API一覧 | [配置 (layout) の概要](layout/overview.md#2-利用方法) | `LayoutEngine`、`ContainerSpec`、`ShapeSpec`、`EdgeSpec` | `LayoutEngineTest` |
+| 入力と出力の型の関係 (Spec と Placed の対応、`ConnectionPoint` と routing の `Endpoint` の違い) | [配置 (layout) の概要](layout/overview.md#23-入出力の型の関係) | `LayoutInput`、`LayoutResult`、`PlacedEdge`、`ConnectionPoint` | `LayoutInputTest` |
+| グリッド座標・絶対位置・寸法・点列の入力規則、ID のルール、入力時の例外 | [配置 (layout) の概要](layout/overview.md#3-入力仕様)、[3.5 入力時の例外](layout/overview.md#35-入力時の例外) | `LayoutPosition`、`LayoutSize`、`PointSpec`、`EdgeSpec` | `LayoutInputTest` |
+| 未指定の接続方向の決め方 (AUTO・VIA・FIXED、折れ点なし、自己ループ、明示との矛盾)。候補は接続点から参照点への線分で評価 | [配置 (layout) の概要](layout/overview.md#33-方向の決め方) | `ConnectionPoint`、`PlacedEdge` | `LayoutConnectionTest`、`ConnectionResolverTest` |
+| 結果の受け取り方と保証範囲、診断のコードと優先順 | [配置 (layout) の概要](layout/overview.md#41-結果の受け取り方)、[4.2 保証範囲](layout/overview.md#42-保証範囲)、[5.1 診断のコード](layout/overview.md#51-診断のコード)、[5.2 優先順と文言](layout/overview.md#52-優先順と文言) | `LayoutResult`、`LayoutDiagnostic` | `LayoutDiagnosticsTest`、`LayoutEngineTest` (`リストの順序を逆にしても結果は等しい`) |
 | 段階ごとの検査の目的 (配線前検査、配線結果検査) | [概要](overview.md) の「処理の段階と検査」 | — | — |
 | 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)) | — | — |
 | 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみなど) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)) | — | — |

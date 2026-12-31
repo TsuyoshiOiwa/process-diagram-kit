@@ -1,0 +1,407 @@
+# 配置 (layout) の概要
+対象　`io.github.tsuyoshioiwa.pdk.layout` を application などから呼び出す人向けの仕様。呼び出しに使う型、入力・出力の契約、エラー、実行特性を示す。設計の経緯と実装前に決めた点は `docs/plans/13-layout-design.md`、`docs/plans/13e-layout-implementation.md`。
+[エンジン設計の索引](../README.md) へ戻る。
+
+## 1. 責務と境界
+
+### 1.1 提供する機能
+
+- 出現ID、親参照、位置、確定寸法、辺の指定から、図全体の座標系におけるコンテナと図形の絶対矩形、辺の両端の接続点と外向き、指定点列の絶対座標を返す (ADR-0016 決定9)。
+- グリッド間隔は縦横とも `LayoutEngine.GRID` (20図内px)。絶対位置は丸めず、端や接続点を再スナップしない (ADR-0015 決定4)。
+- 配置は ID と親子関係だけから決まる。ある図形を追加・削除・変更しても、同じ定義や座標系を参照していない図形の位置は変わらない (13-layout-design.md §1)。入力のリストの順序にも依存しない。
+- 未指定の接続方向は layout が決める (3.3)。明示された方向を最優先にし、FIXED で折れ点の方向と矛盾しても修正しない (ADR-0002 決定9)。
+- 不成立の要素は結果から除いて `LayoutDiagnostic` として返し、成立した要素は結果に含める。続行・停止は呼び出し側が決める (ADR-0016 決定8)。
+- 外部ライブラリ、外部プロセス、ファイルシステムを使わない。利用者は `geometry`、`layout` の型だけを使う。
+
+### 1.2 パッケージの位置付け
+
+```mermaid
+flowchart TD
+    D["diagram<br/>参照の解決"]
+    L["layout<br/>配置・接続点の確定"]
+    A["application<br/>障害物の選別、配線入力の組み立て"]
+    R["routing<br/>自動配線 (AUTO・VIA)"]
+    V["validation<br/>固定経路の検査"]
+    M["application<br/>診断の集約、結果の統合"]
+    S["scene<br/>描画情報の構築"]
+
+    D -->|"LayoutInput"| L
+    L -->|"LayoutResult"| A
+    A -->|"AUTO / VIA"| R
+    A -->|FIXED| V
+    R -->|RoutingResult| M
+    V -->|検査結果| M
+    L -->|"配置 (LayoutResult)"| S
+    D -->|"解決済みの図のモデル"| S
+    M -->|経路| S
+
+    style L fill:#1168bd,color:#fff
+```
+
+呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形のうち `z >= 0` のものを routing の `Node` / `Obstacle` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。diagram と application は未実装。
+
+### 1.3 担当しないこと
+
+| やらないこと | 担当 |
+|---|---|
+| 型・具象要素・出現の参照の解決 (未登録の型、不明な出現ID) | diagram (未実装)。layout は親・両端・点列の基準が配置済みかだけを見て `UNKNOWN_PARENT` / `UNKNOWN_SHAPE` / `UNKNOWN_FRAME` を返す |
+| 業務上の意味検査 (接続可否、フロー種別、到達可能性、Lane と担当者の一致) | 実装しない (ADR-0016 決定8)。将来必要になれば diagram |
+| 図形の寸法を内容 (ラベルの長さ) で変えること | やらない。寸法は型で確定する (ADR-0015 決定3)。ラベルが収まらなくても他の図形を動かさない |
+| 描画順、障害物の選別 (図形の `z >= 0`)、経路探索 | application、routing、scene |
+| 親領域からのはみ出し、図形同士の重なり、配線に必要な通行領域 | validation の幾何検査 (未実装)、routing |
+| FIXED の明示方向と折れ点の矛盾の検査 | validation (`FixedRouteValidator`)。layout は明示を優先するだけ |
+| 経路上のラベルの最終配置 | 配線後。担当は application・scene の設計時に決める (ADR-0016 決定9) |
+| 描画、診断の表示 | scene、render、cli |
+
+### 1.4 対応状況
+
+設計で決まっていることと、今の実装で動くことを区別する。
+
+| 機能 | 現行実装 | 設計 |
+|---|---|---|
+| グリッド座標・絶対位置から絶対矩形を求める | 対応済み (2026-12-31、13e-1)。`LayoutEngine.layout` | ADR-0015 決定3・4、ADR-0016 決定9 |
+| 指定点列の絶対座標化 | 対応済み (13e-1) | 13-layout-design.md §5 |
+| 未指定の接続方向の確定 | 対応済み (13e-3)。AUTO・VIA・FIXED、折れ点なし、自己ループ | ADR-0002 決定6・9、3.3 |
+| 配置の失敗の診断 | 対応済み (13e-1)。成立した要素は結果に残す | ADR-0016 決定8 |
+| 文字計測、改行、図形ラベル領域 | 未実装 (13e-2)。`PlacedShape` にラベル領域がない | 13-layout-design.md §5 の 2 |
+| 配置に必須の情報が欠けたまま SVG を出力しない | 呼び出し側 (application、未実装) が `diagnostics` で判断 | ADR-0016 決定8 |
+
+## 2. 利用方法
+
+### 2.1 最小の呼び出し例
+
+レーン (左上 (40, 40)、600×200) にタスク `a` と `b` をグリッド座標で置き、方向を指定しない AUTO の辺で結ぶ。
+
+```java
+import java.util.List;
+
+import io.github.tsuyoshioiwa.pdk.geometry.Point;   // Rect, Side も結果に現れる
+import io.github.tsuyoshioiwa.pdk.layout.*;          // ContainerSpec, EdgeSpec, LayoutDiagnostic, LayoutEngine, LayoutInput, LayoutPosition, LayoutResult, LayoutSize, PlacedEdge, PlacedShape, RoutingMode, ShapeKind, ShapeSpec
+
+// コンテナの位置は左上、図形の位置は中心。Grid は親の左上を原点とし、間隔は 20
+LayoutInput input = new LayoutInput(
+        List.of(new ContainerSpec("lane", null, new LayoutPosition.Absolute(new Point(40, 40)),
+                new LayoutSize(600, 200))),
+        List.of(
+                new ShapeSpec("a", "lane", new LayoutPosition.Grid(5, 3), ShapeKind.RECTANGLE,
+                        new LayoutSize(160, 80)),
+                new ShapeSpec("b", "lane", new LayoutPosition.Grid(20, 3), ShapeKind.RECTANGLE,
+                        new LayoutSize(160, 80))),
+        List.of(new EdgeSpec("e", "a", "b", null, null, RoutingMode.AUTO, List.of())));
+
+LayoutResult result = new LayoutEngine().layout(input);
+
+for (LayoutDiagnostic d : result.diagnostics()) {   // 不成立の要素。結果には含まれない
+    System.out.println(d.display());
+}
+for (PlacedShape s : result.shapes()) {             // ID 順
+    System.out.println(s.id() + " " + s.bounds());
+}
+PlacedEdge e = result.edges().get(0);               // ID 順
+System.out.println(e.source().point() + " " + e.source().side() + " -> "
+        + e.target().point() + " " + e.target().side());
+```
+
+この入力では診断はなく、`a` は `Rect(60, 60, 160, 80)`、`b` は `Rect(360, 60, 160, 80)` になる。辺 `e` の始端は `a` の東辺の中央 (220, 100) `EAST`、終端は `b` の西辺の中央 (360, 100) `WEST` になる (相手の中心を参照するため)。
+
+- 配置に失敗しても例外にはならない。`diagnostics()` を見て続行するかは呼び出し側が決める (4.1)。
+- `LayoutEngine` は状態を持たず、`close()` や後始末は不要。
+
+### 2.2 公開API一覧
+
+パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.layout`。
+
+| 目的 | 型・メソッド | 内容 |
+|---|---|---|
+| 配置を実行する | `LayoutEngine.layout(LayoutInput)` | `LayoutResult` を返す。null は返さない。失敗は例外ではなく `diagnostics` に入る |
+| 要求を組む | `new LayoutInput(containers, shapes, edges)` | 3 つのリストは不変コピーされる。順序は結果に影響しない |
+| コンテナを指定する | `new ContainerSpec(id, parentId, position, size)` | 位置は左上。`parentId` は null (図の直下) かコンテナの ID。親があるときは `Grid` |
+| 図形を指定する | `new ShapeSpec(id, parentId, position, shape, size)` | 位置は中心。`shape` は `RECTANGLE` / `DIAMOND` / `CIRCLE` |
+| 辺を指定する | `new EdgeSpec(id, sourceId, targetId, sourceSide, targetSide, mode, points)` | `sourceSide` / `targetSide` は null なら layout が決める。`points` は VIA の必須点、FIXED の折れ点、AUTO は空 |
+| 指定点を置く | `new PointSpec(frameId, position)` | `frameId` は基準コンテナの ID (null は図の原点)。`Absolute` の点に `frameId` は指定できない |
+| 位置 | `new LayoutPosition.Absolute(Point)`、`new LayoutPosition.Grid(x, y)` | `Absolute` は図全体の座標 (丸めない)。`Grid` は親の左上が原点、間隔 `LayoutEngine.GRID` (20) |
+| 寸法 | `new LayoutSize(width, height)` | 有限値。0 以下は `INVALID_SIZE` |
+| ID | `id`、`parentId`、`sourceId`、`targetId`、`frameId` | `String`。空白は不可。null を許すのは `parentId`、`frameId`、`sourceSide`、`targetSide` |
+| 座標 | `new Point(x, y)`、`new Rect(x, y, 幅, 高さ)`、`Side` | `geometry` の型。原点は左上、右が正の X、下が正の Y、単位は図内の px。有限値のみ |
+| 結果 | `LayoutResult.containers()`、`shapes()`、`edges()`、`diagnostics()`、`hasDiagnostics()` | 各リストは ID 順 (診断は対象ID順)。不成立の要素は含まれない |
+| 配置済みの要素 | `PlacedContainer.bounds()`、`PlacedShape.bounds()`、`PlacedEdge.source()` / `target()` / `points()` | `bounds` は図全体の座標系の `Rect`。`PlacedEdge` の両端は `ConnectionPoint`、`points` は絶対座標 |
+| 接続点 | `ConnectionPoint.point()`、`side()`、`ConnectionPoint.at(Rect, Side)` | `at` は矩形の指定辺の中央を作る静的ファクトリ |
+| 診断 | `LayoutDiagnostic.code()`、`subjectId()`、`message()`、`display()`、`LayoutDiagnosticCode` | `code` で分岐し `message` に依存しない (5. エラー仕様) |
+
+### 2.3 入出力の型の関係
+
+`ContainerSpec` / `ShapeSpec` / `EdgeSpec` (入力) と `PlacedContainer` / `PlacedShape` / `PlacedEdge` (出力) は対応する型で、同じ出現ID・辺IDで結ぶ。`LayoutPosition.Absolute` はコンテナでは左上、図形では中心を表す。`RoutingMode` は routing の型ではなく layout 独自の列挙で、application が変換する。`ConnectionPoint` は routing の `Endpoint` ではなく、ノード ID を持たない (辺の `sourceId` / `targetId` が参照を持つ)。
+
+```mermaid
+classDiagram
+    class LayoutEngine {
+        +layout(LayoutInput) LayoutResult
+    }
+    class LayoutInput {
+        +List~ContainerSpec~ containers
+        +List~ShapeSpec~ shapes
+        +List~EdgeSpec~ edges
+    }
+    class LayoutResult {
+        +List~PlacedContainer~ containers
+        +List~PlacedShape~ shapes
+        +List~PlacedEdge~ edges
+        +List~LayoutDiagnostic~ diagnostics
+        +hasDiagnostics() boolean
+    }
+    class LayoutPosition {
+        <<sealed interface>>
+    }
+    class Absolute["LayoutPosition.Absolute"]
+    class Grid["LayoutPosition.Grid"]
+    class LayoutSize
+    class ShapeKind {
+        <<enumeration>>
+    }
+    class RoutingMode {
+        <<enumeration>>
+    }
+    class ContainerSpec {
+        +String id
+        +String parentId
+        +LayoutPosition position
+        +LayoutSize size
+    }
+    class ShapeSpec {
+        +String id
+        +String parentId
+        +LayoutPosition position
+        +ShapeKind shape
+        +LayoutSize size
+    }
+    class EdgeSpec {
+        +String id
+        +String sourceId
+        +String targetId
+        +Side sourceSide
+        +Side targetSide
+        +RoutingMode mode
+        +List~PointSpec~ points
+    }
+    class PointSpec {
+        +String frameId
+        +LayoutPosition position
+    }
+    class PlacedContainer {
+        +String id
+        +String parentId
+        +Rect bounds
+    }
+    class PlacedShape {
+        +String id
+        +String parentId
+        +Rect bounds
+        +ShapeKind shape
+    }
+    class PlacedEdge {
+        +String id
+        +String sourceId
+        +String targetId
+        +ConnectionPoint source
+        +ConnectionPoint target
+        +RoutingMode mode
+        +List~Point~ points
+    }
+    class ConnectionPoint {
+        +Point point
+        +Side side
+        +at(Rect, Side) ConnectionPoint
+    }
+    class LayoutDiagnostic {
+        +LayoutDiagnosticCode code
+        +String subjectId
+        +String message
+    }
+    class LayoutDiagnosticCode {
+        <<enumeration>>
+    }
+
+    LayoutEngine ..> LayoutInput : 入力
+    LayoutEngine ..> LayoutResult : 出力
+    LayoutInput "1" *-- "0..*" ContainerSpec : containers
+    LayoutInput "1" *-- "0..*" ShapeSpec : shapes
+    LayoutInput "1" *-- "0..*" EdgeSpec : edges
+    LayoutPosition <|.. Absolute
+    LayoutPosition <|.. Grid
+    ContainerSpec --> LayoutPosition : position
+    ContainerSpec --> LayoutSize : size
+    ShapeSpec --> LayoutPosition : position
+    ShapeSpec --> LayoutSize : size
+    ShapeSpec --> ShapeKind : shape
+    EdgeSpec "1" *-- "0..*" PointSpec : points (順序付き)
+    EdgeSpec --> RoutingMode : mode
+    PointSpec --> LayoutPosition : position
+    LayoutResult "1" *-- "0..*" PlacedContainer : containers (ID 順)
+    LayoutResult "1" *-- "0..*" PlacedShape : shapes (ID 順)
+    LayoutResult "1" *-- "0..*" PlacedEdge : edges (ID 順)
+    LayoutResult "1" *-- "0..*" LayoutDiagnostic : diagnostics
+    PlacedContainer --> Rect : bounds
+    PlacedShape --> Rect : bounds
+    PlacedShape --> ShapeKind : shape
+    PlacedEdge "1" *-- "2" ConnectionPoint : source, target
+    PlacedEdge "1" *-- "0..*" Point : points (順序付き)
+    PlacedEdge --> RoutingMode : mode
+    ConnectionPoint --> Point : point
+    ConnectionPoint --> Side : side
+    LayoutDiagnostic --> LayoutDiagnosticCode : code
+```
+
+`Rect`、`Point`、`Side` は `geometry` の型。`EdgeSpec` の `sourceSide` / `targetSide` と `PointSpec` の `frameId` は省略可 (null)。
+
+## 3. 入力仕様
+
+### 3.1 位置と寸法
+
+`ContainerSpec(id, parentId, position, size)` と `ShapeSpec(id, parentId, position, shape, size)`。
+
+- **位置**　親のない要素は `Absolute` または `Grid` (図の原点 (0, 0) 基準)。親のある要素は `Grid` だけ (`Absolute` は `INVALID_POSITION`)。コンテナは左上、図形は中心を表す。
+- **グリッド座標**　`Grid(x, y)` は `int` で負も許す。親の左上を原点とし、`(原点X + 20 × x, 原点Y + 20 × y)` に変換する。小数の黙示的な丸めはしない。一律の最大値は定めない。
+- **絶対位置**　指定値をそのまま使い、20 の倍数へ丸めない。
+- **寸法**　`LayoutSize` は有限値。0 以下は `INVALID_SIZE`。右端・下端を含めて有限でない座標は `UNREPRESENTABLE_COORDINATE`。
+- **親**　`parentId` は配置済みのコンテナの ID。親は記述順に依らず先に配置される。親が配置されていなければ `UNKNOWN_PARENT`、親参照が循環していれば `PARENT_CYCLE`。
+
+### 3.2 点列と接続方向
+
+`EdgeSpec(id, sourceId, targetId, sourceSide, targetSide, mode, points)`。
+
+| 方式 | `points` | layout から返るもの |
+|---|---|---|
+| AUTO | 空必須 (点列があると入力時例外) | 両端の `ConnectionPoint` と空の点列 |
+| VIA | 必須通過点。通過する順序 | 両端と絶対座標の必須点 |
+| FIXED | 全折れ点。折れ点がないことも許す | 両端と絶対座標の折れ点 |
+
+- **点の基準**　`PointSpec(frameId, position)`。`Grid` の点は基準コンテナの左上が原点。`frameId` が null なら図の原点。`Absolute` の点に `frameId` は指定できない (入力時例外)。点ごとに基準を持つため、区画をまたぐ点列でも同じ規則で変換する。
+- **両端**　`sourceId` / `targetId` は図形の出現ID。配置されていなければ `UNKNOWN_SHAPE` (接続元を先に調べる)。自分自身を指す辺 (自己ループ) は許す。
+- **接続方向**　`sourceSide` / `targetSide` は任意指定。null なら layout が決める (3.3)。
+
+### 3.3 方向の決め方
+
+明示された辺を最優先にし、外接矩形のその辺の中央に置く。矩形・円・ひし形とも外接矩形の上下左右の中央を候補にする。未指定の場合、候補ごとに「その候補の接続点から参照点への線分」を見て、「辺の外向き ・ (参照点 − 接続点)」が最大の候補を選ぶ。同点では東、西、南、北の順 (横方向を優先)。
+
+| 方式 | 始端の参照点 | 終端の参照点 |
+|---|---|---|
+| AUTO | 相手の中心 | 相手の中心 |
+| VIA | 最初の必須点 (なければ AUTO と同じ) | 最後の必須点 (なければ AUTO と同じ) |
+| FIXED | 最初の折れ点 | 最後の折れ点 |
+| FIXED (折れ点なし) | 両端の候補 (16通り) のうち接続点間のマンハッタン距離が最小の組。同点は始端の外向き、次に終端の外向きを優先順どおりに選ぶ | 同左 |
+
+参照点が図形の外にあれば、選んだ辺の接続点から参照点へ進む線分は外向きの成分を持つ。図形の中心からの方向で評価すると、横長の図形で右斜め上 (x の範囲内) の折れ点に東を選び、線分が図形の内部へ戻ることがある。接続点からの線分で評価するとそれが起きない。
+
+FIXED の向きは、候補ごとにその接続点から最初 (最後) の折れ点への線分で決める。辺が未確定でも候補ごとに線分が引けるため、ADR-0002 決定9 の「最初と最後の線分から向きを決める」をそのまま適用でき、線分と端点が互いの確定を待つ状態にならない。
+
+自己ループでは先に決めた端の辺を他方の候補から除く。両端とも未指定なら始端を先に決める。100×50 の矩形では、AUTO (参照点は自分の中心) も折れ点のない FIXED (最短の組) も南 → 北になる。両端に同じ辺を明示した場合はそのまま返し、修正しない。
+
+### 3.4 ID のルール
+
+ID は `String`。採番は layout は行わない (ADR-0011)。
+
+| 規則 | 内容 |
+|---|---|
+| 禁止文字・予約語 | ない |
+| 拒否される値 | null、空文字・空白のみ (入力時例外) |
+| 比較 | `String.equals`。結果の並びは `String` の自然順 |
+| 一意性 | 図形 (コンテナと図形を合わせた 1 つの名前空間) は一意。辺は辺どうしで一意。重複した ID の要素はすべて不成立で、先に現れた方を採用しない |
+| 名前空間 | 図形と辺は別々 (ADR-0011 決定1)。図形 `x` と辺 `x` は共存する |
+| 参照 | `parentId`、`sourceId` / `targetId`、`frameId` は ID との完全一致で解決する。同じ図形を複数の辺が参照するのは正常 |
+
+### 3.5 入力時の例外
+
+入力型の構築時と `layout` の呼び出し時に、呼び出し側の誤りだけを例外で返す。`IllegalArgumentException` または `NullPointerException`。空白の ID、null の成分、null のリスト・要素、非有限の寸法、`Absolute` の点への `frameId`、AUTO への点列、null の `input`。親子関係の不整合、寸法が 0 以下、座標の表現不能、両端や基準の不明はここでは判定せず、配置時に `LayoutDiagnostic` になる (5. エラー仕様)。
+
+## 4. 出力仕様
+
+### 4.1 結果の受け取り方
+
+```mermaid
+flowchart TD
+    A["LayoutInput の構築"] --> B{"構築成功？"}
+    B -->|いいえ| C["入力例外への対応"]
+    B -->|はい| D["LayoutEngine.layout"]
+    D --> E["LayoutResult"]
+    E --> F{"diagnostics は空？"}
+    F -->|はい| G["配置結果を配線・描画へ渡す"]
+    F -->|いいえ| H["診断を集約し、続行・停止を判断"]
+    H -->|独立な要素は成立| G
+    H -->|配置に必須の情報が欠けた| I["SVG を出力しない"]
+```
+
+- `LayoutResult` は常に返る。失敗は例外ではなく `diagnostics` に入る。成立した要素は `containers` / `shapes` / `edges` に含まれ、不成立の要素は含まれない。
+- 各リストは ID 順、診断は対象ID順。入力のリストの順序に依らない。
+- 呼び出し側は `code` を使って処理を分岐する。`message` は診断情報として使い、文言に依存した分岐は行わない。`display()` はコードと文言を全角空白でつなぐ。
+- 診断があっても独立な要素は配置されている。ただし、配置に必須の情報が欠けたまま SVG を出力しない (ADR-0016 決定8)。通常は診断が1件でもあればビルドを止める。
+
+### 4.2 保証範囲
+
+`LayoutResult` に含まれる要素について、利用者が期待してよいこと。
+
+| 項目 | 保証 |
+|---|---|
+| 入力の位置・寸法を勝手に変えない | あり。グリッド座標は間隔 20 で換算し、絶対位置は丸めない |
+| 同じ入力 (リストの順序が違っても) から同じ結果 | あり。配置は ID と親子関係だけから決まる |
+| 親を動かすと配下だけが追従する | あり。親の左上を原点とする子と、その親を基準にする点だけが動く |
+| 親は記述順に依らず先に配置される | あり |
+| 接続点が外接矩形の指定辺上にある | あり |
+| 未指定の方向で、参照点が図形の外にあるとき、選んだ辺の接続点から参照点への線分が外向き成分を持つ | あり |
+| すべての辺の両端に接続点と外向きがある | あり。未設定のまま routing に渡る辺はない |
+| 両端が同じ点にならない | 自己ループで両端に同じ辺を明示した場合を除く |
+| 指定点列の順序を保つ | あり。VIA の必須点、FIXED の折れ点の順序は変わらない |
+| 親領域からのはみ出し、図形同士の重なり、配線に必要な通行領域 | 保証なし。validation と routing の判定に委ねる |
+| 経路の形 | 保証なし。layout は経路を決めない |
+| ラベルが図形に収まる | 保証なし。文字計測は未実装 (13e-2) |
+
+## 5. エラー仕様
+
+配置の失敗は `LayoutDiagnostic` として返す。1つの要素につき最大1件で、失敗した要素は結果に含まれない。優先順は 入力時の例外 (3.5) → 診断。呼び出し側は `code` で分岐する。
+
+### 5.1 診断のコード
+
+| コード | 対象 | 発生条件 |
+|---|---|---|
+| `DUPLICATE_ID` | 図形、辺 | 同じ ID が2回以上ある。該当する要素はすべて配置しない (先勝ちにしない) |
+| `UNKNOWN_PARENT` | コンテナ、図形 | 親が配置されていない (不明、重複、不成立) |
+| `PARENT_CYCLE` | コンテナ | 親参照が循環している |
+| `INVALID_POSITION` | コンテナ、図形 | 親のある要素を絶対位置で配置した |
+| `INVALID_SIZE` | コンテナ、図形 | 寸法が 0 以下 |
+| `UNREPRESENTABLE_COORDINATE` | コンテナ、図形、辺 | 計算した座標 (右端・下端、点列) が有限でない |
+| `UNKNOWN_SHAPE` | 辺 | 接続元 (先に調べる) または接続先の図形が配置されていない |
+| `UNKNOWN_FRAME` | 辺 | 点列の基準コンテナが配置されていない |
+
+### 5.2 優先順と文言
+
+- コンテナは 親の状態 (`UNKNOWN_PARENT` / `PARENT_CYCLE`) → `INVALID_POSITION` → `INVALID_SIZE` → `UNREPRESENTABLE_COORDINATE`。
+- 図形は `UNKNOWN_PARENT` → `INVALID_POSITION` → `INVALID_SIZE` → `UNREPRESENTABLE_COORDINATE`。
+- 辺は `DUPLICATE_ID` → `UNKNOWN_SHAPE` (接続元、次に接続先) → 点列を先頭から順に (`UNKNOWN_FRAME` / `UNREPRESENTABLE_COORDINATE`)。
+- 文言は対象の ID と原因を含む。例: `DUPLICATE_ID　ID `x` が重複しているため、該当する要素を配置しない`。文言の例は `LayoutDiagnosticsTest` の「診断の表示はコードと文言を全角空白でつなぐ」。
+
+## 6. 実行特性と制約
+
+### 6.1 実行環境
+
+Java 21 の標準 API だけを使い、外部ライブラリ、外部プロセス、ファイルシステムを使わない。フォントも読み込まない (文字計測は未実装)。
+
+### 6.2 スレッド安全性
+
+| 項目 | 仕様 |
+|---|---|
+| 呼び出し方式 | 同期・ブロッキング。外部通信はない |
+| 処理単位 | 図単位 (`LayoutInput` 1 件) |
+| スレッド安全性 | あり。`LayoutEngine` は状態を持たず、複数スレッドから同じインスタンスを呼べる |
+| 入力と結果の型 | すべて不変 |
+
+### 6.3 既知の制約
+
+- コンテナの配置は親が決まったものから順に緩和するため、親子が長く連なる入力ではコンテナ数の2乗に比例する時間がかかり得る。
+- 文字計測と図形ラベル領域は未実装で、`PlacedShape` にラベル領域がない。この間、application はラベルを `Obstacle` として渡せない。
+- FIXED の明示方向と折れ点の矛盾は layout では検査しない。validation の FIXED の配線前検査に渡るまで報告されない。
+
+## 7. 関連資料
+
+- [索引](../README.md)、[概要](../overview.md) (依存方向、処理の段階)、[座標と経路の値](../geometry.md) (`Point`、`Rect`、`Side`)。
+- [配線 (routing) の概要](../routing/overview.md) (layout の出力を受け取る側の位置付け)、[配線の入出力と公開契約](../routing/contract.md) (`Node`、`Obstacle`、`Endpoint` の契約)、[FIXED の配線前検査](../validation/fixed.md) (明示方向と固定経路の矛盾の検査)。
+- `docs/plans/13-layout-design.md` (設計)、`docs/plans/13-layout-design-review.md` (レビューと合意)、`docs/plans/13e-layout-implementation.md` (実装前に決めた点と根拠、試験、結果)。
+- ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)。

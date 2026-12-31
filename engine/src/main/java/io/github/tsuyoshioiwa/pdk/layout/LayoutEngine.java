@@ -1,0 +1,392 @@
+package io.github.tsuyoshioiwa.pdk.layout;
+
+import io.github.tsuyoshioiwa.pdk.geometry.Point;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * 配置指定を図全体の座標に解決する。
+ *
+ * <p>diagram が参照を解決した図のモデルに相当する入力から、コンテナと図形の絶対矩形、辺の指定点列の絶対座標を求める
+ * (ADR-0016 決定9)。YAML や台帳の参照規則は知らない。描画順、障害物の判定、経路探索は行わない。
+ * 接続点と外向きの確定、文字計測は今後の区分で加える。
+ *
+ * <p>最も重要な条件は、ある図形を追加・削除・変更しても、同じ定義や座標系を参照していない図形の位置が変わらないこと
+ * (13-layout-design.md §1)。配置は ID と親子関係だけから決まり、入力のリストの順序に依存しない。
+ *
+ * <p>親は記述順に依らず先に配置する。不成立の要素は結果から除いて {@link LayoutDiagnostic} として返し、
+ * 成立した要素は結果に含める (13e-layout-implementation.md §2)。
+ */
+public final class LayoutEngine {
+
+    /** グリッド間隔 (図内px)。縦横とも固定する (ADR-0015 決定4)。 */
+    public static final double GRID = 20.0;
+
+    private static final Comparator<PlacedContainer> CONTAINER_ORDER = Comparator.comparing(PlacedContainer::id);
+    private static final Comparator<PlacedShape> SHAPE_ORDER = Comparator.comparing(PlacedShape::id);
+    private static final Comparator<PlacedEdge> EDGE_ORDER = Comparator.comparing(PlacedEdge::id);
+    private static final Comparator<LayoutDiagnostic> DIAGNOSTIC_ORDER = Comparator
+            .comparing(LayoutDiagnostic::subjectId)
+            .thenComparing(diagnostic -> diagnostic.code().name());
+
+    /**
+     * コンストラクタ。配置に状態を持たず、どのスレッドでも同じ入力から同じ結果を返す。
+     */
+    public LayoutEngine() {
+    }
+
+    /**
+     * 配置指定を解決する。
+     *
+     * @param input コンテナ、図形、辺の配置指定
+     * @return 配置結果。各リストは ID 順。診断は対象ID順、同じ対象内ではコードの名前順
+     * @throws NullPointerException {@code input} が null の場合
+     */
+    public LayoutResult layout(LayoutInput input) {
+        Objects.requireNonNull(input, "input");
+        return new Placer(input).run();
+    }
+
+    /** 1回の配置。状態はここだけに閉じ、{@link LayoutEngine} は状態を持たない。 */
+    private static final class Placer {
+
+        private final List<ContainerSpec> containers;
+        private final List<ShapeSpec> shapes;
+        private final List<EdgeSpec> edges;
+        /** コンテナと図形を合わせた図形の ID 空間の出現回数。 */
+        private final Map<String, Integer> shapeIdCounts = new HashMap<>();
+        private final Map<String, ContainerSpec> uniqueContainers = new HashMap<>();
+        private final Map<String, ShapeSpec> uniqueShapes = new HashMap<>();
+        private final Map<String, Rect> containerBounds = new HashMap<>();
+        private final Map<String, PlacedContainer> placedContainers = new HashMap<>();
+        private final Map<String, PlacedShape> placedShapes = new HashMap<>();
+        private final List<PlacedEdge> placedEdges = new ArrayList<>();
+        private final List<LayoutDiagnostic> diagnostics = new ArrayList<>();
+
+        Placer(LayoutInput input) {
+            this.containers = input.containers();
+            this.shapes = input.shapes();
+            this.edges = input.edges();
+        }
+
+        LayoutResult run() {
+            indexShapes();
+            placeContainers();
+            placeShapes();
+            placeEdges();
+
+            List<PlacedContainer> sortedContainers = new ArrayList<>(placedContainers.values());
+            sortedContainers.sort(CONTAINER_ORDER);
+            List<PlacedShape> sortedShapes = new ArrayList<>(placedShapes.values());
+            sortedShapes.sort(SHAPE_ORDER);
+            placedEdges.sort(EDGE_ORDER);
+            List<LayoutDiagnostic> sortedDiagnostics = new ArrayList<>(diagnostics);
+            sortedDiagnostics.sort(DIAGNOSTIC_ORDER);
+            return new LayoutResult(sortedContainers, sortedShapes, placedEdges, sortedDiagnostics);
+        }
+
+        /** 図形の ID を数え、一意なものだけを配置対象にする。重複した ID の要素はすべて不成立にする (先勝ちにしない)。 */
+        private void indexShapes() {
+            for (ContainerSpec container : containers) {
+                shapeIdCounts.merge(container.id(), 1, Integer::sum);
+            }
+            for (ShapeSpec shape : shapes) {
+                shapeIdCounts.merge(shape.id(), 1, Integer::sum);
+            }
+            for (ContainerSpec container : containers) {
+                if (shapeIdCounts.get(container.id()) == 1) {
+                    uniqueContainers.put(container.id(), container);
+                }
+            }
+            for (ShapeSpec shape : shapes) {
+                if (shapeIdCounts.get(shape.id()) == 1) {
+                    uniqueShapes.put(shape.id(), shape);
+                }
+            }
+            Set<String> reported = new HashSet<>();
+            for (ContainerSpec container : containers) {
+                if (shapeIdCounts.get(container.id()) > 1 && reported.add(container.id())) {
+                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, container.id(),
+                            "ID `" + container.id() + "` が重複しているため、該当する要素を配置しない");
+                }
+            }
+            for (ShapeSpec shape : shapes) {
+                if (shapeIdCounts.get(shape.id()) > 1 && reported.add(shape.id())) {
+                    diagnose(LayoutDiagnosticCode.DUPLICATE_ID, shape.id(),
+                            "ID `" + shape.id() + "` が重複しているため、該当する要素を配置しない");
+                }
+            }
+        }
+
+        /**
+         * 親が配置済みのコンテナから順に配置する。1周で配置または不成立が決まった要素を取り除き、決まらなくなったら終わる。
+         * 残った要素は親参照が循環している。
+         */
+        private void placeContainers() {
+            TreeMap<String, ContainerSpec> pending = new TreeMap<>(uniqueContainers);
+            Set<String> failed = new HashSet<>();
+            boolean progress = true;
+            while (progress) {
+                progress = false;
+                Iterator<ContainerSpec> iterator = pending.values().iterator();
+                while (iterator.hasNext()) {
+                    ContainerSpec container = iterator.next();
+                    String parentId = container.parentId();
+                    if (parentId == null) {
+                        placeContainer(container, null, failed);
+                        iterator.remove();
+                        progress = true;
+                        continue;
+                    }
+                    Rect parent = containerBounds.get(parentId);
+                    if (parent != null) {
+                        placeContainer(container, parent, failed);
+                        iterator.remove();
+                        progress = true;
+                    } else if (uniqueContainers.containsKey(parentId) && pending.containsKey(parentId)) {
+                        // 親の成否がまだ決まっていない。次周で親が配置されれば追従し、不成立になれば親不明として報告する。
+                    } else {
+                        diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, container.id(),
+                                "親 `" + parentId + "` が配置されていないため配置しない");
+                        failed.add(container.id());
+                        iterator.remove();
+                        progress = true;
+                    }
+                }
+            }
+            for (ContainerSpec container : pending.values()) {
+                diagnose(LayoutDiagnosticCode.PARENT_CYCLE, container.id(),
+                        "親参照が循環しているため配置しない");
+            }
+        }
+
+        private void placeContainer(ContainerSpec container, Rect parent, Set<String> failed) {
+            if (container.parentId() != null && container.isAbsolute()) {
+                diagnose(LayoutDiagnosticCode.INVALID_POSITION, container.id(),
+                        "親 `" + container.parentId() + "` を持つ要素はグリッド座標で配置する必要があるため配置しない");
+                failed.add(container.id());
+                return;
+            }
+            if (!isPositive(container.size())) {
+                diagnose(LayoutDiagnosticCode.INVALID_SIZE, container.id(),
+                        "寸法は 0 より大きい必要があるため配置しない (幅 " + container.size().width()
+                                + "、高さ " + container.size().height() + ")");
+                failed.add(container.id());
+                return;
+            }
+            double originX = parent == null ? 0 : parent.x();
+            double originY = parent == null ? 0 : parent.y();
+            double x;
+            double y;
+            if (container.position() instanceof LayoutPosition.Absolute(Point point)) {
+                x = point.x();
+                y = point.y();
+            } else {
+                LayoutPosition.Grid grid = (LayoutPosition.Grid) container.position();
+                x = originX + GRID * grid.x();
+                y = originY + GRID * grid.y();
+            }
+            Rect bounds = toRect(x, y, container.size());
+            if (bounds == null) {
+                diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, container.id(),
+                        "左上の座標を有限値で表せないため配置しない");
+                failed.add(container.id());
+                return;
+            }
+            containerBounds.put(container.id(), bounds);
+            placedContainers.put(container.id(), new PlacedContainer(container.id(), container.parentId(), bounds));
+        }
+
+        private void placeShapes() {
+            List<ShapeSpec> ordered = new ArrayList<>(uniqueShapes.values());
+            ordered.sort(Comparator.comparing(ShapeSpec::id));
+            for (ShapeSpec shape : ordered) {
+                Rect parent = null;
+                if (shape.parentId() != null) {
+                    parent = containerBounds.get(shape.parentId());
+                    if (parent == null) {
+                        diagnose(LayoutDiagnosticCode.UNKNOWN_PARENT, shape.id(),
+                                "親 `" + shape.parentId() + "` が配置されていないため配置しない");
+                        continue;
+                    }
+                    if (shape.position() instanceof LayoutPosition.Absolute) {
+                        diagnose(LayoutDiagnosticCode.INVALID_POSITION, shape.id(),
+                                "親 `" + shape.parentId() + "` を持つ要素はグリッド座標で配置する必要があるため配置しない");
+                        continue;
+                    }
+                }
+                if (!isPositive(shape.size())) {
+                    diagnose(LayoutDiagnosticCode.INVALID_SIZE, shape.id(),
+                            "寸法は 0 より大きい必要があるため配置しない (幅 " + shape.size().width()
+                                    + "、高さ " + shape.size().height() + ")");
+                    continue;
+                }
+                double originX = parent == null ? 0 : parent.x();
+                double originY = parent == null ? 0 : parent.y();
+                double centerX;
+                double centerY;
+                if (shape.position() instanceof LayoutPosition.Absolute(Point point)) {
+                    centerX = point.x();
+                    centerY = point.y();
+                } else {
+                    LayoutPosition.Grid grid = (LayoutPosition.Grid) shape.position();
+                    centerX = originX + GRID * grid.x();
+                    centerY = originY + GRID * grid.y();
+                }
+                Rect bounds = toRect(centerX - shape.size().width() / 2, centerY - shape.size().height() / 2,
+                        shape.size());
+                if (bounds == null) {
+                    diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, shape.id(),
+                            "中心の座標を有限値で表せないため配置しない");
+                    continue;
+                }
+                placedShapes.put(shape.id(), new PlacedShape(shape.id(), shape.parentId(), bounds, shape.shape()));
+            }
+        }
+
+        /** 辺は図形とは別の ID 空間を持つ (ADR-0011 決定1)。辺どうしの重複だけを不成立にする。 */
+        private void placeEdges() {
+            Map<String, Integer> counts = new HashMap<>();
+            for (EdgeSpec edge : edges) {
+                counts.merge(edge.id(), 1, Integer::sum);
+            }
+            List<EdgeSpec> ordered = new ArrayList<>(edges);
+            ordered.sort(Comparator.comparing(EdgeSpec::id));
+            Set<String> reported = new HashSet<>();
+            for (EdgeSpec edge : ordered) {
+                if (counts.get(edge.id()) > 1) {
+                    if (reported.add(edge.id())) {
+                        diagnose(LayoutDiagnosticCode.DUPLICATE_ID, edge.id(),
+                                "ID `" + edge.id() + "` が重複しているため、該当する辺を配置しない");
+                    }
+                    continue;
+                }
+                if (!placedShapes.containsKey(edge.sourceId())) {
+                    diagnose(LayoutDiagnosticCode.UNKNOWN_SHAPE, edge.id(),
+                            "接続元 `" + edge.sourceId() + "` が配置されていないため配線指定を解決しない");
+                    continue;
+                }
+                if (!placedShapes.containsKey(edge.targetId())) {
+                    diagnose(LayoutDiagnosticCode.UNKNOWN_SHAPE, edge.id(),
+                            "接続先 `" + edge.targetId() + "` が配置されていないため配線指定を解決しない");
+                    continue;
+                }
+                resolvePoints(edge);
+            }
+        }
+
+        /** 点列を絶対座標に変換できれば辺を配置する。基準が不明または表現不能な点があれば診断を返す。 */
+        private boolean resolvePoints(EdgeSpec edge) {
+            List<Point> points = new ArrayList<>(edge.points().size());
+            for (PointSpec spec : edge.points()) {
+                Rect frame = null;
+                if (spec.frameId() != null) {
+                    frame = containerBounds.get(spec.frameId());
+                    if (frame == null) {
+                        diagnose(LayoutDiagnosticCode.UNKNOWN_FRAME, edge.id(),
+                                "点列の基準 `" + spec.frameId() + "` が配置されていないため配線指定を解決しない");
+                        return false;
+                    }
+                }
+                double originX = frame == null ? 0 : frame.x();
+                double originY = frame == null ? 0 : frame.y();
+                double x;
+                double y;
+                if (spec.position() instanceof LayoutPosition.Absolute(Point point)) {
+                    x = point.x();
+                    y = point.y();
+                } else {
+                    LayoutPosition.Grid grid = (LayoutPosition.Grid) spec.position();
+                    x = originX + GRID * grid.x();
+                    y = originY + GRID * grid.y();
+                }
+                if (!Double.isFinite(x) || !Double.isFinite(y)) {
+                    diagnose(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, edge.id(),
+                            "点列の座標を有限値で表せないため配線指定を解決しない");
+                    return false;
+                }
+                points.add(new Point(x, y));
+            }
+            Rect sourceBounds = placedShapes.get(edge.sourceId()).bounds();
+            Rect targetBounds = placedShapes.get(edge.targetId()).bounds();
+            ConnectionResolver.Pair ends = resolveEnds(edge, sourceBounds, targetBounds, points);
+            placedEdges.add(new PlacedEdge(edge.id(), edge.sourceId(), edge.targetId(), ends.source(), ends.target(),
+                    edge.mode(), points));
+            return true;
+        }
+
+        /**
+         * 両端の接続点と外向きを決める。明示された辺を最優先にする (ADR-0002 決定6・9)。
+         *
+         * <ul>
+         *   <li>AUTO は相手の中心を参照する。</li>
+         *   <li>VIA は始端が最初、終端が最後の必須通過点を参照する。必須点がなければ AUTO と同じ。</li>
+         *   <li>FIXED は始端が最初、終端が最後の折れ点を参照する。折れ点がなければ両端の候補を組み合わせて評価する。
+         *       候補ごとにその接続点から折れ点への線分で評価するため、辺が未確定でも決まり、
+         *       線分と端点が互いの確定を待つ状態にならない (ADR-0002 決定9)。</li>
+         * </ul>
+         *
+         * <p>自己ループでは、先に決めた端の辺を後で決める端の候補から除く。両端とも未指定なら始端を先に決める。
+         * 明示された辺と折れ点の方向が矛盾しても修正しない (検査は validation)。
+         */
+        private static ConnectionResolver.Pair resolveEnds(EdgeSpec edge, Rect source, Rect target,
+                                                           List<Point> points) {
+            boolean selfLoop = edge.sourceId().equals(edge.targetId());
+            if (edge.mode() == RoutingMode.FIXED && points.isEmpty()) {
+                return ConnectionResolver.nearest(source, edge.sourceSide(), target, edge.targetSide(), selfLoop);
+            }
+            Point sourceReference;
+            Point targetReference;
+            if (points.isEmpty()) {
+                sourceReference = center(target);
+                targetReference = center(source);
+            } else {
+                sourceReference = points.get(0);
+                targetReference = points.get(points.size() - 1);
+            }
+            if (selfLoop && edge.targetSide() != null && edge.sourceSide() == null) {
+                ConnectionPoint targetPoint = ConnectionResolver.toward(target, edge.targetSide(), targetReference,
+                        Set.of());
+                return new ConnectionResolver.Pair(
+                        ConnectionResolver.toward(source, null, sourceReference, Set.of(targetPoint.side())),
+                        targetPoint);
+            }
+            ConnectionPoint sourcePoint = ConnectionResolver.toward(source, edge.sourceSide(), sourceReference,
+                    Set.of());
+            ConnectionPoint targetPoint = ConnectionResolver.toward(target, edge.targetSide(), targetReference,
+                    selfLoop ? Set.of(sourcePoint.side()) : Set.of());
+            return new ConnectionResolver.Pair(sourcePoint, targetPoint);
+        }
+
+        private static Point center(Rect bounds) {
+            return new Point(bounds.x() + bounds.width() / 2, bounds.y() + bounds.height() / 2);
+        }
+
+        private void diagnose(LayoutDiagnosticCode code, String subjectId, String message) {
+            diagnostics.add(new LayoutDiagnostic(code, subjectId, message));
+        }
+
+        private static boolean isPositive(LayoutSize size) {
+            return size.width() > 0 && size.height() > 0;
+        }
+
+        /** 左上と寸法から矩形を作る。右端・下端を含めて有限でなければ null を返す。 */
+        private static Rect toRect(double x, double y, LayoutSize size) {
+            if (!Double.isFinite(x) || !Double.isFinite(y)
+                    || !Double.isFinite(x + size.width()) || !Double.isFinite(y + size.height())) {
+                return null;
+            }
+            return new Rect(x, y, size.width(), size.height());
+        }
+    }
+}
