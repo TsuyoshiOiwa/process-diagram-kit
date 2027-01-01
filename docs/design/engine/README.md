@@ -18,15 +18,27 @@
 
 ### application (利用者向け)
 
-パッケージの実装はない (設計書のみ)。設計書は設計で決まっていることと、各工程の現行実装を区別して書いている。
+共通診断型 (`BuildDiagnostic`、`Severity`、`Phase`) と各工程の診断の変換・整列 (`Diagnostics`) は実装済み。ビルドの入口、辺ごとの障害物判定、配線グループの実行、辺ラベル配置への接続、Scene への集約は未実装で、設計書は設計で決まっていることと各工程の現行実装を区別して書いている。開発者向けは [application 開発者向け](application/developer-guide.md)。
 
 | 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
 |---|---|---|---|
-| application が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (設計と実装の区別) | [application の概要](application/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](application/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](application/overview.md#13-担当しないこと)、[1.4 対応状況](application/overview.md#14-対応状況) | — (公開型は実装時に決まる) | — |
-| SVG 生成の工程 (1〜10) と各工程の入出力の対応、初回の境界 (入力は解決済み相当、出力は Scene 直前) | [application の概要](application/overview.md#23-工程と入出力の対応-adr-0022-決定2)、[4.1 結果の受け取り方](application/overview.md#41-結果の受け取り方) | `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`BuildDiagnostic` (設計) | — |
+| application が何をし、どこに位置し、何を他の層に委ねるか。対応状況 (設計と実装の区別) | [application の概要](application/overview.md#1-責務と境界)、[1.2 パッケージの位置付け](application/overview.md#12-パッケージの位置付け)、[1.3 担当しないこと](application/overview.md#13-担当しないこと)、[1.4 対応状況](application/overview.md#14-対応状況) | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics` | `BuildDiagnosticTest`、`DiagnosticsTest` |
+| SVG 生成の工程 (1〜10) と各工程の入出力の対応、初回の境界 (入力は解決済み相当、出力は Scene 直前) | [application の概要](application/overview.md#23-工程と入出力の対応-adr-0022-決定2)、[4.1 結果の受け取り方](application/overview.md#41-結果の受け取り方) | `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`BuildDiagnostic` | — |
 | 解決済みモデルが保持すべき情報 (出現 ID、辺 ID、型寸法、座標指定、接続指定、z、明示方向、ラベル条件、余白)、ID のルール、入力時の例外 | [application の概要](application/overview.md#31-解決済みモデルが保持すべき情報)、[3.2 ID のルール](application/overview.md#32-id-のルール)、[3.3 入力時の例外](application/overview.md#33-入力時の例外) | — | — |
-| 共通診断型 (コードで分岐し文言に依存しない)、工程ごとの停止条件、配線の実行順と診断の表示順 | [application の概要](application/overview.md#5-エラー仕様) | `BuildDiagnostic`、`Severity`、`Phase` (設計。ADR-0023 決定1) | — |
-| 未決点 (図形とコンテナの同名 ID、辺ラベルの折返し幅、斜線・両端余白と不足判定、余白値の供給元、ビルド全体の期限、スレッド安全性) と、既存実装と採択済み仕様 (ADR-0018〜0023) の差分表の所在 | [application の概要](application/overview.md#7-備考) (状況)。差分表、未決点の具体例・推奨案・担当タスクは [14a の結果書](../../plans/14a-contracts-result.md)。共通例は [実装計画・共通例](../../plans/14-15-implementation-plan.md) | — | — |
+| 共通診断型 (コードで分岐し文言に依存しない)、各工程の診断の変換と整列の呼び出し方、工程ごとの停止条件、配線の実行順と診断の表示順 | [application の概要](application/overview.md#21-最小の呼び出し例-設計) (診断の変換と整列の例)、[5. エラー仕様](application/overview.md#5-エラー仕様) | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics` (ADR-0023 決定1・3・4) | `BuildDiagnosticTest`、`DiagnosticsTest` (`共通例P2_…`、`整列は…`、`hasErrorsは…`) |
+| 変換元の型と phase・severity・code・targetIds・message の対応表、整列の比較順、ERROR の有無 | [application 開発者向け](application/developer-guide.md#契約)、[処理](application/developer-guide.md#処理) | `Diagnostics` | `DiagnosticsTest` (`LayoutDiagnosticは…`、`validationのDiagnosticは…`、`VIAの失敗と警告を変換しても…`、`RoutingResult_Failedは…`、`比較は5項目を…`) |
+| 未決点 (図形とコンテナの同名 ID、辺ラベルの折返し幅、斜線・両端余白と不足判定、余白値の供給元、ビルド全体の期限、スレッド安全性、辺ラベル配置の診断の変換) と、既存実装と採択済み仕様 (ADR-0018〜0023) の差分表の所在 | [application の概要](application/overview.md#7-備考) (状況)、[application 開発者向け](application/developer-guide.md#備考)。差分表、未決点の具体例・推奨案・担当タスクは [14a の結果書](../../plans/14a-contracts-result.md)。共通例は [実装計画・共通例](../../plans/14-15-implementation-plan.md) | — | — |
+
+### application (開発者向け)
+
+| 作業・疑問 | 読む節 | 主要な型 | 確認する試験 |
+|---|---|---|---|
+| どの型がどの責務を担うか、依存方向 (layout・validation・routing の診断型を読む。geometry・routing.libavoid・ELK の型には依存しない) | [application 開発者向け](application/developer-guide.md#責務と境界)、[責務の一覧](application/developer-guide.md#責務の一覧) | `Diagnostics`、`BuildDiagnostic`、`Severity`、`Phase` | `BuildDiagnosticTest`、`DiagnosticsTest` |
+| 変換の対応表 (変換元の型 → phase、severity、code、targetIds、message)、グラフ全体の失敗の 1 件化、例外、変更可否 | [契約](application/developer-guide.md#契約)、[処理](application/developer-guide.md#処理) | `Diagnostics.from*`、`Diagnostics.fromRoutingResult` | `DiagnosticsTest` (`LayoutDiagnosticは…`、`validationのDiagnosticは…`、`FIXEDの侵入警告はWARNINGのまま…`、`RouteResult_Failedは…`、`RouteWarningは…`、`VIAの失敗と警告を変換しても…`、`RoutingResult_Failedは…`、`RoutingResult_Completedは…`、`共通例P2_…`) |
+| 整列の比較順 (severity → phase の宣言順 → targetIds のリスト辞書順 → code → message)、`List.sort` の安定性に依らないこと | [処理](application/developer-guide.md#整列の比較順) | `Diagnostics.DISPLAY_ORDER`、`Diagnostics.sorted`、`Phase` | `DiagnosticsTest` (`整列は…` の各試験、`比較は5項目を…`)、`BuildDiagnosticTest` (`Phaseの宣言順は…`) |
+| 変更した型に対してまず確認する試験 (変更対象 → 代表的な試験) | [変更対象と確認する試験](application/developer-guide.md#変更対象と確認する試験) | — | 表のとおり |
+| 変換と整列を変更するときに守る条件 (内部 ID を出さない、重大度を昇格させない、ID の並びを並べ替えない、入力を変えない、辺ラベル配置の不成立を図形配置と混ぜない) | [守る条件](application/developer-guide.md#守る条件) | — | `DiagnosticsTest` |
+| 辺ラベル配置の診断を追加するときの拡張点、図 ID と対象の端を持たない理由、未確認の事項 | [備考](application/developer-guide.md#備考) | — | — |
 
 ### layout (利用者向け)
 
@@ -42,8 +54,8 @@
 | 辺の両端にコンテナ (Pool・Lane の外周) を指定する。図形と同じ規則で解決し、型ごとの接続可否は設けない。`PlacedEdge` の両端の ID が `containers` / `shapes` のどちらを指すか。同名 ID・配置に失敗した親を指した場合の `UNKNOWN_SHAPE` | [3.2 点列と接続方向](layout/overview.md#32-点列と接続方向)、[3.4 ID のルール](layout/overview.md#34-id-のルール)、[4.2 保証範囲](layout/overview.md#42-保証範囲)、[5.2 優先順と文言](layout/overview.md#52-優先順と文言) | `EdgeSpec`、`PlacedEdge`、`ContainerSpec` | `LayoutConnectionTest` (`Poolの右辺中央と外のTaskを明示方向で双方向で結ぶ`、`入れ子のLaneからPoolへ接続する_…`、`同一コンテナのループは…`)、`LayoutDiagnosticsTest` (`配置に失敗した親を持つコンテナと図形を接続先にした辺はUNKNOWN_SHAPEになる`、`図形とコンテナの同名IDは辺の両端にも解決せず_入力順によらない`)、`LayoutEngineTest` (`コンテナを両端に含む辺もリストの順序を逆にしても結果は等しい`) |
 | 結果の受け取り方と保証範囲、診断のコードと優先順 (ラベルの `INVALID_SIZE`、`FONT_UNAVAILABLE` を含む) | [配置 (layout) の概要](layout/overview.md#41-結果の受け取り方)、[4.2 保証範囲](layout/overview.md#42-保証範囲)、[5.1 診断のコード](layout/overview.md#51-診断のコード)、[5.2 優先順と文言](layout/overview.md#52-優先順と文言) | `LayoutResult`、`LayoutDiagnostic` | `LayoutDiagnosticsTest`、`LabelLayoutTest` (`ラベルの値が0以下だと…`、`診断の優先順は…`)、`LayoutEngineTest` (`リストの順序を逆にしても結果は等しい`) |
 | 段階ごとの検査の目的 (配線前検査、配線結果検査) | [概要](overview.md) の「処理の段階と検査」 | — | — |
-| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)、[配置 (layout) 開発者向け](layout/developer-guide.md#守る条件)、[図形ラベルの計測と配置](layout/labels.md#守る条件)、[辺ラベルの配置 (配線後)](layout/edge-labels.md#守る条件)) | — | — |
-| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみ、ラベルの別 JDK・別 OS での計測値、SVG 描画との一致、辺ラベルの折返し幅・斜線・退化線分・両端余白と不足判定 (採用案で実装。ADR 改訂待ち) など) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)、[配置 (layout) 開発者向け](layout/developer-guide.md#備考)、[図形ラベルの計測と配置](layout/labels.md#備考)、[辺ラベルの配置 (配線後)](layout/edge-labels.md#備考)) | — | — |
+| 処理を変更するときに守る条件と、守らないと起きること | [配線 (routing) 開発者向け](routing/developer-guide.md#守る条件) の「守る条件」、各設計書の「守る条件」 ([座標と経路の値](geometry.md#守る条件)、[配線の入出力と公開契約](routing/contract.md#守る条件)、[経路の検証](routing/constraints.md#守る条件)、[必須通過点 (VIA) の配線](routing/via.md#守る条件)、[ELK Libavoid との接続](routing/libavoid.md#守る条件)、[FIXED の配線前検査](validation/fixed.md#守る条件)、[配置 (layout) 開発者向け](layout/developer-guide.md#守る条件)、[図形ラベルの計測と配置](layout/labels.md#守る条件)、[辺ラベルの配置 (配線後)](layout/edge-labels.md#守る条件)、[application 開発者向け](application/developer-guide.md#守る条件)) | — | — |
+| 未決定・未確認の事項 (固定経路の極力回避、ELK の本採用、同一直線の許容値、実プロセスでの未再現、VIA の退行・候補なし・上限到達は模擬のみ、ラベルの別 JDK・別 OS での計測値、SVG 描画との一致、辺ラベルの折返し幅・斜線・退化線分・両端余白と不足判定 (採用案で実装。ADR 改訂待ち) など) | 各設計書の「備考」 ([配線 (routing) の概要](routing/overview.md#63-既知の制約)、[配線 (routing) 開発者向け](routing/developer-guide.md#備考)、[必須通過点 (VIA) の配線](routing/via.md#備考)、[配線の入出力と公開契約](routing/contract.md#備考)、[経路の検証](routing/constraints.md#備考)、[ELK Libavoid との接続](routing/libavoid.md#備考)、[FIXED の配線前検査](validation/fixed.md#備考)、[配置 (layout) 開発者向け](layout/developer-guide.md#備考)、[図形ラベルの計測と配置](layout/labels.md#備考)、[辺ラベルの配置 (配線後)](layout/edge-labels.md#備考)、[application 開発者向け](application/developer-guide.md#備考)) | — | — |
 
 ### layout (開発者向け)
 

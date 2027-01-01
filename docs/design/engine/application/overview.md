@@ -1,8 +1,8 @@
 # application の概要
-対象　`io.github.tsuyoshioiwa.pdk.application` を呼び出す人向けの仕様。呼び出し側は cli と Java API の利用者である。パッケージ内部の構成 (どの型がどの責務を担うか、処理の順序、変更時に守る条件) は開発者向けの文書に置くが、実装時に作成する。各工程の詳細は `layout`、`routing`、`validation` の設計書 ([エンジン設計の索引](../README.md)) を読む。
+対象　`io.github.tsuyoshioiwa.pdk.application` を呼び出す人向けの仕様。呼び出し側は cli と Java API の利用者である。パッケージ内部の構成 (どの型がどの責務を担うか、処理の順序、変更時に守る条件) は開発者向けの文書 [application 開発者向け](developer-guide.md) に置く (現在は共通診断型と変換・整列の分だけ。ビルド処理は実装時に加える)。各工程の詳細は `layout`、`routing`、`validation` の設計書 ([エンジン設計の索引](../README.md)) を読む。
 [エンジン設計の索引](../README.md) へ戻る。
 
-本書は設計を先に記したものである。設計で決まっていることは ADR の決定番号で示し、今の実装で動くことは「1.4 対応状況」で区別する。実装後は Javadoc を正本にする。
+本書は設計を先に記したものである。設計で決まっていることは ADR の決定番号で示し、今の実装で動くことは「1.4 対応状況」で区別する。共通診断型と変換・整列は実装済みで、その契約は Javadoc を正本にする。
 
 ## 1. 責務と境界
 
@@ -58,15 +58,15 @@ diagram から layout・routing・scene への依存は作らない (ADR-0022 �
 
 ### 1.4 対応状況
 
-設計で決まっていることと、今の実装で動くことを区別する。現行に公開型はない。本書は設計を先に記したもので、実装後は Javadoc を正本にする。各工程のパッケージ (layout、routing、validation) の現行実装の有無は 2.3 の「現行」列に示す。
+設計で決まっていることと、今の実装で動くことを区別する。現行の公開型は共通診断型 (`BuildDiagnostic`、`Severity`、`Phase`) と変換・整列 (`Diagnostics`) だけで、ビルドの入口はない。各工程のパッケージ (layout、routing、validation) の現行実装の有無は 2.3 の「現行」列に示す。
 
 | 機能 | 現行実装 | 設計 (ADR の決定番号) |
 |---|---|---|
 | 解決済みモデルから `LayoutInput` を作る | なし | ADR-0022 決定2 の工程 3、ADR-0016 決定9 |
 | 辺ごとの障害物判定と配線グループの組立 | なし | ADR-0018 決定1・2、ADR-0020 決定1・3、ADR-0021 決定1、ADR-0023 決定2 |
 | FIXED の検査への渡し方と停止 | なし | ADR-0022 決定2 の工程 4、決定4 |
-| グループごとの routing の呼び出しと失敗の集約 | なし | ADR-0021 決定2、ADR-0023 決定3 |
-| 共通診断型と表示順 | なし | ADR-0023 決定1・4 |
+| グループごとの routing の呼び出しと失敗の集約 | なし (失敗を `BuildDiagnostic` に変換する部分はあり) | ADR-0021 決定2、ADR-0023 決定3 |
+| 共通診断型と表示順 | あり。`BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics` (各工程の診断の変換、整列 `sorted`、`hasErrors`)。辺ラベル配置の診断の変換と、ビルド処理からの呼び出しはなし | ADR-0023 決定1・3・4 |
 | 確定経路から辺ラベルを配置させる | なし | ADR-0019 決定1〜3、ADR-0022 決定2 の工程 6、決定3 |
 | Scene へ渡す情報の集約 | なし | ADR-0022 決定2 の工程 7 |
 
@@ -95,14 +95,28 @@ if (result.hasErrors()) {
 - 呼び出しは同期・ブロッキング。routing が外部プロセスを起動する (6. 実行特性)。
 - 例外は呼び出し側の誤り (null など) だけ (3.3)。図の内容の不成立は例外ではなく診断で返る。
 
-### 2.2 公開型の索引 (設計)
+診断の変換と整列は実装済みである。ビルドの入口ができるまでは、呼び出し側が各工程の結果を `Diagnostics` で変換して集める。契約は Javadoc。
+
+```java
+List<BuildDiagnostic> collected = new ArrayList<>();
+collected.addAll(Diagnostics.fromLayout(layoutResult.diagnostics()));             // LAYOUT (ERROR)
+collected.addAll(Diagnostics.fromValidation(fixedResult.diagnostics()));         // FIXED_VALIDATION (ERROR と侵入の WARNING)
+collected.addAll(Diagnostics.fromRoutingResult(routingResult, requestEdgeIds));  // ROUTING (辺の失敗、VIA の警告、グラフ全体の失敗)
+
+List<BuildDiagnostic> shown = Diagnostics.sorted(collected);   // 表示順に整列 (5.3)。入力は変わらない
+if (Diagnostics.hasErrors(shown)) { … }                        // 次工程へ進まない (5.2)
+```
+
+### 2.2 公開型の索引
 
 | 目的 | 型・メソッド | この文書で扱うこと | 状況 |
 |---|---|---|---|
 | ビルドを実行する | 入口のメソッド (仮称 `build`) | 2.1、4.1 | 未実装 |
-| 診断を見る | `BuildDiagnostic(severity, phase, code, targetIds, message)` | 5.1、5.3 | 未実装 |
-| 重大度で分岐する | `Severity { ERROR, WARNING }` | 5.1、5.2 | 未実装 |
-| 発生工程で分岐する | `Phase { REGISTRY, DIAGRAM, LAYOUT, FIXED_VALIDATION, ROUTING, EDGE_LABEL_LAYOUT, SCENE, GEOMETRY_VALIDATION, RENDER, OUTPUT }` | 5.2、5.3 | 未実装 |
+| 診断を見る | `BuildDiagnostic(severity, phase, code, targetIds, message)` | 5.1、5.3 | 実装済み |
+| 重大度で分岐する | `Severity { ERROR, WARNING }` | 5.1、5.2 | 実装済み |
+| 発生工程で分岐する | `Phase { REGISTRY, DIAGRAM, LAYOUT, FIXED_VALIDATION, ROUTING, EDGE_LABEL_LAYOUT, SCENE, GEOMETRY_VALIDATION, RENDER, OUTPUT }` | 5.2、5.3 | 実装済み |
+| 各工程の診断を共通型へ変換する | `Diagnostics.fromLayout`、`fromValidation`、`fromRouteFailure`、`fromRouteWarning`、`fromRoutingFailure`、`fromRoutingResult` | 5.1 | 実装済み (図形配置、FIXED 検査、配線)。辺ラベル配置の診断は未実装 |
+| 表示順に整列する、ERROR の有無を調べる | `Diagnostics.sorted`、`Diagnostics.DISPLAY_ORDER`、`Diagnostics.hasErrors` | 5.2、5.3 | 実装済み |
 | Scene に渡す情報を受け取る | 配置結果 (`LayoutResult`)、辺 ID ごとの確定経路 (`Polyline`)、辺ラベル配置結果、元モデルとの対応 | 4.1、4.2 | 未実装 |
 | 各工程に入力を渡す | `LayoutInput`、`FixedRouteValidator.Request`、`RoutingRequest` | 2.3 | 既存 |
 | 辺ラベル配置に入力を渡す | `EdgeLabelSpec` (辺 ID、確定経路の点列、文字条件、折返し幅、`EdgeLabelPattern`)、`EdgeLabelPlacer.place(EdgeLabelSpec)` → `EdgeLabelResult` (`PlacedEdgeLabel`、`EdgeLabelWarning`、不成立の `LayoutDiagnostic`) | 2.3 | 既存 ([辺ラベルの配置 (配線後)](../layout/edge-labels.md)) |
@@ -200,10 +214,12 @@ ADR-0023 決定1。各パッケージは固有の診断型を維持し、applica
 | `severity` | `ERROR` か `WARNING`。INFO は設けない |
 | `phase` | 発生工程。`Phase` の宣言順が工程順 |
 | `code` | 発生元のコードを文字列で引き継ぐ (`LayoutDiagnosticCode`、`DiagnosticCode`、`RouteFailureKind`、`RouteWarningKind`、`RoutingFailureKind` の名前)。各パッケージのコード一覧を application の enum に複製しない |
-| `targetIds` | 作図者が原本で追跡できる出現 ID・辺 ID。対象を特定できなければ空リスト。仮想ノードや分割辺の内部 ID は公開しない |
-| `message` | 原因の説明。機械的な判定には `severity`・`phase`・`code` を使う |
+| `targetIds` | 作図者が原本で追跡できる出現 ID・辺 ID。対象を先頭に、関連対象を元の順で続ける。対象を特定できなければ空リスト。仮想ノードや分割辺の内部 ID、グループ専用の ID は公開しない。1 件の診断の中では並べ替えない |
+| `message` | 原因の説明。変換元の文言をそのまま引き継ぐ。機械的な判定には `severity`・`phase`・`code` を使う |
 
 呼び出し側は `code` (と `phase`) で分岐し、文言に依存しないことを契約とする。VIA の警告 (`RouteWarning`) や FIXED の侵入の警告は WARNING に変換し、ERROR にしない。
+
+変換と整列は `Diagnostics` の静的メソッドである (状態を持たない)。図形配置の `LayoutDiagnostic` は `LAYOUT` の ERROR、FIXED 検査の `Diagnostic` は `FIXED_VALIDATION` (重大度は引き継ぐ)、配線の `RouteResult.Failed` と `RoutingResult.Failed` は `ROUTING` の ERROR、`RouteWarning` は `ROUTING` の WARNING になる。変換は入力のリストを変更せず、整列は集約の最後に `Diagnostics.sorted` で 1 回行う。変換元の型ごとの対応表は [application 開発者向け](developer-guide.md#契約)。
 
 ### 5.2 停止条件
 
@@ -224,7 +240,7 @@ ADR-0023 決定1。各パッケージは固有の診断型を維持し、applica
 ### 5.3 実行順と表示順
 
 - 配線要求の実行順 (ADR-0023 決定2)。同じ障害物集合の AUTO・VIA をグループ化し、グループ内の辺を辺 ID の辞書順で `RoutingRequest` に格納し、各グループの最小辺 ID の辞書順で実行する。グループ専用の ID は設けない。ルーター内部の探索順は規定しない。
-- 表示順 (ADR-0023 決定4)。`severity` (ERROR、WARNING) → `phase` (宣言順) → `targetIds` (先頭から辞書順、共通部分が同じなら短い方を先) → `code` (辞書順) → `message` (辞書順)。cli はこの順序を維持する。実行時に収集した順序とは異なり得る。
+- 表示順 (ADR-0023 決定4)。`severity` (ERROR、WARNING) → `phase` (宣言順) → `targetIds` (先頭から辞書順、共通部分が同じなら短い方を先) → `code` (辞書順) → `message` (辞書順)。cli はこの順序を維持する。実行時に収集した順序とは異なり得る。`Diagnostics.sorted` がこの順に整列した新しいリストを返す (第 5 項目まで比較するので、収集順によらず同じ結果になる)。
 - 例 ([実装計画・共通例](../../../plans/14-15-implementation-plan.md) の P2)。要求 1 は flow-004 だけ `NO_ROUTE`、要求 2 は `TIMEOUT`、要求 3 は未実行なら、呼び出しは 2 回、ERROR は `TIMEOUT` (対象 flow-003、flow-005)、`NO_ROUTE` (対象 flow-004) の順に計 2 件。先行する WARNING は保持する。辺ラベル配置は開始しない。
 
 ## 6. 実行特性と制約
@@ -232,7 +248,7 @@ ADR-0023 決定1。各パッケージは固有の診断型を維持し、applica
 - 実行環境。Java 21。routing が ELK Libavoid のネイティブ実行ファイルを起動する ([ELK Libavoid との接続](../routing/libavoid.md))。layout は JAR 同梱の IPAゴシックで文字を計測する。application 自身は外部ライブラリを使わない。
 - 外部プロセスの起動回数。非空の探索グループごとに 1 回 (VIA の再探索は routing 内部で最大 16 起動)。FIXED のみ、辺なしなら 0 回。グループ全体の失敗で即時中断する (ADR-0021 決定2)。
 - タイムアウト。各起動には routing のプロセス期限 (既定 10 秒) が適用される。ビルド全体の期限は採択済みの ADR に規定がない (7. 備考)。
-- スレッド安全性。採択済みの ADR に規定がない (7. 備考)。`LayoutEngine` は状態を持たず ([配置 (layout) の概要](../layout/overview.md)「6.2 スレッド安全性」)、`LibavoidEdgeRouter` は `route()` を直列化する。
+- スレッド安全性。採択済みの ADR に規定がない (7. 備考)。`LayoutEngine` は状態を持たず ([配置 (layout) の概要](../layout/overview.md)「6.2 スレッド安全性」)、`LibavoidEdgeRouter` は `route()` を直列化する。`Diagnostics` は状態を持たない静的メソッドで、`BuildDiagnostic` は不変であるため、複数スレッドから呼べる。
 - 既知の制約。グループをまたぐ交差・重複は抑制されない (ADR-0021 決定1)。障害物集合が辺ごとに異なるため、図全体で 1 回の配線では済まない。`shapeBufferDistance` はグラフ (グループ) ごとに true の `Node` の最大余白で決まる ([ELK Libavoid との接続](../routing/libavoid.md)「探索用バッファ」)。
 
 ## 7. 備考
@@ -248,11 +264,14 @@ ADR-0023 決定1。各パッケージは固有の診断型を維持し、applica
 | 余白の重なりの配置時診断 (ADR-0006 決定8 の表) | 未実装。図形どうしの余白の重なりは配置では警告されない |
 | 図形とコンテナの同名 ID | 解決済み。layout が両方 `DUPLICATE_ID` にし、application は配置結果に残った出現だけを扱う |
 | ビルド全体の期限 | 未決。採択済みの ADR に規定がない。推奨案あり (初期実装では設けない。routing の起動ごとのプロセス期限で足り、グループ数は辺と障害物集合の数で有限) |
-| application のスレッド安全性 | 未決。採択済みの ADR に規定がない。推奨案あり (公開型は状態を持たない。同期・ブロッキング、フィールドなしで `LayoutEngine` と同じ扱い) |
+| application のスレッド安全性 | 未決。採択済みの ADR に規定がない。推奨案あり (公開型は状態を持たない。同期・ブロッキング、フィールドなしで `LayoutEngine` と同じ扱い)。実装済みの `Diagnostics` と `BuildDiagnostic` はこの案に従う |
+| 辺ラベル配置の診断の変換 (`EdgeLabelWarning`、`EdgeLabelResult.failure()`) | 未実装。`Diagnostics` にメソッドを追加する (phase は `EDGE_LABEL_LAYOUT`)。`failure()` は図形配置と同じ `LayoutDiagnostic` 型なので、図形配置の変換 (`LAYOUT`) と分ける ([application 開発者向け](developer-guide.md#備考)) |
+| `BuildDiagnostic` が図 ID と対象の端を持たないこと | ADR-0023 決定1 の成分にないため加えていない。図 ID はビルドの入力が 1 つ持つ。対象の端は FIXED 検査の文言に含まれる。変更は ADR-0023 決定1 の改訂になる |
 
 ## 8. 関連資料
 
 - [エンジン設計の索引](../README.md)、[概要 (依存方向と主題の一覧)](../overview.md)、[文書・コメント規約](../documentation-policy.md)。
+- [application 開発者向け](developer-guide.md) (変換の対応表、整列の比較順、守る条件)。
 - [配置 (layout) の概要](../layout/overview.md) (工程 3、6 の layout 側の契約)、[配線 (routing) の概要](../routing/overview.md) (工程 5)、[配線の入出力と公開契約](../routing/contract.md)、[FIXED の配線前検査](../validation/fixed.md) (工程 4)、[必須通過点 (VIA) の配線](../routing/via.md) (VIA の点列と警告)。
 - [エンジン開発ガイド](../../../../engine/README.md) (ビルド・試験のコマンド、確認済み環境、実測の記録)。
 - ADR-0018 (辺ごとの障害物。ADR-0014 のうち図形の通過条件を決め、ADR-0016 決定10 を改訂)、ADR-0019 (ラベルは最後に描き、辺ラベルは配線後に配置。ADR-0014 のラベル重複時の扱いを決め、ADR-0016 決定7・9 と ADR-0017 決定1・2・5 を補足)、ADR-0020 (`Node` への統一、通過可否と接続可否の分離。ADR-0006 の型分離を改訂し、ADR-0018 で保留した接続対象と辺同士の扱いを決める)、ADR-0021 (障害物集合ごとの配線実行と失敗の集約。ADR-0002 のグラフ単位 API と失敗の 2 階層を維持し、ADR-0018・0020 の判定結果を配線要求に反映する)、ADR-0022 (工程間の変換と続行・停止。ADR-0016 決定8・9 を具体化し、ADR-0019 の辺ラベル配置の担当と幾何検査の順序を決める)、ADR-0023 (診断の統合、実行順と表示順。ADR-0021 の実行順・表示順・グループ失敗時の対象 ID を決める)。
