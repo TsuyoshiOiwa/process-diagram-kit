@@ -15,7 +15,9 @@
 - 14a で変更した行に旧規則 (`z >= 0`) が残るのは矛盾なので、その行だけは更新する。他の既存文書の旧規約は 15j 手順4 で同期する。
 - 「備考」は未決定の事項を書く節。採択済みの判断 (ADR-0018・0019・0020) を「設計時」「未決」のように残させない。
 - 追加試験の期待値は手計算で検算する (15a では 8 件すべて一致した)。
-- サブエージェントの報告だけでなく、レビュー側でも `clean verify` を再実行して件数を確認する。
+- サブエージェントの報告だけでなく、レビュー側でも `clean verify` を再実行して件数を確認する。**`clean` のない `mvn test` は当てにならない** (VS Code の Java 言語サーバーが `engine/target/classes` に書き込むため。15f の指摘)。
+- 不変の集合に `Set.copyOf` を使わない (JVM 起動ごとに列挙順が変わる。`LinkedHashSet` の変更不可コピーで ID 順に固定する。15f の指摘)。
+- サブエージェントが利用上限で中断されたら (state: error)、作業ツリーの状態を確認してから**同じ sessionID に再開を指示**する (15d・15f で実績)。まず現状の試験成否を確認させ、未完成の試験・設計書・結果書を完了させる。
 
 ## 進行状況
 
@@ -23,25 +25,27 @@
 |---|---|---|---|---|
 | 14a | 完了 | `165d892` | 598 件 (基準) | ADR-0018〜0023 と計画・指示書を同じコミットに含めた。`docs/plans/14a-contracts-result.md` に差分表 (本番 28 行・試験 20 行) と未決点 6 件 |
 | 15a | 完了 | `5daeee4` | 611 件 | コンテナを辺の両端に解決。差し戻し 1 回 (備考の 1 行) |
-| 15d | **作業中** (サブエージェントが実装。未レビュー・未コミット) | — | — | 作業ツリーに `EdgeLabel*` 7 型、`PlacedEdgeLabel`、試験 2 クラス、`layout/edge-labels.md`、`layout/types.md` (新設。要確認) がある。`LayoutDiagnostic`・`LayoutEngine`・`LabelPlacer`・`LabelLine`・`LayoutChecks` も変更あり (要確認) |
-| 15e, 15b, 15c, 15f, 15g, 15h, 15i, 15j | 未着手 | — | — | 下の「各タスクで決めた方針」を指示に含める |
+| 15d | 完了 | `841f854` | 635 件 | 利用上限で中断 → 同じセッションに再開させて完了。`EdgeLabelPlacer.place(EdgeLabelSpec)` と 7 型、`layout/edge-labels.md`、`layout/types.md` (overview.md の 2.3 のクラス図を 500 行の目安で分離) |
+| 15e | 完了 | `02e604c` | 665 件 | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics` (変換・`DISPLAY_ORDER`・`sorted`・`hasErrors`)。辺ラベル警告の変換は 15i で追加 |
+| 15b + 15c | 完了 (一緒にコミット) | `b0457bd` | 723 件 (結合 96) | `Node(id, body, margin, obstacle)`、`FIXED_END_NOT_CONNECTABLE` 削除、試験データの「ラベル」を注釈に改名。バッファは「ポートを持つ true の Node」の最大余白 + 0.5 (旧実装と同じ入力で同じ結果)。`EndpointDummy` (`__end__{ID}#{向き}#{x},{y}`)。P1 の flow-001 と flow-004 を同じグラフで実プロセス確認 |
+| 15f | 完了 | `0cee430` | 746 件 | 利用上限で中断 → 再開。`RoutingPlanner.plan(RoutingPlanInput(layout, shapeZ, shapeMargin, edgeZ))` → `RoutingPlan`。z・余白の欠落は例外、`Set.copyOf` の順序は使わない |
+| 15g, 15h, 15i, 15j | 未着手 | — | — | 下の「各タスクで決めた方針」を指示に含める |
 
-着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。15a 完了時点 (HEAD `5daeee4`) で 611 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation、layout は 0)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2。libavoid-server は ELK の JAR 同梱で結合試験は動く。
+着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。15f 完了時点 (HEAD `0cee430`) で 746 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2、libavoid-server v0.3.1 Linux 版 (ELK の JAR 同梱)。
 
-## 15d のレビュー観点 (次の作業)
+### 15g 以降で使う型 (15e・15f の成果)
 
-結果書 `docs/plans/15d-edge-labels-result.md` が書かれているはずなので、それを読んでから差分を見る。
+- `Diagnostics.fromLayout / fromValidation / fromRouteFailure / fromRouteWarning / fromRoutingResult(RoutingResult, List<EdgeId>)`、`DISPLAY_ORDER`、`sorted`、`hasErrors`。辺ラベル警告 (`EdgeLabelWarning(code, edgeId, message)`) と辺ラベル配置の不成立 (`EdgeLabelResult.failure()` は `LayoutDiagnostic`) の変換はまだない → 15i で `Diagnostics` にメソッドを追加する (警告は EDGE_LABEL_LAYOUT の WARNING、不成立は ERROR で Scene に進まない)。
+- `RoutingPlan.edgeObstacles()` (辺 ID → 障害物 ID 集合、FIXED を含む)、`groups()` (`RoutingGroup(edgeIds, obstacleIds, request)`)、`fixedGroups()` (`FixedGroup(edgeIds, edges (PlacedEdge), obstacleIds, nodes)`)。グループ内は辺 ID 順、グループ間は最小辺 ID 順。
+- `FixedGroup` は `PlacedEdge` と `Node` を持つが、明示方向の有無は `PlacedEdge` にない → 15g は解決済みモデル (`EdgeSpec.sourceSide()` など) を辺 ID で対応付けて `FixedEnd` を組む。
 
-1. `LayoutDiagnostic` に severity を導入して「不成立」の既存の意味を変えていないか (変えていないこと。辺ラベルの警告は別型 `EdgeLabelWarning` + `EdgeLabelWarningCode` のはず)。
-2. `layout/types.md` が何か。規約は「クラスごとの機械的な分割、未実装パッケージの空文書は作らない」とする。型の一覧だけであれば `edge-labels.md` か索引に統合する。
-3. `LabelPlacer` のリファクタリングで図形ラベルの既存試験 (`LabelLayoutTest` など) の期待値が変わっていないか。`LabelLine` の変更内容。
-4. ADR-0019 の例 (0,0)→(100,0)→(200,0)→(200,150): AUTO は第 3 線分で文字領域の中心 y = 75、FIRST は第 1 線分で中心 x = 50。逆方向でも ABOVE/BELOW/RIGHT/LEFT の意味が変わらないこと。
-5. 線分の選択が文字寸法に依存しないこと。直進する経由点を保持すること。
-6. 未決 4 点 (折返し幅、斜線、退化線分、両端余白と不足判定) が「14a の推奨案を採用案として実装」であり、Javadoc と備考に「採択済みの ADR に規定がない」ことが明記されていること。
-7. 設計書にタスク番号がないこと。`layout/overview.md` の行数 (500 行を超えた場合は分割の判断を確認)。
-8. `clean verify` を再実行して件数を確認する。
+## 15j で残っている旧規約の位置 (15f 時点。手順4 で同期する)
 
-レビュー合格後: 15d としてコミットし、採用した値と根拠を **ADR-0024 (`0024-label-placement-policy.md`、ADR-0019 の差分)** として記録するか判断する (記録する場合は「更新ファイルには差分のみ」で、変更前・変更後・理由・根拠・影響を書く)。
+- 索引 `docs/design/engine/README.md`「全体」の行の `z >= 0`。改訂案内には ADR-0018〜0023 を追加済み (14a のコミット)。
+- `engine/README.md` §3 の mermaid 図 `F -->|回避対象| G` と「極力回避は未決定」の記述 (routing/overview.md 1.4、contract.md、developer-guide.md、libavoid.md、fixed.md、索引の layout の行)、§6 の 13 の設計時の記録、「未検証」の `PlacedLabel.ink()` を `Obstacle` にした実図の配線、z の境界 (−1 と 0)。
+- `PlacedLabel` の Javadoc「application が障害物にするかどうかを別途判断する」(ADR-0019 決定1 で除外に決定)。
+- `.opencode/skills/pdk-engine-dev/SKILL.md` (初回 PoC のラベル障害物) と `.opencode/agents/developer.md` (`z >= 0`) は**開発担当が修正する** (サブエージェントに編集させない)。
+- 設計書の見出しアンカーで「・」の有無が混在 (`#座標・境界` など。GitHub の挙動は未確認。15c の指摘)。
 
 ## 各タスクで決めた方針 (依頼時に指示する)
 
@@ -54,8 +58,13 @@
 - **15i** (工程の接続): application の公開型は状態を持たない (14a 未決点 6)。Javadoc にスレッド安全性を記す。`application/overview.md` の 1.4 対応状況と 2.2・2.3 を実装に合わせて更新する。
 - **15j** (結合試験と文書の同期): 手順4 で `.opencode/skills/pdk-engine-dev/SKILL.md` (初回 PoC のラベル障害物) と `.opencode/agents/developer.md` (`z >= 0`) の旧規約を見つけさせ、報告させる。**この 2 つは開発担当が修正する** (サブエージェントに編集させない)。`engine/README.md` の mermaid 図 `F -->|回避対象| G` と「極力回避は未決定」の記述も同期対象。
 
-## developer 担当の引継ぎ事項 (ADR)
+## developer 担当の引継ぎ事項 (ADR) — 15j の完了後に ADR-0024 以降としてまとめて記録
 
-- 15d 完了後: ADR-0019 の未決定事項 (折返し幅、斜線、退化線分、両端余白と不足判定) の採用案を ADR-0024 として記録するか判断。
-- 15f・15i 完了後: 余白値の供給元 (registry 型既定 → 出現上書き → `Node.margin`) を ADR-0016 決定2 の差分として記録するか判断。
-- 上記以外で採択済み ADR の範囲を超える判断に出会ったら、その時点で新しい ADR を作る (番号は `docs/adr/` の最大番号の次。`0001-v0.5.0-…` は別プロジェクト)。
+記録する場合は「更新ファイルには差分のみ」(対象の ADR と章、変更前と変更後、理由と根拠、影響)。既存の ADR は書き換えない。
+
+- **ADR-0019 の差分 (15d)**: 辺ラベルの未決定事項の採用案。折返し幅は明示時のみ (線分長から決めない)、斜線は主軸で扱いパターンの BELOW/LEFT を図上の下/左として置いて警告 (判定は座標の完全一致)、退化線分は候補から外す、両端余白 0 と不足判定式。配置パターンは record で既定 `DEFAULT` のみ、集合は registry が定義。
+- **ADR-0006 決定6 の差分 (15b)**: 探索用バッファは「ポートを持つ true の Node の最大余白 + 0.5」。端点にならない true は事前拡張、false は数えない。
+- **ADR-0010 決定4 の差分 (15b)**: `FIXED_END_NOT_CONNECTABLE` を削除 (7 → 6 コード)。残る名前と重大度は不変。
+- **ADR-0011 決定6 の補足 (15c)**: 内部 ID の希望名 `__end__{ノード ID}#{向き}#{x},{y}` (接続点の仮想要素)。
+- **ADR-0003 決定3 の未決・検証事項 (15c)**: 同じ接続点に戻る AUTO/VIA 自己ループは true/false にかかわらずグラフ全体の `PROTOCOL_ERROR` になり、同じグラフの他の辺も返らない (実測)。辺単位で拒否する改善は未決。
+- **ADR-0016 決定2 の差分 (15f・15i)**: 余白は出現ごとの属性 (`shapeMargin`) として `Node.margin` へ渡す。型の既定値の策定は registry の設計 (未決)。
