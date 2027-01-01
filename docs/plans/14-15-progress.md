@@ -18,6 +18,8 @@
 - サブエージェントの報告だけでなく、レビュー側でも `clean verify` を再実行して件数を確認する。**`clean` のない `mvn test` は当てにならない** (VS Code の Java 言語サーバーが `engine/target/classes` に書き込むため。15f の指摘)。
 - 不変の集合に `Set.copyOf` を使わない (JVM 起動ごとに列挙順が変わる。`LinkedHashSet` の変更不可コピーで ID 順に固定する。15f の指摘)。
 - サブエージェントが利用上限で中断されたら (state: error)、作業ツリーの状態を確認してから**同じ sessionID に再開を指示**する (15d・15f で実績)。まず現状の試験成否を確認させ、未完成の試験・設計書・結果書を完了させる。
+- **出力ループで壊れたら (同じ記号が大量に出続けるなど)**: 状態報告を求めず (返らない)、新しいセッションで残りを依頼する (15i で実績)。**変異スクリプト (本番コードを文字列置換で書き換えて戻す方式) は使わせない**。中断すると変異が本番コードに残る (15i で `BuildResult` の 1 箇所に残った)。代わりにレビュー側が差分と試験名で確認する。1 セッションに詰め込みすぎない (15i は実装・試験・設計書・変異を 1 回で依頼して壊れた。残りは「読むもの」を 6 点に絞って新しいセッションで完成できた)。
+- 15i の入口: `BuildInput(diagramId, LayoutInput layout, shapeZ, shapeMargin, edgeZ, edgeLabels, EdgeRouter router, EdgeLabeler labeler)`。15j の結合試験は `LibavoidEdgeRouter` と `new EdgeLabelPlacer()::place` を渡して共通例 P1 を通す。`BuildResult.routes()` は配置に成功した全辺の確定経路、`labels()` は配置できた辺だけ、`diagnostics()` は整列済み。
 
 ## 進行状況
 
@@ -29,9 +31,10 @@
 | 15e | 完了 | `02e604c` | 665 件 | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics` (変換・`DISPLAY_ORDER`・`sorted`・`hasErrors`)。辺ラベル警告の変換は 15i で追加 |
 | 15b + 15c | 完了 (一緒にコミット) | `b0457bd` | 723 件 (結合 96) | `Node(id, body, margin, obstacle)`、`FIXED_END_NOT_CONNECTABLE` 削除、試験データの「ラベル」を注釈に改名。バッファは「ポートを持つ true の Node」の最大余白 + 0.5 (旧実装と同じ入力で同じ結果)。`EndpointDummy` (`__end__{ID}#{向き}#{x},{y}`)。P1 の flow-001 と flow-004 を同じグラフで実プロセス確認 |
 | 15f | 完了 | `0cee430` | 746 件 | 利用上限で中断 → 再開。`RoutingPlanner.plan(RoutingPlanInput(layout, shapeZ, shapeMargin, edgeZ))` → `RoutingPlan`。z・余白の欠落は例外、`Set.copyOf` の順序は使わない |
-| 15g, 15h, 15i, 15j | 未着手 | — | — | 下の「各タスクで決めた方針」を指示に含める |
+| 15i | 完了 | `96c7069` | 806 件 | `BuildPipeline.run(BuildInput)` → `BuildResult`。前の作業者が出力ループで壊れ、変異スクリプト (本番コードを書き換えて戻す方式) の中断で `BuildResult` に変異 1 件が残った → スクリプトの置換前の文字列で復元し 34 定義を照合。残りは新しいセッションで完成 (試験 1 件、設計書、結果書) |
+| 15j | **未着手** | — | — | 下の「各タスクで決めた方針」。**15i のレビュー後、ユーザーの指示で作業を停止中** (再開は 15j から) |
 
-着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。15f 完了時点 (HEAD `0cee430`) で 746 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2、libavoid-server v0.3.1 Linux 版 (ELK の JAR 同梱)。
+着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。15i 完了時点 (HEAD `96c7069`) で 806 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2、libavoid-server v0.3.1 Linux 版 (ELK の JAR 同梱)。
 
 ### 15g 以降で使う型 (15e・15f の成果)
 
