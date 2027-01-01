@@ -1,5 +1,7 @@
 package io.github.tsuyoshioiwa.pdk.application;
 
+import io.github.tsuyoshioiwa.pdk.layout.EdgeLabelResult;
+import io.github.tsuyoshioiwa.pdk.layout.EdgeLabelWarning;
 import io.github.tsuyoshioiwa.pdk.layout.LayoutDiagnostic;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
@@ -43,15 +45,23 @@ import java.util.function.Function;
  *   <tr><td>routing の {@link RoutingResult.Failed}</td><td>{@link #fromRoutingFailure(RoutingResult.Failed, List)}</td>
  *       <td>{@link Phase#ROUTING}</td><td>ERROR (1 件)</td><td>{@code kind.name()}</td>
  *       <td>要求内の全辺 ID の昇順</td><td>{@code reason()}</td></tr>
+ *   <tr><td>layout の {@link EdgeLabelWarning}</td><td>{@link #fromEdgeLabelWarning(EdgeLabelWarning)}</td>
+ *       <td>{@link Phase#EDGE_LABEL_LAYOUT}</td><td>WARNING</td><td>{@code code.name()}</td>
+ *       <td>{@code [edgeId]}</td><td>{@code message()}</td></tr>
+ *   <tr><td>layout の {@link LayoutDiagnostic} ({@link EdgeLabelResult#failure()})</td>
+ *       <td>{@link #fromEdgeLabelFailure(LayoutDiagnostic)}</td>
+ *       <td>{@link Phase#EDGE_LABEL_LAYOUT}</td><td>ERROR</td><td>{@code code.name()}</td>
+ *       <td>{@code [subjectId]}</td><td>{@code message()}</td></tr>
  * </table>
  *
  * <p>{@link RoutingResult} 全体は {@link #fromRoutingResult(RoutingResult, List)} で変換できる
  * ({@link RoutingResult.Completed} は辺ごとの失敗と警告、{@link RoutingResult.Failed} は上の 1 件)。
+ * {@link EdgeLabelResult} 全体は {@link #fromEdgeLabelResult(EdgeLabelResult)} で変換できる
+ * (警告を並び順に、次に不成立)。
  *
- * <p><b>辺ラベル配置の診断は後続で追加する。</b>layout の {@code EdgeLabelWarning} と {@code EdgeLabelResult.failure()}
- * の {@link LayoutDiagnostic} の変換は、このクラスに 1 メソッド (phase は {@link Phase#EDGE_LABEL_LAYOUT}) を加える形で
- * 拡張する。{@link #fromLayout(LayoutDiagnostic)} は図形配置 ({@code LayoutResult.diagnostics()}) の診断にだけ使い、
- * 辺ラベル配置の不成立に使わない (同じ {@link LayoutDiagnostic} 型だが工程が違う)。
+ * <p><b>同じ {@link LayoutDiagnostic} 型でも工程で変換を分ける。</b>{@link #fromLayout(LayoutDiagnostic)} は図形配置
+ * ({@code LayoutResult.diagnostics()}) の診断にだけ使い、辺ラベル配置の不成立 ({@link EdgeLabelResult#failure()}) には
+ * {@link #fromEdgeLabelFailure(LayoutDiagnostic)} を使う (工程が LAYOUT と EDGE_LABEL_LAYOUT で違う)。
  *
  * <p><b>整列しないもの。</b>1 件の診断の {@code targetIds} の内部の並び (先頭が対象、残りは関連対象の元の順) は並べ替えない。
  * 並べ替えるのは診断どうしの順序だけである ({@link #DISPLAY_ORDER})。
@@ -86,7 +96,8 @@ public final class Diagnostics {
      * 図形配置の診断を変換する。{@code LayoutDiagnostic} は配置の不成立 (該当する要素を結果から除く) を表すため
      * ERROR にする (ADR-0022 決定4: 配置診断を返して停止する)。
      *
-     * <p>辺ラベル配置の不成立 ({@code EdgeLabelResult.failure()}) は工程が違うので、このメソッドを使わない。
+     * <p>辺ラベル配置の不成立 ({@link EdgeLabelResult#failure()}) は工程が違うので、このメソッドを使わず
+     * {@link #fromEdgeLabelFailure(LayoutDiagnostic)} を使う。
      *
      * @param diagnostic 図形配置 ({@code LayoutResult.diagnostics()}) の診断
      * @return phase が {@link Phase#LAYOUT}、severity が {@link Severity#ERROR}、code が {@code diagnostic.code().name()}、
@@ -220,6 +231,61 @@ public final class Diagnostics {
             case RoutingResult.Completed completed -> fromCompleted(completed);
             case RoutingResult.Failed failed -> List.of(fromRoutingFailure(failed, requestEdgeIds));
         };
+    }
+
+    /**
+     * 辺ラベル配置の警告 (斜線、配置スペース不足、配置可能な線分なし) を変換する。WARNING にして配置を続行する
+     * (ADR-0019 決定3、ADR-0022 決定4)。ERROR に昇格させない。
+     *
+     * @param warning 辺ラベル配置の警告
+     * @return phase が {@link Phase#EDGE_LABEL_LAYOUT}、severity が {@link Severity#WARNING}、
+     *         code が {@code warning.code().name()}、targetIds が {@code [warning.edgeId()]}、
+     *         message が {@code warning.message()} の診断
+     * @throws NullPointerException {@code warning} が null の場合
+     */
+    public static BuildDiagnostic fromEdgeLabelWarning(EdgeLabelWarning warning) {
+        Objects.requireNonNull(warning, "warning");
+        return new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, warning.code().name(),
+                List.of(warning.edgeId()), warning.message());
+    }
+
+    /**
+     * 辺ラベル配置の不成立 ({@link EdgeLabelResult#failure()}) を変換する。不成立は図形配置の診断と同じく「配置できないので
+     * 結果から除く」ことを表すため ERROR にし、Scene へ進まない (ADR-0016 決定8: 配置に必須の情報が欠けたまま SVG を
+     * 出力しない)。phase は図形配置と分けて {@link Phase#EDGE_LABEL_LAYOUT} にする ({@link #fromLayout(LayoutDiagnostic)}
+     * を使うと LAYOUT になる)。
+     *
+     * @param failure 辺ラベル配置の不成立。対象 ID ({@code subjectId}) は辺 ID
+     * @return phase が {@link Phase#EDGE_LABEL_LAYOUT}、severity が {@link Severity#ERROR}、
+     *         code が {@code failure.code().name()}、targetIds が {@code [failure.subjectId()]}、
+     *         message が {@code failure.message()} の診断
+     * @throws NullPointerException {@code failure} が null の場合
+     */
+    public static BuildDiagnostic fromEdgeLabelFailure(LayoutDiagnostic failure) {
+        Objects.requireNonNull(failure, "failure");
+        return new BuildDiagnostic(Severity.ERROR, Phase.EDGE_LABEL_LAYOUT, failure.code().name(),
+                List.of(failure.subjectId()), failure.message());
+    }
+
+    /**
+     * 辺 1 本の辺ラベル配置の結果を変換する。警告 ({@link #fromEdgeLabelWarning(EdgeLabelWarning)}) を並び順に、
+     * 次に不成立 ({@link #fromEdgeLabelFailure(LayoutDiagnostic)}、あれば) を変換する。配置できた辺で警告がなければ
+     * 診断を生まない。整列はしない ({@link #sorted(List)} は呼び出し側で最後に 1 回だけ行う)。
+     *
+     * @param result 辺 1 本の辺ラベル配置の結果
+     * @return 変換した診断。不変。空もあり得る
+     * @throws NullPointerException {@code result} が null の場合
+     */
+    public static List<BuildDiagnostic> fromEdgeLabelResult(EdgeLabelResult result) {
+        Objects.requireNonNull(result, "result");
+        List<BuildDiagnostic> converted = new ArrayList<>();
+        for (EdgeLabelWarning warning : result.warnings()) {
+            converted.add(fromEdgeLabelWarning(warning));
+        }
+        if (result.failure() != null) {
+            converted.add(fromEdgeLabelFailure(result.failure()));
+        }
+        return List.copyOf(converted);
     }
 
     /**

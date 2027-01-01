@@ -2,8 +2,15 @@ package io.github.tsuyoshioiwa.pdk.application;
 
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
+import io.github.tsuyoshioiwa.pdk.geometry.Rect;
+import io.github.tsuyoshioiwa.pdk.geometry.Segment;
+import io.github.tsuyoshioiwa.pdk.layout.EdgeLabelResult;
+import io.github.tsuyoshioiwa.pdk.layout.EdgeLabelWarning;
+import io.github.tsuyoshioiwa.pdk.layout.EdgeLabelWarningCode;
+import io.github.tsuyoshioiwa.pdk.layout.LabelLine;
 import io.github.tsuyoshioiwa.pdk.layout.LayoutDiagnostic;
 import io.github.tsuyoshioiwa.pdk.layout.LayoutDiagnosticCode;
+import io.github.tsuyoshioiwa.pdk.layout.PlacedEdgeLabel;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
@@ -475,6 +482,80 @@ class DiagnosticsTest {
                 Arrays.asList(diag(Severity.ERROR, Phase.ROUTING, "A", List.of(), "同一"), null)),
                 "ERROR が先に見つかっても null 要素を検査する");
         assertDoesNotThrow(() -> Diagnostics.fromRoutingResult(new RoutingResult.Completed(List.of()), List.of()));
+        assertThrows(NullPointerException.class, () -> Diagnostics.fromEdgeLabelWarning(null));
+        assertThrows(NullPointerException.class, () -> Diagnostics.fromEdgeLabelFailure(null));
+        assertThrows(NullPointerException.class, () -> Diagnostics.fromEdgeLabelResult(null));
+    }
+
+    // ---------------------------------------------------------------- 変換 (辺ラベル配置)
+
+    @Test
+    void EdgeLabelWarningはEDGE_LABEL_LAYOUTのWARNINGとして辺IDと文言を保つ_全3種のコード名を引き継ぐ() {
+        String diagonal = "索引 0 の線分 Point[x=100.0, y=110.0] → Point[x=300.0, y=60.0] が水平でも垂直でもないため 水平線分 として上に配置した。文字は回転しない";
+        String insufficient = "ラベルの最大送り幅 132.0 が選択した線分 (索引 0、長さ 100.0) を超えるため、線分の中央に配置した";
+        String noSegment = "確定経路に長さ 0 より大きい線分がないため辺ラベルを配置しない";
+
+        assertEquals(new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, "EDGE_LABEL_DIAGONAL_SEGMENT",
+                List.of("e"), diagonal), Diagnostics.fromEdgeLabelWarning(
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_DIAGONAL_SEGMENT, "e", diagonal)));
+        assertEquals(new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, "EDGE_LABEL_INSUFFICIENT_SPACE",
+                List.of("flow-004"), insufficient), Diagnostics.fromEdgeLabelWarning(
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_INSUFFICIENT_SPACE, "flow-004", insufficient)));
+        assertEquals(new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, "EDGE_LABEL_NO_USABLE_SEGMENT",
+                List.of("e"), noSegment), Diagnostics.fromEdgeLabelWarning(
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_NO_USABLE_SEGMENT, "e", noSegment)));
+        assertEquals(3, EdgeLabelWarningCode.values().length, "コードが増えたらこの試験に追加する");
+        assertFalse(Diagnostics.hasErrors(List.of(Diagnostics.fromEdgeLabelWarning(
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_DIAGONAL_SEGMENT, "e", diagonal)))),
+                "辺ラベルの警告は ERROR に昇格しない (配置は続行する)");
+    }
+
+    @Test
+    void EdgeLabelResult_failureはEDGE_LABEL_LAYOUTのERRORとして辺IDと文言を保つ_図形配置のLAYOUTとは分ける() {
+        String font = "辺ラベルを計測するフォントを読み込めないため配置しない (資源 /fonts/ipag.ttf がクラスパスに見つからない)";
+        String coordinate = "辺ラベルの位置を有限値で表せないため配置しない";
+        LayoutDiagnostic fontFailure = new LayoutDiagnostic(LayoutDiagnosticCode.FONT_UNAVAILABLE, "e", font);
+        LayoutDiagnostic coordinateFailure = new LayoutDiagnostic(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, "flow-004", coordinate);
+
+        assertEquals(new BuildDiagnostic(Severity.ERROR, Phase.EDGE_LABEL_LAYOUT, "FONT_UNAVAILABLE", List.of("e"), font),
+                Diagnostics.fromEdgeLabelFailure(fontFailure));
+        assertEquals(new BuildDiagnostic(Severity.ERROR, Phase.EDGE_LABEL_LAYOUT, "UNREPRESENTABLE_COORDINATE",
+                List.of("flow-004"), coordinate), Diagnostics.fromEdgeLabelFailure(coordinateFailure));
+        assertTrue(Diagnostics.hasErrors(List.of(Diagnostics.fromEdgeLabelFailure(fontFailure))), "不成立は ERROR (Scene へ進まない)");
+
+        // 同じ LayoutDiagnostic でも、図形配置の変換 (fromLayout) は LAYOUT になる。同じ型でも工程で使い分ける
+        assertEquals(Phase.LAYOUT, Diagnostics.fromLayout(fontFailure).phase());
+        assertEquals(Phase.EDGE_LABEL_LAYOUT, Diagnostics.fromEdgeLabelFailure(fontFailure).phase());
+        assertEquals(new BuildDiagnostic(Severity.ERROR, Phase.EDGE_LABEL_LAYOUT, "FONT_UNAVAILABLE", List.of("e"), font),
+                Diagnostics.fromEdgeLabelResult(new EdgeLabelResult("e", null, List.of(), fontFailure)).get(0));
+    }
+
+    @Test
+    void EdgeLabelResultは警告を並び順に_不成立を後に変換し_整列はしない_配置できた辺は診断なし() {
+        String diagonal = "索引 0 の線分 が水平でも垂直ではない";
+        String insufficient = "ラベルの最大送り幅 132.0 が選択した線分 を超える";
+        EdgeLabelResult warned = new EdgeLabelResult("e", new PlacedEdgeLabel(0,
+                new Segment(new Point(0, 0), new Point(100, 0)),
+                new Rect(-16, -16, 132, 12), List.of(new LabelLine("承認", new Point(-16, -4))), null), List.of(
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_DIAGONAL_SEGMENT, "e", diagonal),
+                new EdgeLabelWarning(EdgeLabelWarningCode.EDGE_LABEL_INSUFFICIENT_SPACE, "e", insufficient)), null);
+
+        List<BuildDiagnostic> converted = Diagnostics.fromEdgeLabelResult(warned);
+
+        assertEquals(List.of(
+                new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, "EDGE_LABEL_DIAGONAL_SEGMENT", List.of("e"), diagonal),
+                new BuildDiagnostic(Severity.WARNING, Phase.EDGE_LABEL_LAYOUT, "EDGE_LABEL_INSUFFICIENT_SPACE", List.of("e"), insufficient)),
+                converted, "警告は並び順 (斜線、次に不足)。整列はしない");
+        assertThrows(UnsupportedOperationException.class, converted::clear);
+        assertFalse(Diagnostics.hasErrors(converted), "配置した上での注意は WARNING のまま");
+
+        // 配置できて警告もなければ診断なし
+        assertEquals(List.of(), Diagnostics.fromEdgeLabelResult(new EdgeLabelResult("e", warned.label(), List.of(), null)));
+        // 配置できなければ警告がなくても不成立の 1 件
+        assertEquals(List.of(new BuildDiagnostic(Severity.ERROR, Phase.EDGE_LABEL_LAYOUT, "UNREPRESENTABLE_COORDINATE",
+                        List.of("e"), "辺ラベルの位置を有限値で表せないため配置しない")),
+                Diagnostics.fromEdgeLabelResult(new EdgeLabelResult("e", null, List.of(),
+                        new LayoutDiagnostic(LayoutDiagnosticCode.UNREPRESENTABLE_COORDINATE, "e", "辺ラベルの位置を有限値で表せないため配置しない"))));
     }
 
     // ---------------------------------------------------------------- helpers
