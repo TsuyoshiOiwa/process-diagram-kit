@@ -1,11 +1,12 @@
 # 概要　依存方向と主題の一覧
-対象　`io.github.tsuyoshioiwa.pdk` 配下の本番パッケージのうち、設計書がある `geometry`、`layout`、`routing`、`routing.libavoid`、`validation` (FIXED の配線前検査)、`application` を対象とする。`application` は共通診断型と各工程の診断の変換・整列を実装済み ([application の概要](application/overview.md)、[application 開発者向け](application/developer-guide.md))。ビルド処理は未実装。他のパッケージは「その他のパッケージ」に一行で挙げる。
+対象　`io.github.tsuyoshioiwa.pdk` 配下の本番パッケージのうち、設計書がある `geometry`、`layout`、`routing`、`routing.libavoid`、`validation` (FIXED の配線前検査)、`application` を対象とする。`application` は共通診断型と各工程の診断の変換・整列、辺ごとの障害物判定と配線グループの組立 (配線計画) を実装済み ([application の概要](application/overview.md)、[application 開発者向け](application/developer-guide.md))。ビルド処理 (入口、FIXED 検査と配線グループの呼び出し、続行・停止) は未実装。他のパッケージは「その他のパッケージ」に一行で挙げる。
 [エンジン設計の索引](README.md) へ戻る。
 
 ## 依存方向
 
 ```
 layout ・ routing ・ validation ← application (ELK 固有の型と routing.libavoid には依存しない)
+                                 ← application (geometry の Rect を持ち運ぶだけで、計算はしない)
 
 geometry ← layout
     ↑
@@ -19,7 +20,7 @@ geometry ← layout
 - routing は geometry だけに依存する。`RouteConstraints` は配線エンジンに依存しない。
 - routing.libavoid は routing と geometry に依存し、ELK 固有の型 (`ElkNode`、`ElkPort`、`ElkEdge` など) はここに閉じる。
 - validation は routing (型と `RouteConstraints.forbiddenAreas`) と geometry (`Intersections`) に依存し、`routing.libavoid` には依存しない。斜線を許容する向きと出口の走査は validation に持つ。
-- application は layout (`LayoutDiagnostic`)、routing (`EdgeId`、`RouteResult`、`RouteWarning`、`RoutingResult`)、validation (`Diagnostic`) に依存し、各工程の診断を共通の `BuildDiagnostic` へ変換して整列する (ADR-0023 決定1)。geometry は直接には使わず、`routing.libavoid` と ELK 固有の型には依存しない。各パッケージが application の型を参照することはなく、依存は一方向である。[application の概要](application/overview.md#12-パッケージの位置付け) の図はデータの流れを示す。
+- application は layout (`LayoutDiagnostic`、配線計画では `LayoutResult` とその成分の `PlacedEdge`・`ConnectionPoint`)、routing (`EdgeId`、`NodeId`、`Node`、`Endpoint`、`RouteRequest`、`RoutingRequest`、`RouteResult`、`RouteWarning`、`RoutingResult`)、validation (`Diagnostic`) に依存し、各工程の診断を共通の `BuildDiagnostic` へ変換して整列する (ADR-0023 決定1)。geometry は `Rect` (本体の矩形) を layout から routing へ持ち運ぶためにだけ使い、計算はせず、`routing.libavoid` と ELK 固有の型には依存しない。diagram の型にも依存せず、解決済みモデルの属性は出現 ID・辺 ID の写像として受け取る (ADR-0022 決定1)。各パッケージが application の型を参照することはなく、依存は一方向である。[application の概要](application/overview.md#12-パッケージの位置付け) の図はデータの流れを示す。
 - layout と routing は互いを呼び返さない。外部型は使用箇所で変換する。
 - registry・diagram は validation に依存しない (ADR-0016 決定8)。参照不成立は diagram の参照解決で検出し、業務上の意味検査は行わない。
 - layout は YAML や台帳の参照規則を知らず、diagram が解決した図のモデルだけを受け取る (ADR-0016 決定9)。依存は geometry だけで、routing・validation には依存しない。接続点と外向きは layout 独自の `ConnectionPoint` で返し、application が routing の接続点へ変換する。文字計測に使う Java2D (`java.awt`) は layout の `BundledFont` と `LabelPlacer` に閉じ、公開型には出さない (ADR-0017 決定4)。
@@ -51,8 +52,8 @@ geometry ← layout
 | [経路の検証](routing/constraints.md) | 出口規則・接続方向・禁止領域の判定 (AUTO)、禁止領域の計算 (AUTO と FIXED で共有) | `RouteConstraints` |
 | [ELK Libavoid との接続](routing/libavoid.md) | `EdgeRouter` の実装、ELK への変換、応答の検証、失敗の分類 | `LibavoidEdgeRouter`、`ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` |
 | [FIXED の配線前検査](validation/fixed.md) | 固定経路の成立条件 (ERROR) と禁止領域への侵入 (WARNING) | `FixedRouteValidator`、`FixedEndChecker`、`FixedIntrusionChecker`、`Diagnostic`、`DiagnosticCode`、`Severity`、`FixedEdge`、`FixedEnd`、`EdgeEnd` |
-| [application の概要](application/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別。共通診断型と変換・整列は実装済み、ビルド処理は未実装)、パッケージの位置付け (図)、SVG 生成の工程 (1〜10) と各工程の入出力の対応、解決済みモデルが保持すべき情報、ID のルール、出力 (Scene 直前) と保証範囲、エラー仕様 (共通診断型、停止条件、実行順と表示順)、備考 (未決点) | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics`。各工程の入出力は `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`RoutingResult` |
-| [application 開発者向け](application/developer-guide.md) | 開発者向け。責務の一覧 (どの型がどの責務を担うか、依存方向)、変換の対応表 (変換元の型 → phase、severity、code、targetIds、message)、整列の比較順 (5 項目)、守る条件、変更対象と確認する試験、辺ラベル配置の診断の拡張点の備考 | `Diagnostics`、`BuildDiagnostic`、`Severity`、`Phase` |
+| [application の概要](application/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別。共通診断型と変換・整列、辺ごとの障害物判定と配線グループの組立は実装済み、ビルド処理は未実装)、パッケージの位置付け (図)、SVG 生成の工程 (1〜10) と各工程の入出力の対応、解決済みモデルが保持すべき情報、ID のルール、出力 (Scene 直前) と保証範囲、エラー仕様 (共通診断型、停止条件、実行順と表示順)、備考 (未決点) | `BuildDiagnostic`、`Severity`、`Phase`、`Diagnostics`、`RoutingPlanner`、`RoutingPlanInput`、`RoutingPlan`。各工程の入出力は `LayoutInput`、`LayoutResult`、`FixedRouteValidator.Request`、`RoutingRequest`、`RoutingResult` |
+| [application 開発者向け](application/developer-guide.md) | 開発者向け。責務の一覧 (どの型がどの責務を担うか、依存方向)、変換の対応表 (変換元の型 → phase、severity、code、targetIds、message)、整列の比較順 (5 項目)、配線計画の入力と結果の契約 (`nodes` の規則、順序、欠落の扱い)、障害物判定とグループ化の処理順、守る条件、変更対象と確認する試験、辺ラベル配置の診断の拡張点と z・余白の欠落を例外にした判断の備考 | `Diagnostics`、`BuildDiagnostic`、`Severity`、`Phase`、`RoutingPlanner`、`RoutingPlanInput`、`RoutingPlan` |
 
 未決定・未確認の事項は各設計書の「備考」に置く。
 
@@ -81,7 +82,7 @@ application が順序を制御する。
 - `render`。Scene を SVG などへ変換する。
 - `diagram`。図の原本 `diagram.yaml` (出現、辺、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向) と、registry を引いて参照を解決した図のモデル。参照不成立はここで検出する (ADR-0016 決定2〜4)。
 - `registry`。図形・辺の型 (形状、既定寸法、z、スタイル) と具象要素。出現の座標は registry に入れない。`process` は廃止 (ADR-0016 決定1・2)。
-- `application`。配線方式の振り分け、辺ごとの障害物の判定 (`shape.z > flow.z`、ADR-0018)、FIXED の Scene への渡し方、routing が扱えない指定の判定、診断の集約と続行・停止の判断。設計書は [application の概要](application/overview.md) (採択済みの ADR-0018〜0023 を反映)。共通診断型 `BuildDiagnostic` と、各工程の診断の変換・整列 `Diagnostics` は実装済み ([application 開発者向け](application/developer-guide.md))。ビルド処理 (入口、障害物の判定、配線グループの実行、続行・停止) は未実装。
+- `application`。配線方式の振り分け、辺ごとの障害物の判定 (`shape.z > flow.z`、ADR-0018)、FIXED の Scene への渡し方、routing が扱えない指定の判定、診断の集約と続行・停止の判断。設計書は [application の概要](application/overview.md) (採択済みの ADR-0018〜0023 を反映)。共通診断型 `BuildDiagnostic` と、各工程の診断の変換・整列 `Diagnostics` は実装済み。辺ごとの障害物の判定と AUTO・VIA の配線要求のグループ化、FIXED を検査用のデータに分ける配線計画 (`RoutingPlanner`、`RoutingPlan`) も実装済み ([application 開発者向け](application/developer-guide.md))。ビルド処理 (入口、FIXED 検査と配線グループの呼び出し、続行・停止) は未実装。
 - `cli`。コマンド、引数、出力形式、終了コード。
 
 ## 関連資料

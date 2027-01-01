@@ -45,7 +45,7 @@ flowchart TD
     style L2 fill:#1168bd,color:#fff
 ```
 
-呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形とコンテナを routing の `Node` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。`Node` は 1 つの型で、第 4 成分 `obstacle` に「辺ごとに `shape.z > flow.z` で決めた、その図形が障害物かどうか」を渡す (ADR-0018 決定1、ADR-0020 決定3)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベル (見出しを含む) は障害物にしない (ADR-0019 決定1)。配線の余白をどう扱うかは application が決める (layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。配線の確定後は、application が辺ごとに 辺 ID、確定経路の点列、解決済みの文字条件、配置パターンを `EdgeLabelSpec` にまとめて `EdgeLabelPlacer` に渡し、返った `EdgeLabelResult` (配置結果と警告) を scene に渡す (ADR-0019 決定1、ADR-0022 決定3)。diagram と application は未実装。
+呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形とコンテナを routing の `Node` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。`Node` は 1 つの型で、第 4 成分 `obstacle` に「辺ごとに `shape.z > flow.z` で決めた、その図形が障害物かどうか」を渡す (ADR-0018 決定1、ADR-0020 決定3)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベル (見出しを含む) は障害物にしない (ADR-0019 決定1)。配線の余白をどう扱うかは application が決める (layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。配線の確定後は、application が辺ごとに 辺 ID、確定経路の点列、解決済みの文字条件、配置パターンを `EdgeLabelSpec` にまとめて `EdgeLabelPlacer` に渡し、返った `EdgeLabelResult` (配置結果と警告) を scene に渡す (ADR-0019 決定1、ADR-0022 決定3)。diagram は未実装。application のうち、結果の図形とコンテナを `Node` にし、辺ごとに `obstacle` を決めて `RoutingRequest` のグループを組むまで (配線計画) は実装済みで、ルーターの呼び出し以降は未実装 ([application の概要](../application/overview.md))。
 
 ### 1.3 担当しないこと
 
@@ -57,7 +57,7 @@ flowchart TD
 | 図形の寸法を内容 (ラベルの長さ) で変えること | やらない。寸法は型で確定する (ADR-0015 決定3)。ラベルが収まらなくても他の図形を動かさない |
 | ラベルの文字列・フォントサイズ・行高倍率・折り返し・配置パターンの定義と上書きの解決、パターン名の解決 | registry・diagram (ADR-0017 決定1・2)。layout は解決済みの `LabelSpec` を受け取る |
 | ラベルの切り詰め、縮小、禁則処理、英単語単位の折り返し、オフセット、回転、配置領域の auto、複数ラベル | しない (ADR-0017 決定2・3)。領域を超えたらそのまま返す |
-| 描画順、障害物の選別 (図形の `z >= 0`)、経路探索 | application、routing、scene |
+| 描画順、障害物の選別 (辺ごとに `shape.z > flow.z`。図形とコンテナの両方。ADR-0018・0020)、経路探索 | application、routing、scene |
 | 親領域からのはみ出し、図形同士の重なり、配線に必要な通行領域、ラベルと線の交差 | validation の幾何検査 (未実装)、routing |
 | FIXED の明示方向と折れ点の矛盾の検査 | validation (`FixedRouteValidator`)。layout は明示を優先するだけ |
 | 辺ラベルと配線・他のラベルの重なりの検査と解消、ラベル同士の描画順 | validation の Scene 幾何検査、scene、作図者 (ADR-0019 決定1・3)。layout は配線後に `EdgeLabelPlacer` で配置し、不足や斜線を警告するだけ (5.3) |
@@ -357,7 +357,7 @@ Java 21 の標準 API (`java.desktop` の Java2D) だけを使い、外部ライ
 - ラベルの折り返しは Unicode コードポイント単位で、基底文字と結合文字の間でも改行し得る。禁則処理、英単語の境界、グラフェム単位の分割はしない (ADR-0017 決定3)。配置領域の幅・高さの auto、複数ラベル、オフセット、回転は未実装 (追加要件)。辺ラベルの折返し幅・斜線・退化線分・両端余白の扱いは採択済みの ADR に規定がなく、採用案で実装している ([辺ラベルの配置 (配線後)](edge-labels.md#備考))。
 - フォントが持たない文字は欠落グリフとして計測・描画する (フォールバックフォントは使わない)。フォントサイズがおよそ 1e5 px を超えると Java2D の計測値が 0 に飽和する (例外にはならない)。
 - 計測値の再現性は同じ JDK・同じフォントファイルの範囲で確認している (別 JVM で一致)。別 JDK・別 OS、SVG 描画との一致は未確認 ([図形ラベルの計測と配置](labels.md#備考))。
-- ラベルの実描画領域 (`PlacedLabel.ink()`) を配線の障害物にするか、余白をどう付けるかは application が決める。layout は余白を加えない。
+- ラベルの実描画領域 (`PlacedLabel.ink()`) は配線の障害物にしない (ADR-0019 決定1)。余白は解決済みモデルの属性を application が `routing.Node.margin` へそのまま渡し、layout は加算しない (ADR-0017 決定5)。
 - FIXED の明示方向と折れ点の矛盾は layout では検査しない。validation の FIXED の配線前検査に渡るまで報告されない。
 
 ## 7. 関連資料
@@ -366,4 +366,4 @@ Java 21 の標準 API (`java.desktop` の Java2D) だけを使い、外部ライ
 - [図形ラベルの計測と配置](labels.md) (ラベルの契約、処理順、整列の計算、守る条件、フォントの読み込み)、[辺ラベルの配置 (配線後)](edge-labels.md) (辺ラベルの入出力、配置の計算、処理、守る条件、警告、採用案)、[配置 (layout) の入出力の型](types.md) (公開型の対応関係のクラス図)、[配置 (layout) 開発者向け](developer-guide.md) (内部の責務の一覧、処理フロー、変更対象と確認する試験)。
 - [配線 (routing) の概要](../routing/overview.md) (layout の出力を受け取る側の位置付け)、[配線の入出力と公開契約](../routing/contract.md) (`Node` (`obstacle`)、`Endpoint` の契約、余白を加える場所)、[FIXED の配線前検査](../validation/fixed.md) (明示方向と固定経路の矛盾の検査)。
 - `docs/plans/13-layout-design.md` (設計)、`docs/plans/13-layout-design-review.md` (レビューと合意)、`docs/plans/13e-layout-implementation.md` (実装前に決めた点と根拠、試験、結果)、`docs/plans/13e-2-label-layout.md` (ラベルの計画と結果)、`docs/plans/13f-layout-implementation-review.md` (実装レビューと修正の結果)。
-- ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別)、ADR-0017 (ラベルの定義と配置パターン、領域超過、フォントの配布、処理境界)、ADR-0019 (辺ラベルは配線後に線分を選んで配置、警告と調整)、ADR-0022 決定3 (辺ラベルは配線後に layout の専用 API で配置)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方に接続できる。型ごとの接続可否属性や業務上の接続制約は設けない)。
+- ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別。決定10 の `z >= 0` は ADR-0018 決定1・2 の「辺ごとに `shape.z > flow.z`、図形とコンテナの両方」が改訂)、ADR-0017 (ラベルの定義と配置パターン、領域超過、フォントの配布、処理境界)、ADR-0019 (辺ラベルは配線後に線分を選んで配置、警告と調整)、ADR-0022 決定3 (辺ラベルは配線後に layout の専用 API で配置)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方に接続できる。型ごとの接続可否属性や業務上の接続制約は設けない)。
