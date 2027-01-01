@@ -1,15 +1,16 @@
 # application　開発者向け
-対象　`io.github.tsuyoshioiwa.pdk.application` を変更する人向けの説明。現在の実装は共通診断型 (`BuildDiagnostic`、`Severity`、`Phase`)、各工程の診断の変換・整列 (`Diagnostics`)、辺ごとの障害物判定と配線グループの組立 (`RoutingPlanner`、`RoutingPlanInput`、`RoutingPlan`)、FIXED 検査のゲート (`FixedGate`、`FixedGateInput`、`FixedGateResult`) である。ビルドの入口、配線グループの実行、続行・停止の制御、辺ラベル配置の診断は未実装で、実装するときにこの文書へ加える。利用者向けの仕様は [application/overview.md](overview.md)。
+対象　`io.github.tsuyoshioiwa.pdk.application` を変更する人向けの説明。現在の実装は共通診断型 (`BuildDiagnostic`、`Severity`、`Phase`)、各工程の診断の変換・整列 (`Diagnostics`)、辺ごとの障害物判定と配線グループの組立 (`RoutingPlanner`、`RoutingPlanInput`、`RoutingPlan`)、FIXED 検査のゲート (`FixedGate`、`FixedGateInput`、`FixedGateResult`)、配線グループの実行 (`RoutingExecutor`、`RoutingExecutionInput`、`RoutingExecutionResult`) である。ビルドの入口、ゲートの結果を見た続行・停止の制御と診断の整列、FIXED と AUTO・VIA の経路の統合、辺ラベル配置の診断は未実装で、実装するときにこの文書へ加える。利用者向けの仕様は [application/overview.md](overview.md)。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 責務と境界
 
-- 呼び出し側は cli と Java API の利用者、および後続のビルド処理 (application 内、未実装)。各工程の結果を `Diagnostics` の `from*` メソッドで変換して集め、最後に `Diagnostics.sorted` を 1 回呼ぶ。停止の制御はビルド処理が行う。`Diagnostics` 自身は停止せず `hasErrors` で ERROR の有無を返すだけだが、`FixedGate` は FIXED 検査の結果を `proceeds()` で返し、ビルド処理はそれを見て探索 (AUTO・VIA) を呼ぶかどうかを決める。
+- 呼び出し側は cli と Java API の利用者、および後続のビルド処理 (application 内、未実装)。各工程の結果を `Diagnostics` の `from*` メソッドで変換して集め、最後に `Diagnostics.sorted` を 1 回呼ぶ。停止の制御はビルド処理が行う。`Diagnostics` 自身は停止せず `hasErrors` で ERROR の有無を返すだけだが、`FixedGate` は FIXED 検査の結果を `proceeds()` で返し、ビルド処理はそれを見て探索 (AUTO・VIA) を呼ぶかどうかを決める。配線グループ内の停止 (グラフ全体の失敗で即時中断) は `RoutingExecutor` が行い、全工程についての停止 (ERROR があれば辺ラベル配置へ進まない) はビルド処理が `Diagnostics.hasErrors` で判断する。
 - `RoutingPlanner` は、配置結果と解決済みの属性 (z、余白) から辺ごとの障害物集合を求め、AUTO・VIA を配線要求 (`RoutingRequest`) のグループにまとめ、FIXED を検査側に渡すデータにする (ADR-0018 決定1・2、ADR-0020 決定1・3、ADR-0021 決定1、ADR-0023 決定2)。探索 (`EdgeRouter.route`) も FIXED 検査 (`FixedRouteValidator`) も呼ばない。呼び出すのは後続の工程であり、計画 (`RoutingPlan`) は探索を起こさずに試験できる。
 - `FixedGate` は、配線計画の FIXED のグループ (`RoutingPlan.FixedGroup`) と辺の配置指定 (`EdgeSpec`。明示方向の有無を持つ) から `FixedEdge` (`FixedEnd` を含む) と `FixedRouteValidator.Request` を組み、障害物集合ごとに validation で検査し、診断を `BuildDiagnostic` (FIXED_VALIDATION) に変換し、ERROR があれば探索へ進まないことを `proceeds()` で返す (ADR-0020 決定3、ADR-0022 決定2 の工程 4 と決定4、ADR-0023 決定1)。探索は呼ばない。判定規則は validation のままで、FIXED を AUTO に変換せず、点列を補正・削除しない。
+- `RoutingExecutor` は、配線計画の探索グループ (`RoutingPlan.RoutingGroup`) を `groups()` の順に空でないものだけ 1 回ずつ `EdgeRouter.route` に渡し (ルーターは入力から差し替える)、`RoutingResult.Completed` なら辺 ID で対応付けた経路・警告・辺失敗を集めて次のグループへ進み、`RoutingResult.Failed` ならグループの診断を 1 件追加して即時中断する (ADR-0021 決定1・2、ADR-0022 決定2 の工程 5 と決定4、ADR-0023 決定2・3)。全グループのあとに ERROR が 1 件でもあれば確定経路を返さない。ルーターの応答が要求をカバーしなければ例外にする。全体の期限、並列起動、独自リトライ、失敗辺の代替経路は設けない。FIXED は見ない (`groups()` だけを使う)。整列はしない。
 - 各パッケージは固有の診断型を維持する (ADR-0023 決定1)。application は変換元の型を読むだけで、各パッケージに application の型を持ち込まない。依存は一方向である。
-- 依存方向。application → layout (`LayoutDiagnostic`、`LayoutResult` とその成分の `PlacedContainer`・`PlacedShape`・`PlacedEdge`・`ConnectionPoint`・`RoutingMode`、`EdgeSpec`)、routing (`EdgeId`、`NodeId`、`Node`、`Endpoint`、`RouteRequest`、`RoutingRequest`、`RouteResult`、`RouteWarning`、`RoutingResult`)、validation (`Diagnostic` と validation の `Severity`、`FixedRouteValidator` (`Request`、`Result`、`EdgeValidation`)、`FixedEdge`、`FixedEnd`)、geometry (`Rect`、`Point`、`Polyline`、`Side`。本体の矩形と経路の点列を layout から routing・validation へ持ち運ぶだけで、計算はしない)。`routing.libavoid`、ELK の型、外部ライブラリには依存せず、diagram の型にも依存しない (解決済みモデルの属性は `RoutingPlanInput` の写像と `FixedGateInput` の `EdgeSpec` として受け取る。ADR-0022 決定1)。
-- 担当しないこと。診断の発生と文言の組み立て (各パッケージ)、人向けの文面や JSON への整形 (cli、未実装)、解決済みモデルからの z・余白・明示方向の供給と型の既定値 (registry・diagram、未実装)、配線グループの実行と失敗の集約、辺ラベル配置の診断の変換 (後続。備考)。
+- 依存方向。application → layout (`LayoutDiagnostic`、`LayoutResult` とその成分の `PlacedContainer`・`PlacedShape`・`PlacedEdge`・`ConnectionPoint`・`RoutingMode`、`EdgeSpec`)、routing (`EdgeId`、`NodeId`、`Node`、`Endpoint`、`RouteRequest`、`RoutingRequest`、`EdgeRouter`、`RouteResult`、`RouteWarning`、`RoutingResult`)、validation (`Diagnostic` と validation の `Severity`、`FixedRouteValidator` (`Request`、`Result`、`EdgeValidation`)、`FixedEdge`、`FixedEnd`)、geometry (`Rect`、`Point`、`Polyline`、`Side`。本体の矩形と経路の点列を layout から routing・validation へ、また routing から application の確定経路へ持ち運ぶだけで、計算はしない)。`routing.libavoid`、ELK の型、外部ライブラリには依存せず、diagram の型にも依存しない (解決済みモデルの属性は `RoutingPlanInput` の写像と `FixedGateInput` の `EdgeSpec` として受け取る。ADR-0022 決定1)。`EdgeRouter` は routing の公開インターフェースで、その実装 (`LibavoidEdgeRouter`) は参照せず `RoutingExecutionInput` で受け取る。
+- 担当しないこと。診断の発生と文言の組み立て (各パッケージ)、人向けの文面や JSON への整形 (cli、未実装)、解決済みモデルからの z・余白・明示方向の供給と型の既定値 (registry・diagram、未実装)、ルーターの実装 (外部プロセスの起動、プロセス期限、VIA の再探索。routing)、FIXED の経路 (`FixedGateResult.routes()`) と AUTO・VIA の経路 (`RoutingExecutionResult.routes()`) の統合、ゲートの結果を見た探索の呼び出しの制御と診断の整列 (ビルド処理、未実装)、辺ラベル配置の診断の変換 (後続。備考)。
 
 矢印はソースコード上の依存方向を示す (A → B は A が B の型を利用する。呼び出しの流れではない)。
 
@@ -22,20 +23,23 @@ flowchart TD
         D["Diagnostics"]
         P["RoutingPlanner"]
         FG["FixedGate"]
+        EX["RoutingExecutor"]
         PLAN["RoutingPlanInput / RoutingPlan"]
         GATE["FixedGateInput / FixedGateResult"]
+        EXEC["RoutingExecutionInput / RoutingExecutionResult"]
         TYPES["BuildDiagnostic / Severity / Phase"]
     end
 
     L["layout<br/>LayoutResult, PlacedEdge, ConnectionPoint, LayoutDiagnostic, EdgeSpec"]
     V["validation<br/>Diagnostic, Severity, FixedRouteValidator, FixedEdge, FixedEnd"]
-    R["routing<br/>EdgeId, NodeId, Node, Endpoint, RouteRequest, RoutingRequest, RouteResult, RouteWarning, RoutingResult"]
+    R["routing<br/>EdgeId, NodeId, Node, Endpoint, RouteRequest, RoutingRequest, EdgeRouter, RouteResult, RouteWarning, RoutingResult"]
     G["geometry<br/>Rect, Point, Polyline, Side"]
 
     CLI --> D
     BUILD --> D
     BUILD --> P
     BUILD --> FG
+    BUILD --> EX
     D --> TYPES
     D --> L
     D --> V
@@ -51,10 +55,18 @@ flowchart TD
     FG --> V
     FG --> R
     FG --> G
+    EX --> EXEC
+    EXEC --> PLAN
+    EXEC --> TYPES
+    EXEC --> R
+    EXEC --> G
+    EX --> D
+    EX --> R
 
     style D fill:#1168bd,color:#fff
     style P fill:#1168bd,color:#fff
     style FG fill:#1168bd,color:#fff
+    style EX fill:#1168bd,color:#fff
 ```
 
 ### 責務の一覧
@@ -72,6 +84,9 @@ flowchart TD
 | FIXED 検査のゲートの入力。図 ID、配線計画 (`fixedGroups` だけを使う)、辺の配置指定 (`EdgeSpec`。明示方向の有無を辺 ID で引く)。`edgeSpecs` は不変コピー | `FixedGateInput` | [契約](#fixed-検査のゲート) |
 | FIXED の経路 (始点 → 折れ点 → 終点) と `FixedEnd` (解決済みの向きと明示方向の有無) の組立、障害物集合ごとの `FixedRouteValidator.Request` の組立と検査の呼び出し、診断の変換、ERROR なら探索へ進まない判断、続行時の FIXED の経路。状態なしの静的メソッド | `FixedGate` | [契約](#fixed-検査のゲート)、[処理](#fixed-検査のゲートの処理順)、[守る条件](#守る条件) |
 | ゲートの結果。FIXED_VALIDATION の診断 (収集順)、探索へ進めるときの FIXED の経路 (辺 ID → 点列、辺 ID の辞書順)、`proceeds()` (診断から導く)。不変 | `FixedGateResult` | [契約](#fixed-検査のゲート) |
+| グループ実行の入力。配線計画 (`groups()` だけを使う) とルーター (`EdgeRouter`。呼び出し側が差し替える)。ルーターの実装には依存しない | `RoutingExecutionInput` | [契約](#グループ実行) |
+| 探索グループを `groups()` の順に空でないものだけ 1 回ずつ `EdgeRouter.route` に渡し、`Completed` は辺 ID で対応付けて経路・警告・辺失敗を集めて次へ進み、`Failed` は診断 1 件を追加して即時中断する。ERROR が 1 件でもあれば経路を返さない。ルーターの応答が要求をカバーしなければ例外。状態なしの静的メソッド。期限・並列・リトライなし | `RoutingExecutor` | [契約](#グループ実行)、[処理](#グループ実行の処理順)、[守る条件](#守る条件) |
+| グループ実行の結果。ROUTING の診断 (収集順。ルーターの返却順には依らない)、AUTO・VIA の確定経路 (辺 ID → 点列、辺 ID の辞書順。ERROR があれば空)、`aborted` (グラフ全体の失敗で後続グループを実行しなかったか。診断からは導けないので独立した成分)。不変 | `RoutingExecutionResult` | [契約](#グループ実行) |
 
 ### 変更対象と確認する試験
 
@@ -88,6 +103,9 @@ flowchart TD
 | `FixedGate` の要求の分け方 (障害物集合ごとに 1 つの `Request`、`FixedGroup.nodes()` をそのまま渡す) | 障害物の真偽が辺ごとに変わる侵入警告、false の端点の扱い | `FixedGateTest` (`共通例P1_flow_002の要求は…`、`共通例P1_Nの本体を横切る…`、`異なるzのFIXED_2本が…`、`trueの図形の余白だけを…`、`通過可能なPoolを端点にする…`) |
 | `FixedGate` の診断の収集と変換、ゲート (ERROR なら `proceeds()` が false で経路を返さない、警告のみなら元の点列、FIXED なしは素通り、FIXED のみで成功すれば全経路) | `diagnostics` の並びと code、`proceeds()`、`routes` | `FixedGateTest` (`複数の形式不成立と明示方向の矛盾を…`、`許される斜線と折れ点なしは…`、`FIXEDがなければ素通りする…`、`FIXEDだけで成功すれば…`、`経路は辺IDの辞書順に…`) |
 | `FixedGate.check` の入力時の例外 (配置指定の欠落・不整合・重複、計画内の重複、null・空白) と入力・結果の不変性 | 例外の種別と文言、入力のコピー | `FixedGateTest` (`FIXEDの辺に対応する配置指定がなければ…`、`配置指定が配置結果の辺と違えば…`、`FIXEDでない辺や配置結果にない辺の配置指定は無視する`、`重複する配置指定のIDと…`、`nullと空白を拒否する`、`入力は変更せず…`、`経路の写像は辺IDの辞書順に並べる`) |
+| `RoutingExecutor` の呼び出し回数・順序と停止規則 (非空グループごとに 1 回、`groups()` の順、グラフ全体の失敗で即時中断、辺失敗だけなら最後まで、空の要求は呼ばない) | 偽のルーターの呼び出し記録、`aborted`、診断の件数 | `RoutingExecutorTest` (`共通例P2_…`、`先頭グループの全体失敗なら…`、`最後のグループの全体失敗でも…`、`辺失敗だけなら…`、`辺失敗の種別で継続規則を変えない…`、`探索グループがなければルーターを呼ばない…`) |
+| `RoutingExecutor` の結果の対応付けと公開 (辺 ID → 経路、警告と辺失敗の変換、収集順、経路の列挙順、ERROR なら経路を返さない、WARNING なら返す、FIXED を不足として扱わない、返却順への非依存) | `routes` の内容と並び、`diagnostics` の並び | `RoutingExecutorTest` (`全成功なら…`、`警告だけなら…`、`FIXEDが混在する計画でも…`、`ルーターの返却順を…`、`経路の写像は辺IDの辞書順に…`) |
+| `RoutingExecutor` のルーターの応答への検査 (欠落、要求にない辺 ID、null、例外の伝達) と入力・結果の不変性 | 例外の種別と文言、計画の要求のインスタンス渡し | `RoutingExecutorTest` (`要求した辺の結果が欠けた…`、`要求にない辺IDを含む…`、`ルーターがnullを返したり…`、`nullとnull要素を拒否する`、`結果は不変で…`) |
 | `Diagnostics` の変換 (`from*`) | phase、severity、code、targetIds、message の作り方 | `DiagnosticsTest` (`LayoutDiagnosticは…`、`validationのDiagnosticは…`、`FIXEDの侵入警告はWARNINGのまま…`、`RouteResult_Failedは…`、`RouteWarningは…`、`VIAの失敗と警告を変換しても…`、`RoutingResult_Failedは…`、`RoutingResult_Completedは…`、`リストの変換は…`) |
 | `Diagnostics.DISPLAY_ORDER`、`sorted` | 表示順、入力への非依存、入力を変えないこと | `DiagnosticsTest` (`整列は…` の各試験、`比較は5項目を…`、`共通例P2_…`) |
 | `Diagnostics.hasErrors` | 停止判定 | `DiagnosticsTest` (`hasErrorsは…`) |
@@ -96,6 +114,7 @@ flowchart TD
 | 変換元の型 (`LayoutDiagnostic`、`Diagnostic`、`DiagnosticCode`、`RouteResult`、`RouteFailureKind`、`RouteWarning`、`RouteWarningKind`、`RoutingResult`、`RoutingFailureKind`) の成分や列挙値 | 変換と対応表 (Javadoc、この文書の契約) | 該当パッケージの試験と `DiagnosticsTest`。成分を変えたときは対応表を更新する |
 | 入力元の型 (`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedEdge`、`ConnectionPoint`、`RoutingMode`、`Node`、`Endpoint`、`RouteRequest`、`RoutingRequest`) の成分や契約 | `RoutingPlanner` の組立 (Javadoc、この文書の契約と処理) | 該当パッケージの試験と `RoutingPlannerTest`。成分を変えたときは契約と処理を更新する |
 | 入力元の型 (`EdgeSpec` の `sourceSide` / `targetSide`、`PlacedEdge`、`RoutingPlan.FixedGroup`) と変換元の型 (`FixedRouteValidator.Result`、`EdgeValidation`、`FixedEdge`、`FixedEnd`) の成分や契約 | `FixedGate` の組立 (Javadoc、この文書の契約と処理) | 該当パッケージの試験と `FixedGateTest`。成分を変えたときは契約と処理を更新する |
+| 入力元の型 (`RoutingPlan.RoutingGroup` の `request()`、`EdgeRouter` の契約) と変換元の型 (`RoutingResult`、`RouteResult`、`RouteWarning`、`Polyline`) の成分や契約 | `RoutingExecutor` の呼び出しと集約 (Javadoc、この文書の契約と処理) | 該当パッケージの試験と `RoutingExecutorTest`。成分や `EdgeRouter` の契約 (結果の件数・網羅) を変えたときは契約と処理を更新する |
 
 ## 契約
 
@@ -178,6 +197,45 @@ diagram が未実装の間は、解決済みモデルからこの入力を組み
 - FIXED がなければ診断は空、`routes` は空、`proceeds()` は `true` (素通り)。FIXED だけの図で検査が成功すれば、探索なしで全 FIXED の経路を `routes` が持つ (後続が辺 ID で AUTO・VIA の結果とまとめる)。
 
 **例外は呼び出し側の誤りだけ。** null、空白の図 ID、FIXED の辺に対応する `EdgeSpec` の欠落・不整合、`EdgeSpec` の ID の重複、計画内で重複する FIXED の辺 ID。図の内容の不成立 (形式、明示方向の矛盾、端点の不成立、禁止領域への侵入) は例外にせず診断で返す。
+
+### グループ実行
+
+`RoutingExecutor.execute(RoutingExecutionInput)` は `RoutingExecutionInput(plan, router)` を受け取り、`RoutingExecutionResult(diagnostics, routes, aborted)` を返す。状態を持たず、ファイルも使わない。外部プロセスは `EdgeRouter` の実装が起動する。ADR-0022 決定2 の工程 5 (AUTO・VIA を障害物集合でまとめ、グループごとに配線する) と、決定4 の「配線グループ全体が失敗した → 即時中断し、後続グループを呼ばない」「辺単位の配線失敗がある → グラフ全体の失敗がない限り残りのグループも実行し、辺ラベル配置の前に停止する」のうち、**グループ内の停止**を実装する。全工程の停止 (ERROR があれば辺ラベル配置へ進まない) はビルド処理 (未実装) が `Diagnostics.hasErrors` で判断する。FIXED 検査のゲート (`proceeds()`) を通ったあとに呼ぶ。
+
+**入力。**
+
+- `plan` は `RoutingPlanner.plan` の結果。`groups()` だけを使う (`fixedGroups()` と `edgeObstacles()` は見ない。FIXED の経路は `FixedGateResult.routes()` が別に返す。FIXED を探索結果の不足として扱わない)。
+- `router` は呼び出し側が差し替える `EdgeRouter`。実プロセスを使う実装でも、呼ばれた要求と返す応答を記録する偽の実装でもよい (試験は偽のルーターで呼び出しの回数・順序と停止の制御を検証する)。実行器は `EdgeRouter` の実装 (`LibavoidEdgeRouter`) を参照しない。
+
+**呼び出し回数と順序。**
+
+- `plan.groups()` の順 (最小辺 ID の辞書順) に、**空でない要求のグループをそれぞれ 1 回だけ** `router.route(group.request())` に渡す。要求は組み直さずコピーもしない (計画の `RoutingRequest` のインスタンスそのまま)。1 グループが 1 グラフであり、VIA の再探索 (routing の内部で最大 16 起動) はこの呼び出し回数には数えない。
+- 要求の `edges` が空のグループは呼ばない (`RoutingPlanner` の結果にはない。手で組んだ計画でも呼び出し回数を「非空のグループの数」に保つ)。探索グループがなければ (FIXED だけ、辺なし) 0 回。
+- グループは直列に 1 つずつ実行する。並列には起動しない。
+
+**停止規則 (失敗の単位で決める。ADR-0021 決定2)。**
+
+| グループの応答 | 処理 | 続行 |
+|---|---|---|
+| `RoutingResult.Failed` (グラフ全体) | それまでの診断を保持し、`Diagnostics.fromRoutingFailure(failed, 要求の辺 ID)` で ERROR 1 件 (targetIds は要求の全辺 ID の昇順) を追加して**即時中断**。後続グループは呼ばない。`kind` (TIMEOUT、EXECUTABLE_MISSING など) で継続可否を分けない | しない (`aborted` = true) |
+| `RoutingResult.Completed` | グラフの処理が完了したことを表し、全辺の成功を意味しない。辺ごとの結果を辺 ID で対応付け、`Routed` は経路を集めて警告 (`RouteWarning`) を WARNING に変換、`Failed` は `Diagnostics.fromRouteFailure` で ERROR に変換。`kind` (NO_ROUTE、INVALID_ENDPOINT、UNSATISFIABLE_CONSTRAINT、UNSUPPORTED_CONSTRAINT) で継続可否を分けない | 次のグループへ (`aborted` = false のまま) |
+
+- 全グループが終わったとき (または中断したとき) に ERROR が 1 件でもあれば `routes` は空 (確定経路を公開しない)。成功した辺があっても渡さない (失敗した辺を省いた図や直線で代替した図を後続が作らないようにする)。WARNING だけなら全辺の経路を返す。
+- 未実行のグループの辺には診断を作らない。中断前に得た診断 (辺失敗も警告も) は失わない。
+
+**結果。**
+
+| 成分 | 内容 |
+|---|---|
+| `diagnostics` | ROUTING の診断。並びは収集順 (グループは `groups()` の順、グループ内は要求の辺の順 = 辺 ID の辞書順、辺の中は警告の並び順)。**ルーターの返却順には依らない**。整列はしない (呼び出し側が集約の最後に `Diagnostics.sorted` を 1 回呼ぶ)。不変。`code` は `RouteFailureKind`・`RoutingFailureKind`・`RouteWarningKind` の名前で、文言は routing のものを引き継ぐ |
+| `routes` | 探索 (AUTO・VIA) の確定経路。辺 ID → `Polyline` (ルーターが返した点列そのまま。正規化もコピーもしない)。並びは辺 ID の辞書順 (`FixedGateResult.routes()` と同じ)。不変。ERROR があれば空。FIXED と、グラフ全体が失敗したグループの辺は含まない |
+| `aborted` | グラフ全体の失敗で後続グループを実行しなかったか。診断だけからは導けない (どちらの失敗も ROUTING の ERROR で、コードを routing の列挙と照合しない限り区別できない。application はコードを解釈しない) ので独立した成分にした。`true` なら診断に ERROR が 1 件以上ある。`false` でも ERROR があり得る (辺失敗だけのとき)。停止の判断には `Diagnostics.hasErrors` を使え、`aborted` は説明のための補助情報である |
+
+**ルーターの応答の契約違反。** `Completed` の結果は位置ではなく辺 ID で対応させる。`EdgeRouter` の契約 ([配線の入出力と公開契約](../routing/contract.md#配線の単位-edgerouter)) は「入力 `edges` の各エッジについて同じ ID の結果をちょうど 1 件、入力と同じ順序で返す」であるが、実行器はこのうち**順序は要求せず**、**網羅 (要求した各辺に結果があること、要求にない辺 ID を含まないこと) と null でないこと**を要求する。破れば `IllegalArgumentException` (文言にグループの先頭の辺 ID と、欠落した辺 ID または要求にない辺 ID の一覧)。要求にない辺と欠落が両方あれば要求にない辺を先に報告する。ルーターが null を返せば `NullPointerException`、投げた例外はそのまま伝える (グラフ全体の失敗に変換しない)。
+
+**期限、並列、リトライ。** 全体の期限は設けない (各呼び出しにはルーターの実装のプロセス期限が適用される。グループ数は辺と障害物集合の数で有限)。並列起動、独自リトライ、失敗した辺の代替経路はしない。
+
+**スレッド安全性。** 状態を持たないので複数スレッドから呼べる。同時に使う `EdgeRouter` の実装のスレッド安全性はその実装に従う (`LibavoidEdgeRouter` は `route()` を直列化する)。
 
 ### 変換の対応表
 
@@ -280,6 +338,48 @@ flowchart TD
 
 共通例 P1 (上の表の続き)。flow-002 (FIXED、z = −20) のグループは {N, T, U}。`Request` の `nodes` は N = true、P = false、T = true、U = true (配線計画の FIXED のグループと同じ)。経路は T.EAST (100, 230) → (400, 180) → U.WEST (700, 230) の 3 点 (折れ点 1 つに接続点を前後に 1 回ずつ)、両端は未指定 (解決済みの EAST / WEST)。検査の結果は診断なしで、`routes` は {flow-002 → 3 点}、`proceeds()` は `true`。
 
+### グループ実行の処理順
+
+`RoutingExecutor.execute` の処理順。手順 2 (空の要求は呼ばない)、手順 4 (全体失敗でループを抜ける)、手順 5・6 (辺 ID での対応付けと、要求の辺の順での収集) は、それぞれ「呼び出し回数 = 非空のグループの数」「即時中断」「ルーターの返却順への非依存」のためのものなので省かない。
+
+| 手順 | 処理 | 根拠 |
+|---:|---|---|
+| 1 | `plan.groups()` を順に (最小辺 ID の辞書順) 見る。要求の `edges` が空のグループは飛ばす (呼び出し回数に数えない) | ADR-0023 決定2 (実行順)。`EdgeRouter` の契約も空の要求では起動しない |
+| 2 | `router.route(group.request())` を呼ぶ。要求は計画のインスタンスそのまま。null なら `NullPointerException`、ルーターが投げた例外はそのまま伝える | 1 グループを 1 グラフとして呼ぶ (ADR-0021 決定1)。ルーターは差し替え可能 |
+| 3 | 応答が `Failed` (グラフ全体) なら、`Diagnostics.fromRoutingFailure(failed, 要求の辺 ID)` で ERROR 1 件を追加し、`aborted = true` としてループを抜ける (後続グループは呼ばない)。それまでの診断はそのまま | ADR-0021 決定2、ADR-0023 決定3。原因別に分けない |
+| 4 | 応答が `Completed` なら、結果を辺 ID で引ける表にする。要求にない辺 ID があれば、また要求した辺の結果が欠けていれば `IllegalArgumentException` (ルーターの契約違反)。この検査を収集より先に行う | 辺を黙って省いた経路を公開しない ([配線の入出力と公開契約](../routing/contract.md#結果-routingresultrouteresult) の「応答にエッジが欠落していても成功扱いにしない」) |
+| 5 | 要求の `edges()` の順に各辺の結果を表から引く。`Failed` は `Diagnostics.fromRouteFailure` (ERROR 1 件、`[edgeId]`)。`Routed` は `routes` に経路を入れ (ルーターの `Polyline` そのまま)、`warnings()` の並び順に `Diagnostics.fromRouteWarning` (WARNING) | 収集順をルーターの返却順でなく要求の順 (辺 ID 辞書順) に固定。変換は application に集約 (ADR-0023 決定1) |
+| 6 | 全グループが終わったら (または手順 3 で抜けたら)、`Diagnostics.hasErrors(diagnostics)` が true なら `routes` を空にして `RoutingExecutionResult(diagnostics, routes, aborted)` を返す。整列はしない | ADR-0021 決定2 (配線失敗が 1 件でもあれば不完全な図を出力しない)。整列は集約の最後に 1 回 |
+
+```mermaid
+flowchart TD
+    A["RoutingExecutionInput (RoutingPlan, EdgeRouter)"] --> B{"次の探索グループ？"}
+    B -->|ある| C{"要求の edges が空？"}
+    C -->|空| B
+    C -->|非空| D["router.route(group.request())<br/>(計画の要求をそのまま。null は例外、例外は伝える)"]
+    D --> E{"応答"}
+    E -->|Failed (グラフ全体)| F["fromRoutingFailure で ERROR 1 件を追加<br/>aborted = true (後続は呼ばない)"]
+    E -->|Completed| G["結果を辺 ID で引ける表にする<br/>(要求にない辺・欠落があれば例外)"]
+    G --> H["要求の辺の順に:<br/>Failed → ERROR、Routed → 経路と警告 (WARNING)"]
+    H --> B
+    F --> I{"ERROR が 1 件でもある？"}
+    B -->|ない| I
+    I -->|ある| X["routes は空 (確定経路を公開しない)"]
+    I -->|ない| Y["routes = AUTO・VIA の全経路 (辺 ID 順)"]
+    X --> Z["RoutingExecutionResult (診断は収集順。整列は呼び出し側)"]
+    Y --> Z
+```
+
+共通例 ([実装計画・共通例](../../../plans/14-15-implementation-plan.md) の P2。プロセスなしの `RoutingExecutorTest` で偽のルーターにより再現)。P1 の図形に flow-005 (AUTO、z = −20) と flow-006・flow-007 (AUTO、z = 10。すべて通過可能) を加えると、探索グループは要求 1 [flow-001, flow-004] ({T, U})、要求 2 [flow-003, flow-005] ({N, T, U})、要求 3 [flow-006, flow-007] (空集合) で、flow-002 は FIXED のグループ (呼び出しに関係しない)。
+
+| 実行順 | 要求に含める辺 ID | 偽のルーターの応答 | 集めるもの |
+|---:|---|---|---|
+| 1 | flow-001、flow-004 | `Completed` ([Routed(flow-001, 警告 REVISIT 1 件), Failed(flow-004, NO_ROUTE)]) | WARNING REVISIT [flow-001]、ERROR NO_ROUTE [flow-004]。flow-001 の経路は集めるが公開されない |
+| 2 | flow-003、flow-005 | `Failed(TIMEOUT)` | ERROR TIMEOUT [flow-003, flow-005]。`aborted = true` で中断 |
+| 3 | flow-006、flow-007 | (呼ばれない) | なし |
+
+呼び出しは 2 回。`diagnostics` は収集順で [REVISIT (WARNING), NO_ROUTE (ERROR), TIMEOUT (ERROR)] の 3 件、`Diagnostics.sorted` で [TIMEOUT [flow-003, flow-005], NO_ROUTE [flow-004], REVISIT [flow-001]] になる (targetIds の先頭同士で flow-003 < flow-004)。`routes` は空。未実行の flow-006・flow-007 と FIXED の flow-002 は診断にも経路にも現れない。
+
 ### 整列の比較順
 
 `Diagnostics.DISPLAY_ORDER` は次の優先順位で比較し、すべて等しければ 0 (同一の診断) を返す (ADR-0023 決定4)。
@@ -305,6 +405,8 @@ flowchart TD
 | `RoutingResult.Completed` | `results()` の並び順に各 `RouteResult` を見る。`Failed` は辺 1 本の失敗 (ERROR 1 件、targetIds は `[edgeId]`)。`Routed` は `warnings()` の並び順に各警告 (WARNING 1 件、targetIds は `[edgeId]`)。警告のない `Routed` は何も生まない |
 | `RoutingResult.Failed` | グラフ全体の失敗 1 件 (ERROR、targetIds は `requestEdgeIds` の重複を除いた昇順) |
 
+`RoutingExecutor` は `Completed` をこのメソッドでまとめて変換せず、要求の `edges()` の順に辺の結果を引いて `fromRouteFailure` / `fromRouteWarning` を個別に呼ぶ (経路も同じ巡回で集めるため。並びがルーターの返却順に依らない)。`Failed` は `fromRoutingFailure(failed, 要求の辺 ID)` を呼ぶ。変換の内容 (phase、severity、code、targetIds、message) はこの表と同じである。
+
 共通例 ([実装計画・共通例](../../../plans/14-15-implementation-plan.md) の P2)。要求 1 [flow-001, flow-004] は flow-004 だけ `NO_ROUTE`、要求 2 [flow-003, flow-005] は `TIMEOUT`、要求 3 [flow-006, flow-007] は未実行なら、呼び出しは 2 回、ERROR は `TIMEOUT` (対象 flow-003、flow-005)、`NO_ROUTE` (対象 flow-004) の順に計 2 件。先行する WARNING は保持する。辺ラベル配置は開始しない。
 
 ## 守る条件
@@ -327,6 +429,18 @@ flowchart TD
 | FIXED の辺に対応する `EdgeSpec` がなければ例外にする (未指定として補わない) | 明示方向を黙って落とし、明示方向の矛盾を検出せずに図を出す |
 | ゲートは診断を整列しない。整列は呼び出し側が集約の最後に 1 回 | 工程ごとに整列すると規則が分散し、表示順の正本 (`Diagnostics.DISPLAY_ORDER`) と食い違う |
 | `FixedRouteValidator` の判定規則 (斜線の許容、出口規則、同一直線の許容) を変えない。ELK 応答用の端点補正を FIXED に適用しない | validation の試験 (F01〜F12、A01〜A07) と同じ入力で結果が変わり、利用者の点列が書き換わる |
+| 空でない探索グループごとに `EdgeRouter.route` を 1 回だけ、`groups()` の順に呼ぶ。VIA の再探索 (routing の内部) と混同しない。空の要求のグループは呼ばない | 呼び出し回数がグループ数と一致しなくなり、外部プロセスの起動回数の説明 (ADR-0021 決定1) と偽ルーターの呼び出し記録による試験が壊れる。順序が変わると、全体失敗で止まったときに得られる診断が変わる (ADR-0023 背景・決定2) |
+| `RoutingResult.Completed` を全辺成功として扱わない。各 `RouteResult` を辺 ID で対応付け、`Failed` は ERROR、`Routed` の警告は WARNING として集める | 辺失敗が黙って成功扱いになり、失敗した辺を欠いた確定経路が後続に渡る (ADR-0021 決定2) |
+| `RoutingResult.Failed` は ERROR 1 件 (対象は要求の全辺 ID) にして即時中断する。辺の数だけ同じ失敗を作らず、原因別に継続可否を分けない | グラフ全体の失敗で辺の数だけ診断が並び (ADR-0023 決定3)、TIMEOUT などで後続グループまで起動して時間が伸びる (ADR-0021 決定2) |
+| 辺失敗だけなら後続グループも実行する。失敗の種別 (NO_ROUTE、INVALID_ENDPOINT、UNSATISFIABLE_CONSTRAINT、UNSUPPORTED_CONSTRAINT) で継続規則を変えない | 作図者が一度に直せるはずの辺失敗を 1 グループ分しか集められない (ADR-0021 決定2「辺の失敗は作図者がまとめて修正できるよう収集する」) |
+| ERROR が 1 件でもあれば `routes` を空にする (成功した辺も渡さない)。WARNING だけなら経路を返す | 失敗した辺を省いた図や直線で代替した図が出力される (ADR-0021 決定2、ADR-0022 決定4) |
+| 結果は位置ではなく辺 ID で対応付ける。返却順は要求せず、網羅 (欠落なし、要求にない辺なし) と非 null だけを検査する | 位置で対応させると、返却順が入力と違うルーターで辺と経路が取り違えられる。逆に返却順まで検査すると `EdgeId` (要求と結果を突合せる鍵) という契約より厳しくなり、順序を守らない実装を不当に拒む |
+| `Completed` の応答が要求をカバーしない (欠落、要求にない辺 ID) 場合や null の場合は例外にし、診断にしない | 欠落を黙って受け入れると辺を欠いた確定経路が公開される。診断にすると application 固有のコードが必要になる (ADR-0023 決定1 にない) |
+| 未実行のグループ・辺に診断を作らない。中断前の診断 (辺失敗・警告) を捨てない | 実行していない辺に失敗を付けると原因の説明が嘘になり、先行する警告が失われる (ADR-0021 決定2、ADR-0023 決定3) |
+| 実行器は整列しない。収集順はグループ → 要求の辺の順 → 警告の並びで、ルーターの返却順に依らない | 工程ごとに整列すると規則が分散し (正本は `Diagnostics.DISPLAY_ORDER`)、収集順が返却順に揺れると整列を `List.sort` の安定性に任せることになる (ADR-0023 決定4 は第 5 項目まで比較するので表示順は変わらないが、収集順の再現性が失われる) |
+| `plan` の `groups()` だけを見る。FIXED を探索結果の不足として扱わない (`fixedGroups()` は見ない) | FIXED の経路がないことを失敗として報告し、探索を呼ばずに済む図で止まる (ADR-0020 決定2、ADR-0022 決定2) |
+| 全体の期限、並列起動、独自リトライ、失敗辺の代替経路を設けない | 期限を設けるとグループ数に応じた正当な処理が打ち切られ、並列化すると `LibavoidEdgeRouter` の直列化と衝突し、リトライや代替経路は再現性と「失敗を黙って置き換えない」契約 ([配線の入出力と公開契約](../routing/contract.md#配線の単位-edgerouter)) を壊す |
+| 要求は計画の `RoutingRequest` のインスタンスをそのまま渡し、経路はルーターの `Polyline` をそのまま返す | 要求を組み直すと `Node` の真偽や VIA の点列が変わる恐れがあり、経路を正規化すると必須点が消える (ADR-0012 決定1、[配線の入出力と公開契約](../routing/contract.md#守る条件)) |
 | グループごとに別の `Node` インスタンスを作り、`obstacle` だけをグループの集合から決める | 同じ出現の真偽がグループ間で違うとき (共通例 P1 の N)、片方のフラグが他方に漏れ、通過可能な図形を回避する (またはその逆) |
 | 本体は配置結果の矩形そのまま、余白は `shapeMargin` の値そのまま。加算しない | 余白が二重に広がり、接続点が本体の辺上にあるという検査 (`Endpoint.isOnEdge`) と合わなくなる ([配線の入出力と公開契約](../routing/contract.md#図形-node)) |
 | `ConnectionPoint` は位置と方向をそのまま `Endpoint` へ、VIA の点列は順序を保って `viaPoints` へ。座標を丸めず、並べ替えず、点を削除しない | 指定方向に反して接続点から出入りする経路になり (`UNSATISFIABLE_CONSTRAINT`)、必須点の通過順が変わる (ADR-0012 決定1) |
@@ -349,7 +463,7 @@ flowchart TD
 
 ## エラーの種別と文言
 
-`RoutingPlanner.plan` と `FixedGate.check` は図の内容に対する診断を作らない (`FixedGate` は validation が作った診断を変換するだけ)。呼び出し側の誤り (前置条件の違反) だけを例外で返す。図の内容の不成立は、この工程に来る前に各工程の診断として返されているはずである (配置の失敗は `LayoutResult.diagnostics()`、FIXED の形式は FIXED 検査、配線の失敗は `RoutingResult`)。
+`RoutingPlanner.plan`、`FixedGate.check`、`RoutingExecutor.execute` は図の内容に対する診断を作らない (`FixedGate` は validation が作った診断を、`RoutingExecutor` は routing が作った失敗と警告を変換するだけ)。呼び出し側の誤り (前置条件の違反) だけを例外で返す。図の内容の不成立は、この工程に来る前に各工程の診断として返されているはずである (配置の失敗は `LayoutResult.diagnostics()`、FIXED の形式は FIXED 検査、配線の失敗は `RoutingResult` → `RoutingExecutionResult.diagnostics()`)。
 
 | 例外 | 発生条件 | 文言の例 |
 |---|---|---|
@@ -370,7 +484,17 @@ flowchart TD
 | 同上 | `EdgeSpec` の接続元・接続先・配線方式が配置結果の辺と違う | `edge spec of FIXED edge flow-002 connects T -> P (FIXED) but the placed edge connects T -> U (FIXED)` |
 | 同上 | 計画の FIXED のグループ間・グループ内で辺 ID が重複 (`RoutingPlanner` の結果では起こらない) | `duplicate FIXED edge id in plan: flow-002` |
 
-FIXED 検査が返す診断 (コードと重大度、文言) は [FIXED の配線前検査](../validation/fixed.md#エラーの種別と文言) のとおりで、`FixedGateResult.diagnostics` の `code` は `DiagnosticCode` の名前である。`FIXED_ROUTE_ENDPOINT_MISMATCH` だけはゲートの経路の組み立てでは起こらない (始点・終点を接続点から組むため)。
+`RoutingExecutor.execute` の例外。ルーターの応答が `EdgeRouter` の契約 ([配線の入出力と公開契約](../routing/contract.md#配線の単位-edgerouter)) に反するとき (ルーターの実装の誤り)。図の内容の不成立 (配線の失敗) は例外ではなく `diagnostics` に入る。文言の `group …` は要求の先頭の辺 ID (`RoutingPlanner` の結果では最小辺 ID) である。
+
+| 例外 | 発生条件 | 文言の例 |
+|---|---|---|
+| `NullPointerException` | `input` が null。`RoutingExecutionInput` の `plan`、`router` が null。ルーターが null を返した。`RoutingExecutionResult` の成分・要素・キー・値が null | `router returned null` (ルーターが null を返した場合。それ以外は JDK の標準文言) |
+| `IllegalArgumentException` | `Completed` の結果に要求した辺の結果が欠けている (結果なしの `Completed` を含む)。欠落はすべて挙げる | `routing result of group flow-001 is missing results for edges: [flow-004]` |
+| 同上 | `Completed` の結果に要求にない辺 ID がある (欠落と両方があればこちらを先に報告する) | `routing result of group flow-001 contains edges not in the request: [flow-009]` |
+
+ルーターが投げた例外 (`IllegalStateException` など) はそのまま伝える。
+
+FIXED 検査が返す診断 (コードと重大度、文言) は [FIXED の配線前検査](../validation/fixed.md#エラーの種別と文言) のとおりで、`FixedGateResult.diagnostics` の `code` は `DiagnosticCode` の名前である。`FIXED_ROUTE_ENDPOINT_MISMATCH` だけはゲートの経路の組み立てでは起こらない (始点・終点を接続点から組むため)。配線が返す失敗と警告 (種別と重大度、文言) は [配線 (routing) の概要](../routing/overview.md#5-エラー仕様) のとおりで、`RoutingExecutionResult.diagnostics` の `code` は `RouteFailureKind`・`RoutingFailureKind`・`RouteWarningKind` の名前である (グラフ全体の失敗は ERROR 1 件、辺単位の失敗は当該辺の ERROR、警告は WARNING。ADR-0023 決定3)。
 
 application は診断の文言を作らない。変換元の `message()` または `reason()` をそのまま引き継ぐ。種別 (コード) は発生元の列挙値の名前で、発生条件は各パッケージの設計書 ([配置 (layout) の概要](../layout/overview.md#5-エラー仕様)、[FIXED の配線前検査](../validation/fixed.md#エラーの種別と文言)、[配線 (routing) の概要](../routing/overview.md#5-エラー仕様)) に従う。
 
@@ -383,11 +507,16 @@ application は診断の文言を作らない。変換元の `message()` また�
 - **配置結果に診断が残っている入力を拒否する検査を入れた。** 止まるかどうかの判断はビルド処理の責務だが、検査がなければ呼び出し順の誤り (配置診断を見ずに計画する) が欠けた図形での配線失敗として現れ、原因が分かりにくい。ADR-0022 決定4 の規則を実行時の例外として顕在化させるだけである。
 - **余白の既定値は未決。** `shapeMargin` は出現ごとの明示を要求する。registry の型既定 → 出現上書き → 解決済みモデルという供給元の推奨案はあるが、型の既定値の策定は registry の設計である ([application の概要](overview.md#7-備考)、[14a の結果書](../../../plans/14a-contracts-result.md) §5.2)。
 - **集合の件数について。** 現行の規則では、集合は「z が辺の z より大きい出現」なので、2 つの辺の集合は互いに包含関係にあり、件数が等しければ集合も等しい。このため「件数でグループ化する」実装も現行の入力では同じ結果になるが、ADR-0021 決定1は完全一致を求めており、辺ごとの例外などで集合が包含関係を保たなくなったときに壊れないよう、集合そのものをキーにしている (試験では件数と z の値が違う例で確認するが、件数だけが同じで集合が違う例は現行規則では作れない)。
-- **未確認。** 計画を `EdgeRouter` に渡したときの結果 (共通例 P1 の 1組目の要求を Pool 内部の必須点つきで配線できることは [ELK Libavoid との接続](../routing/libavoid.md) の実測で確認済みだが、`RoutingPlanner` が組んだ要求を渡す結合は未実施)。FIXED のグループから `FixedEdge` (`FixedEnd` の明示方向を含む) を組み立てて検査する処理は FIXED 検査のゲートで実装した (プロセスなしの試験で確認)。グループを順に実行して失敗を集約する処理は未実装。実プロセスでの見え方と、`shapeMargin` に実図の値を入れたときの経路は結合試験で確認する。
+- **未確認 (配線計画)。** 計画を `EdgeRouter` に渡したときの結果 (共通例 P1 の 1組目の要求を Pool 内部の必須点つきで配線できることは [ELK Libavoid との接続](../routing/libavoid.md) の実測で確認済みだが、`RoutingPlanner` が組んだ要求を渡す結合は未実施)。FIXED のグループから `FixedEdge` (`FixedEnd` の明示方向を含む) を組み立てて検査する処理は FIXED 検査のゲートで実装した (プロセスなしの試験で確認)。グループを順に実行して失敗を集約する処理はグループ実行で実装した (偽のルーターの試験で確認。実プロセスは未実施)。実プロセスでの見え方と、`shapeMargin` に実図の値を入れたときの経路は結合試験で確認する。
 - **明示方向の有無の対応付けはゲートの入力に持たせた。** `PlacedEdge` は明示方向の有無を持たず、`EdgeSpec.sourceSide()` / `targetSide()` が null かで判別する。辺 ID → `EdgeSpec` の対応を配線計画の入力 (`RoutingPlanInput`) に加えるか、ビルド処理が `FixedEnd` を作ってゲートに渡すかを検討した。FIXED 検査だけが使う情報を配線計画 (z と余白だけで計画できる) に持ち込まず、`FixedEdge` の組み立て (経路は接続点から、`FixedEnd` は解決済みの向きと明示の有無) をゲートの責務にまとめるため、ゲートの入力 `FixedGateInput.edgeSpecs` (`LayoutInput.edges()` と同じリスト) として渡す形にした。diagram が解決済みモデルから `EdgeSpec` を作るときに、利用者の明示を side として渡せばそのまま使える。実装前に決めた点と試験結果は [15g の結果書](../../../plans/15g-fixed-gate-result.md)。
 - **`FIXED_ROUTE_ENDPOINT_MISMATCH` はゲートからは発生しない。** ゲートが固定経路を接続点から組み立てるので、始点・終点は常に接続点に一致する。validation の判定は変えなかった (ゲートを介さない呼び出し側では意味が残る)。折れ点に端点と同じ点を含む点列では、重複点はそのまま保持され診断にならない (ADR-0009 決定1)。
 - **ゲートの診断は整列しない。** 変換は整列せず、集約の最後に `sorted` を 1 回呼ぶという規則 (変換の対応表) に合わせた。収集順 (グループ → 辺 ID → 検査の順) は入力の列挙順に依らず決定的だが、表示順とは異なる (同じ辺の ERROR のあとに WARNING が並ぶ、空集合のグループが最小辺 ID 順で後になる辺の診断がグループの後ろに来るなど)。
-- **未確認 (FIXED 検査のゲート)。** ゲートはプロセスなしの試験だけで確認した。ゲートで止まったときに外部プロセスの起動回数が 0 であること、FIXED の経路 (`routes`) と AUTO・VIA の配線結果を辺 ID でまとめる結合、実図での見え方はビルド処理と結合試験で確認する。`EdgeSpec` を解決済みモデル (diagram) からどう供給するか (明示方向の既定値を含む) は diagram の設計で、`LayoutInput` を作るときに決まる。
+- **未確認 (FIXED 検査のゲート)。** ゲートはプロセスなしの試験だけで確認した。ゲートで止まったときに外部プロセスの起動回数が 0 であること (ゲート自身は探索を呼ばないが、`proceeds()` が `false` のときビルド処理が `RoutingExecutor` を呼ばない制御は未実装)、FIXED の経路 (`FixedGateResult.routes()`) と AUTO・VIA の経路 (`RoutingExecutionResult.routes()`) を辺 ID でまとめる結合、実図での見え方はビルド処理と結合試験で確認する。`EdgeSpec` を解決済みモデル (diagram) からどう供給するか (明示方向の既定値を含む) は diagram の設計で、`LayoutInput` を作るときに決まる。
+- **ルーターの応答の契約違反は例外にした (採択済みの ADR に規定がない)。** `EdgeRouter` の契約は「入力 `edges` の各エッジに同じ ID の結果をちょうど 1 件、入力と同じ順序で返す」。実行器は順序は要求せず辺 ID で対応付け、網羅 (欠落なし、要求にない辺なし) と非 null だけを検査して `IllegalArgumentException` / `NullPointerException` にした。診断にしなかったのは、application は固有の診断コードを持たないため (ADR-0023 決定1) と、ルーターの不具合は作図者が原本で直できる内容ではないためである。黙って受け入れると、辺を欠いた確定経路が「成功」として公開される (ADR-0021 決定2 の「不完全な SVG を生成しない」が、辺の欠落という別の形で破られる)。順序を検査しなかったのは、`EdgeId` が要求と結果を突合せる鍵であり (ADR-0011 決定1・3)、返却順は契約の本質ではないためである (ADR-0002 決定5 の「応答にエッジが欠落していても成功扱いにしない」と、[配線の入出力と公開契約](../routing/contract.md#守る条件) の「結果は入力の辺一覧から組み立てる。応答の並びは使わない」を実行器でも守る)。`LibavoidEdgeRouter` は契約を守るので、実プロセスではこの例外は起こらないはずである。ビルド処理と cli がこの例外をどう利用者に説明するか (内部エラーか、環境の不具合か) は cli の設計である。
+- **`aborted` を独立した成分にした。** `FixedGateResult.proceeds()` は診断から導けたが、中断は導けない (辺失敗も全体失敗も ROUTING の ERROR で、コードを routing の列挙の名前と照合しないと区別できない。application は `code` を解釈しない)。ビルド処理や cli が「残りのグループは実行していない」を説明できるように成分として持たせた。停止の判断には `Diagnostics.hasErrors` を使えば足り、`aborted` は必須ではない。
+- **グループ内の診断の並びは要求の辺の順に固定した。** `Diagnostics.fromRoutingResult` は `Completed.results()` の並び順に変換するが、実行器は要求の `edges()` の順に辺を引いて変換する。契約を守るルーターでは同じ順序になり、返却順が違う実装でも収集順が揺れない。整列後の表示順はどちらでも同じである (`DISPLAY_ORDER` は第 5 項目まで比較する)。
+- **全体の期限は設けないことにした (採択済みの ADR に規定がない)。** routing の起動ごとのプロセス期限で足り、グループ数は辺と障害物集合の数で有限。ビルド全体の期限を要するかは cli やビルド処理の設計で決める事項で、実行器の責務ではない ([application の概要](overview.md#7-備考))。並列起動、独自リトライ、失敗辺の代替経路も指示の対象外とした。
+- **未確認 (グループ実行)。** 偽のルーターで制御を確認しただけで、`LibavoidEdgeRouter` を `RoutingExecutor` に渡す結合 (共通例 P1 の 1組目・2組目を順に配線し、結果を `routes` として受け取ること) は未実施 (最後のタスク)。`RoutingExecutionResult.routes()` と `FixedGateResult.routes()` を辺 ID でまとめる結合、診断を FIXED 検査や図形配置の診断と併せて整列した見え方、実図での見え方、実図の規模での呼び出し回数はビルド処理と結合試験で確認する。実装前に決めた点と試験結果は [15h の結果書](../../../plans/15h-routing-execution-result.md)。
 - **辺ラベル配置の診断の変換は未実装。** `EdgeLabelWarning` (すべて WARNING) と `EdgeLabelResult.failure()` (`LayoutDiagnostic`。配置の不成立) を `BuildDiagnostic` へ変換するメソッドは `Diagnostics` に追加する。phase は `EDGE_LABEL_LAYOUT`、severity は警告が WARNING、不成立が ERROR、targetIds は `[edgeId]` になると想定する。`failure()` は図形配置と同じ `LayoutDiagnostic` 型なので、`fromLayout` を使うと `LAYOUT` に誤る。採択済みの ADR に規定がない点 (辺ラベル配置の不成立で停止するか) は実装時に確認する。
 - **図 ID と対象の端は `BuildDiagnostic` が持たない。** ADR-0023 決定1 の成分にないため加えなかった。ビルドは 1 つの図 (解決済みモデル) を対象にするので図 ID はビルドの入力が 1 つ持ち、cli が出力に必要なら入力から取る。targetIds に図 ID を入れると「対象の ID を先頭に、関連対象を続ける」規則が崩れる。対象の端 (`Diagnostic.end()`) は FIXED 検査の文言に含まれる。変更する場合は ADR-0023 決定1 の改訂になる。
 - **`RoutingResult.Failed` の targetIds は要求内の全辺 ID で、各辺の入力が不正だったことを意味しない** (ADR-0023 決定3)。文言でこれを説明するかは cli の設計。
@@ -397,9 +526,10 @@ application は診断の文言を作らない。変換元の `message()` また�
 
 ## 関連資料
 
-- 利用者向けの [application/overview.md](overview.md) (1.4 対応状況、2.2 公開型の索引、5.1 共通診断型、5.2 停止条件、5.3 実行順と表示順)。[横断の概要](../overview.md) (依存方向)。
+- 利用者向けの [application/overview.md](overview.md) (1.4 対応状況、2.2 公開型の索引、5.1 共通診断型、5.2 停止条件、5.3 実行順と表示順、6 実行特性と制約)。[横断の概要](../overview.md) (依存方向)。
 - 配線計画の入力元と出力先の契約。[配置 (layout) の概要](../layout/overview.md#41-結果の受け取り方) (`LayoutResult`、`PlacedEdge`、`ConnectionPoint`)、[配線の入出力と公開契約](../routing/contract.md#図形-node) (`Node`、`Endpoint`、`RoutingRequest`)、[FIXED の配線前検査](../validation/fixed.md#契約) (`Request` の `nodes`、`FixedEnd`)。
 - FIXED 検査のゲートの入力元と出力先の契約。[配置 (layout) の概要](../layout/overview.md#32-点列と接続方向) (`EdgeSpec` の点列と明示方向)、[FIXED の配線前検査](../validation/fixed.md#契約) (`FixedEdge`、`FixedEnd`、`Request`)、同「辺 1 本の検査順」(診断の並び)、「エラーの種別と文言」(コードと重大度)。
+- グループ実行の入力元と出力先の契約。[配線の入出力と公開契約](../routing/contract.md#配線の単位-edgerouter) (`EdgeRouter` の規則と結果の件数)、同「結果」(`RoutingResult`、`RouteResult`、`RouteWarning`)、「エラーの種別と文言」(グラフ全体と辺単位の失敗の種別)、[ELK Libavoid との接続](../routing/libavoid.md) (`EdgeRouter` の実装。プロセス期限、再探索、`route()` の直列化)。
 - 変換元の契約。[配置 (layout) の概要](../layout/overview.md#41-結果の受け取り方) (`LayoutDiagnostic`)、[FIXED の配線前検査](../validation/fixed.md#診断) (`Diagnostic`)、[配線の入出力と公開契約](../routing/contract.md#結果-routingresultrouteresult) (`RoutingResult`、`RouteResult`)、[必須通過点 (VIA) の配線](../routing/via.md#エラーの種別と文言) (`RouteWarning` と内部 ID)。
-- ADR-0018 決定1・2 (辺ごとの障害物、コンテナにも同じ規則)、ADR-0019 決定1 (ラベルは障害物にしない)、ADR-0020 決定1〜3 (すべての図形・コンテナに接続できる、FIXED は検査のみ、`Node` の統一)、ADR-0021 決定1 (障害物集合ごとの実行)、ADR-0022 決定1・2・4 (解決済みモデルの保持、工程順、停止条件)、ADR-0023 決定1 (共通型、変換の集約)、決定2 (実行順)、決定3 (グループ全体の失敗は 1 件、全辺 ID)、決定4 (表示順)、ADR-0009 決定1・4・10・11 (FIXED は直交性を要求しない、侵入は警告、入力は両端の接続情報、検査の順序)、ADR-0010 決定1 (角の接続点では解決済みの辺と明示方向の両方を必須にする。`FixedEnd` は書き換えない)、ADR-0012 決定1 (`RouteRequest` の `viaPoints`)、ADR-0011 決定7 (内部 ID を出さない)、ADR-0010 決定4 (コード名は変えない)。
-- 実装前に決めた点と試験結果は [15e の結果書](../../../plans/15e-diagnostics-result.md) (変換と整列)、[15f の結果書](../../../plans/15f-routing-plan-result.md) (配線計画)、[15g の結果書](../../../plans/15g-fixed-gate-result.md) (FIXED 検査のゲート)。
+- ADR-0018 決定1・2 (辺ごとの障害物、コンテナにも同じ規則)、ADR-0019 決定1 (ラベルは障害物にしない)、ADR-0020 決定1〜3 (すべての図形・コンテナに接続できる、FIXED は検査のみ、`Node` の統一)、ADR-0021 決定1 (障害物集合ごとの実行)、決定2 (失敗の単位で継続可否を決める。`Completed` は全辺成功を意味しない、グラフ全体の失敗は 1 件、中断前の診断は保持、不完全な SVG は出さない)、ADR-0022 決定1・2・4 (解決済みモデルの保持、工程順、停止条件)、ADR-0023 決定1 (共通型、変換の集約)、決定2 (実行順)、決定3 (グループ全体の失敗は 1 件、全辺 ID、未実行グループに診断を追加しない)、決定4 (表示順)、ADR-0002 決定3 (配線はグラフ単位で依頼する)、決定5 (失敗はグラフ全体とエッジ単位に分ける。結果の契約、応答の欠落を成功扱いにしない)、ADR-0009 決定1・4・10・11 (FIXED は直交性を要求しない、侵入は警告、入力は両端の接続情報、検査の順序)、ADR-0010 決定1 (角の接続点では解決済みの辺と明示方向の両方を必須にする。`FixedEnd` は書き換えない)、ADR-0012 決定1 (`RouteRequest` の `viaPoints`)、ADR-0011 決定1・3 (辺 ID は辺どうしで一意。結果・診断は辺 ID で対応付ける)、決定7 (内部 ID を出さない)、ADR-0010 決定4 (コード名は変えない)。
+- 実装前に決めた点と試験結果は [15e の結果書](../../../plans/15e-diagnostics-result.md) (変換と整列)、[15f の結果書](../../../plans/15f-routing-plan-result.md) (配線計画)、[15g の結果書](../../../plans/15g-fixed-gate-result.md) (FIXED 検査のゲート)、[15h の結果書](../../../plans/15h-routing-execution-result.md) (配線グループの実行)。
