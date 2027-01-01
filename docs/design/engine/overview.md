@@ -34,9 +34,11 @@ geometry ← layout
 | 設計書 | 対象 | 主要な型 |
 |---|---|---|
 | [座標と経路の値](geometry.md) | 座標・矩形・線分・折れ線・向きの値と内部交差の判定 | `Point`、`Rect`、`Segment`、`Polyline`、`Side`、`Intersections` |
-| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点 (図形とコンテナ)、図形ラベルは実装済み、辺ラベルと配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開型の索引、入出力の型の関係の図)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic` |
-| [配置 (layout) 開発者向け](layout/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、1 回の配置の処理フロー、守る条件、エラーを組み立てる場所、変更対象と確認する試験 | `LayoutEngine` (`Placer`)、`ConnectionResolver`、`LabelPlacer`、`BundledFont`、`LayoutChecks` |
+| [配置 (layout) の概要](layout/overview.md) | 利用者向け。責務と対応状況 (配置指定の解決、接続点 (図形とコンテナ)、図形ラベル、配線後の辺ラベルは実装済み、配置領域の auto は未着手)、パッケージの位置付け (図)、利用方法 (呼び出し例、公開型の索引、入出力の型の関係の要約)、入力仕様 (グリッド座標、方向の決め方、ラベル)、出力仕様 (保証範囲)、エラー仕様 (診断のコードと優先順、辺ラベルの警告)、実行特性と制約 | `LayoutEngine`、`LayoutInput`、`ContainerSpec`、`ShapeSpec`、`LabelSpec`、`EdgeSpec`、`PointSpec`、`LayoutPosition`、`LayoutSize`、`LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedLabel`、`LabelLine`、`PlacedEdge`、`ConnectionPoint`、`LayoutDiagnostic`、`EdgeLabelPlacer`、`EdgeLabelSpec`、`EdgeLabelPattern`、`EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning` |
+| [配置 (layout) の入出力の型](layout/types.md) | 利用者向け。公開型の対応関係 (クラス図)。図形配置 (`LayoutInput` → `LayoutResult`) と辺ラベル配置 (`EdgeLabelSpec` → `EdgeLabelResult`) の 2 つの入口と、共有する `LabelLine` | `LayoutInput`、`LayoutResult`、`LabelSpec`、`PlacedLabel`、`EdgeLabelSpec`、`EdgeLabelPattern`、`EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning` |
+| [配置 (layout) 開発者向け](layout/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、1 回の配置の処理フロー、守る条件、エラーを組み立てる場所、変更対象と確認する試験 | `LayoutEngine` (`Placer`)、`EdgeLabelPlacer`、`ConnectionResolver`、`LabelPlacer`、`BundledFont`、`LayoutChecks` |
 | [図形ラベルの計測と配置](layout/labels.md) | 開発者向け。ラベルの入出力の契約、計測条件 (同梱の IPAゴシック、送り幅とインク)、処理順 (明示改行、幅による分割、整列、実描画領域の集約)、フォントの読み込み、守る条件、エラーの文言、備考 | `LabelSpec`、`PlacedLabel`、`LabelLine`、`HorizontalAlignment`、`VerticalAlignment`、`LabelPlacer`、`BundledFont` |
+| [辺ラベルの配置 (配線後)](layout/edge-labels.md) | 開発者向け。辺ラベルの入出力の契約、配置の計算式、処理 (線分の選択、斜線の主軸、計測、位置、配置スペースの判定)、守る条件、警告と不成立の文言、採用案 (折返し幅、斜線、退化線分、両端余白) の備考 | `EdgeLabelPlacer`、`EdgeLabelSpec`、`EdgeLabelPattern`、`EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning`、`EdgeLabelWarningCode` |
 | [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開型の索引、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
 | [配線 (routing) 開発者向け](routing/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の主題の型 |
 | [必須通過点 (VIA) の配線](routing/via.md) | 開発者向け。VIA の起動前検査、展開、復元・再検査、再探索 (処理フロー)、診断の文言、守る条件 | `ViaRouting`、`ViaPlan`、`ViaPreflight`、`IdIssuer`、`CandidateCursor`、`ViaOrderChecker`、`SelfOverlapAnalyzer` |
@@ -59,6 +61,7 @@ application が順序を制御する。
 | 配線前検査 (VIA) | 接続点の検証 (`INVALID_ENDPOINT`)、必須点の位置 (前の点・始点・終点と同じ地点、本体や第三者の禁止領域の内部)、座標の表現可能性。1 辺 1 理由、プロセスを起動しない | [必須通過点 (VIA) の配線](routing/via.md#起動前検査-viapreflightcheckviaroutingpreflight) |
 | 配線結果の検査 (AUTO) | 始点・終点が接続点と一致すること、水平・垂直であること、長さ 0 でない区間があること、禁止領域の内部を通らないこと (出口規則で許容される区間を除く)、接続方向に合っていること | [経路の検証](routing/constraints.md)、[ELK Libavoid との接続](routing/libavoid.md) |
 | 配線結果の検査 (VIA) | 区間ごと: 応答があること、有限、直交 (補正の前後)、長さ 0 でない区間、両端がポートに一致。連結後 (元の辺・元の図形): 接合の一致、出口規則・接続方向・禁止領域、必須点を指定順に通ること、正の長さの自己重複がないこと (あれば方向候補を変えて再探索、最大 16 起動)。点接触・自己交差・再訪は警告 | [必須通過点 (VIA) の配線](routing/via.md#復元再検査-viaroutingrestore) |
+| 辺ラベルの配置 (配線後) | 確定経路の点列から線分を選び、中央に置く。配置スペース不足、斜線、配置可能な線分なしは警告 (配置は続行)。重なりの検査はしない | [辺ラベルの配置 (配線後)](layout/edge-labels.md) |
 | 参照解決 | 未登録の型、不明な出現ID、親参照の循環 | diagram (未着手)。validation を呼ばない (ADR-0016 決定8) |
 | Scene 幾何検査 | ラベルとの交差、重なり、はみ出し | validation (`GeometryValidator`)、scene |
 
@@ -67,7 +70,7 @@ application が順序を制御する。
 ## その他のパッケージ
 
 - `validation` の `GeometryValidator`。`Diagnostic` などの型は使える。業務上の意味検査 (`SemanticValidator`) は作らない (ADR-0016 決定8)。
-- `layout`。diagram が解決した図のモデルから、型で確定した寸法と配置指定に基づく絶対矩形、接続点 (図形とコンテナの両端、未指定の接続方向) の確定、指定点列の絶対座標化、図形ラベルの各行の位置と実描画領域を実装済み ([配置 (layout) の概要](layout/overview.md)、[図形ラベルの計測と配置](layout/labels.md))。辺ラベルの配置と配置領域の auto は未着手。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
+- `layout`。diagram が解決した図のモデルから、型で確定した寸法と配置指定に基づく絶対矩形、接続点 (図形とコンテナの両端、未指定の接続方向) の確定、指定点列の絶対座標化、図形ラベルの各行の位置と実描画領域を実装済み ([配置 (layout) の概要](layout/overview.md)、[図形ラベルの計測と配置](layout/labels.md))。配線後の辺ラベルの配置は独立した入口 `EdgeLabelPlacer` で実装済み ([辺ラベルの配置 (配線後)](layout/edge-labels.md))。配置領域の auto は未着手。`Side` と `FixedEnd` は layout の出力を受けられる形になっている。
 - `scene`。解決済みの図のモデル、LayoutResult、配線結果と検査済み固定経路から矩形・円・文字・アイコン・折れ線へ組み立てる。描画順は z の昇順、同値なら ID 順 (ADR-0016 決定7。ADR-0002 決定7 を改訂)。
 - `render`。Scene を SVG などへ変換する。
 - `diagram`。図の原本 `diagram.yaml` (出現、辺、配線方式 (AUTO / VIA / FIXED) と点列、任意の接続方向) と、registry を引いて参照を解決した図のモデル。参照不成立はここで検出する (ADR-0016 決定2〜4)。

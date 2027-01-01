@@ -1,11 +1,11 @@
 # 図形ラベルの計測と配置
 
-対象　`io.github.tsuyoshioiwa.pdk.layout` のラベルの入出力 (`LabelSpec`、`PlacedLabel`、`LabelLine`) と、計測・折り返し・配置の内部実装 (`LabelPlacer`、`BundledFont`)。実装済み (13e-2、2026-12-31)。利用者向けの仕様は [配置 (layout) の概要](overview.md)、パッケージ全体の内部構成は [配置 (layout) 開発者向け](developer-guide.md)。
+対象　`io.github.tsuyoshioiwa.pdk.layout` のラベルの入出力 (`LabelSpec`、`PlacedLabel`、`LabelLine`) と、計測・折り返し・配置の内部実装 (`LabelPlacer`、`BundledFont`)。実装済み (13e-2、2026-12-31)。配線後の辺ラベルの配置は [辺ラベルの配置 (配線後)](edge-labels.md) (計測と行の組み立ては同じ `LabelPlacer` を共有する)。利用者向けの仕様は [配置 (layout) の概要](overview.md)、パッケージ全体の内部構成は [配置 (layout) 開発者向け](developer-guide.md)。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 責務と境界
 
-layout は図形の絶対矩形が決まった後、選択済みの配置パターンに従って文字を各行に配置する (ADR-0017 決定5)。図形本体の位置・寸法と接続点はこの処理で変化しない。経路に沿って位置を決める辺ラベルは対象外 (配線後。担当は application・scene の設計時に決める)。
+layout は図形の絶対矩形が決まった後、選択済みの配置パターンに従って文字を各行に配置する (ADR-0017 決定5)。図形本体の位置・寸法と接続点はこの処理で変化しない。経路に沿って位置を決める辺ラベルは配線後の別の入口 (`EdgeLabelPlacer`、[辺ラベルの配置 (配線後)](edge-labels.md)) が担い、計測 (`LabelPlacer.measure`) と行の位置の組み立て (`LabelPlacer.position`) だけをここから共有する。
 
 | すること | しないこと (担当) |
 |---|---|
@@ -46,7 +46,7 @@ layout は図形の絶対矩形が決まった後、選択済みの配置パタ�
 
 ## 処理
 
-`LayoutEngine` の配置の中で、図形本体の矩形が決まった直後に `LabelPlacer.place` が呼ばれる。処理は 明示改行 → 幅による分割 → 整列 → 実描画領域の集約 の順。
+`LayoutEngine` の配置の中で、図形本体の矩形が決まった直後に `LabelPlacer.place` が呼ばれる。処理は 明示改行 → 幅による分割 → 整列 → 実描画領域の集約 の順。`LabelPlacer` は 計測 (`measure`。分割と各行の送り幅・インク) と 行の位置の組み立て (`position`。開始Xと先頭行ボックスの上端からベースラインと実描画領域を作る) に分かれており、`place` はその間で整列 (下の表) だけを行う。辺ラベルの `EdgeLabelPlacer` は同じ `measure` / `position` を使い、整列の代わりに線分の中央と配置パターンの辺で位置を決める ([辺ラベルの配置 (配線後)](edge-labels.md#配置の計算))。
 
 ### 計測条件
 
@@ -112,14 +112,14 @@ layout は図形の絶対矩形が決まった後、選択済みの配置パタ�
 - フォントサイズがおよそ 1e5 px を超えると Java2D の計測値が 0 に飽和した (OpenJDK 21.0.2 で確認。例外にはならない)。上限は設けていない。
 - 補助文字でフォントが持たない文字は .notdef (欠落グリフ) として計測・描画される。フォールバックフォントは使わない (OS 依存を避けるため)。
 - 分割はコードポイント単位で、基底文字と結合文字の間でも改行し得る (ADR-0017 決定3「禁則処理は行わない」)。グラフェム単位の分割は追加要件。
-- 配置領域の幅・高さの auto と複数ラベルは追加要件 (ADR-0017)。辺ラベルの配置は配線後の別処理。
+- 配置領域の幅・高さの auto と複数ラベルは追加要件 (ADR-0017)。辺ラベルの配置は配線後の別 API ([辺ラベルの配置 (配線後)](edge-labels.md))。その折返し幅・斜線・退化線分・両端余白の扱いは採択済みの ADR に規定がなく、同書の「備考」に採用案を記している。
 - ラベルが接続点を覆う場合の扱い、障害物選別への `ink` の利用は application の設計で ADR-0014 と合わせて決める。`RoutingRequest` は変更していない。
 - scene・render が SVG で同じ改行・位置を再現するか (フォントの埋め込み方法、`letter-spacing`、`text-anchor`) は render 設計時の検証事項。ここでは `LabelLine.start` をベースラインの開始点としてそのまま描けば一致する前提。
 - `java.desktop` モジュール (Java2D) が必要。OS にフォントが 1 つもインストールされていない環境での `Font.createFont` は未確認。
 
 ## 関連資料
 
-- 利用者向けの [配置 (layout) の概要](overview.md)。パッケージ全体の内部構成と守る条件は [配置 (layout) 開発者向け](developer-guide.md)。
+- 利用者向けの [配置 (layout) の概要](overview.md)。パッケージ全体の内部構成と守る条件は [配置 (layout) 開発者向け](developer-guide.md)。配線後の辺ラベルは [辺ラベルの配置 (配線後)](edge-labels.md)。
 - [ADR-0017](../../../adr/0017-label-policy.md) 決定1〜5 (定義と上書き、配置パターン、文字組みと領域超過、フォントの配布、処理境界)。ADR-0016 決定6 (ラベルの定義元)、決定9 (layout の入出力)、ADR-0014 (障害物の選別)、ADR-0015 決定3・4 (寸法は型で確定、再整列しない)。
 - [配線の入出力と公開契約](../routing/contract.md) (`Obstacle`、余白を加える場所)。
 - 実装前の計画と結果、試験コマンド、JAR 内の資源、配布条件の確認結果は `docs/plans/13e-2-label-layout.md` と [エンジン開発ガイド](../../../../engine/README.md) の「Layout の設計と実装 (13、13e)」。

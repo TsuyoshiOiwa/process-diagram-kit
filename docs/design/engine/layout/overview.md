@@ -1,5 +1,5 @@
 # 配置 (layout) の概要
-対象　`io.github.tsuyoshioiwa.pdk.layout` を application などから呼び出す人向けの仕様。呼び出しに使う型、入力・出力の契約、エラー、実行特性を示す。ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)、内部の構成は [配置 (layout) 開発者向け](developer-guide.md)。設計の経緯と実装前に決めた点は `docs/plans/13-layout-design.md`、`docs/plans/13e-layout-implementation.md`、`docs/plans/13e-2-label-layout.md`、実装レビューへの修正は `docs/plans/13f-layout-implementation-review.md`。
+対象　`io.github.tsuyoshioiwa.pdk.layout` を application などから呼び出す人向けの仕様。呼び出しに使う型、入力・出力の契約、エラー、実行特性を示す。型の対応関係 (クラス図) は [配置 (layout) の入出力の型](types.md)、ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)、配線後の辺ラベルは [辺ラベルの配置 (配線後)](edge-labels.md)、内部の構成は [配置 (layout) 開発者向け](developer-guide.md)。設計の経緯と実装前に決めた点は `docs/plans/13-layout-design.md`、`docs/plans/13e-layout-implementation.md`、`docs/plans/13e-2-label-layout.md`、実装レビューへの修正は `docs/plans/13f-layout-implementation-review.md`。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 1. 責務と境界
@@ -8,6 +8,7 @@
 
 - 出現ID、親参照、位置、確定寸法、辺の指定から、図全体の座標系におけるコンテナと図形の絶対矩形、辺の両端の接続点と外向き、指定点列の絶対座標を返す (ADR-0016 決定9)。
 - 図形の解決済みラベル (`LabelSpec`) から、選択済みの配置パターンに従って各行のベースライン上の描画開始点と実描画領域を返す (ADR-0017 決定3・5)。明示改行を尊重し、折り返しが有効なら行の送り幅だけで分割する。領域を超えても全文を行として返し、診断は出さない。
+- 配線が確定した後、辺 ID、経路の点列、解決済みの文字条件、配置パターンから辺ラベルを配置する (`EdgeLabelPlacer`。図形配置とは独立した入口)。点列の隣接 2 点を 1 線分とし、パターンで選んだ線分の中央に置く。上下左右は図上の方向。長さが足りなくても警告して配置し、全文を返す (ADR-0019 決定2・3、ADR-0022 決定3)。
 - グリッド間隔は縦横とも `LayoutEngine.GRID` (20図内px)。絶対位置は丸めず、端・接続点・ラベルの行を再スナップしない (ADR-0015 決定4)。
 - 配置は ID と親子関係だけから決まる。ある図形を追加・削除・変更しても、同じ定義や座標系を参照していない図形の位置は変わらない (13-layout-design.md §1)。入力のリストの順序にも依存しない。ラベルの計測も出現ごとに独立で、ラベルの有無は図形本体の矩形と接続点を変えない。
 - 未指定の接続方向は layout が決める (3.3)。明示された方向を最優先にし、FIXED で折れ点の方向と矛盾しても修正しない (ADR-0002 決定9)。
@@ -25,6 +26,7 @@ flowchart TD
     R["routing<br/>自動配線 (AUTO・VIA)"]
     V["validation<br/>固定経路の検査"]
     M["application<br/>診断の集約、結果の統合"]
+    L2["layout<br/>辺ラベルの配置 (配線後)"]
     S["scene<br/>描画情報の構築"]
 
     D -->|"LayoutInput"| L
@@ -33,14 +35,17 @@ flowchart TD
     A -->|FIXED| V
     R -->|RoutingResult| M
     V -->|検査結果| M
+    M -->|"辺 ID、確定経路、文字条件、配置パターン (EdgeLabelSpec)"| L2
+    L2 -->|"EdgeLabelResult"| M
     L -->|"配置 (LayoutResult)"| S
     D -->|"解決済みの図のモデル"| S
-    M -->|経路| S
+    M -->|"経路、辺ラベルの配置結果"| S
 
     style L fill:#1168bd,color:#fff
+    style L2 fill:#1168bd,color:#fff
 ```
 
-呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形のうち `z >= 0` のものを routing の `Node` / `Obstacle` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベルの `PlacedLabel.ink()` (実描画領域) を障害物にするかどうか、配線の余白をどう扱うかも application が決める (ADR-0014 の検討事項。layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。diagram と application は未実装。
+呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形のうち `z >= 0` のものを routing の `Node` / `Obstacle` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベルの `PlacedLabel.ink()` (実描画領域) を障害物にするかどうか、配線の余白をどう扱うかも application が決める (ADR-0014 の検討事項。layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。配線の確定後は、application が辺ごとに 辺 ID、確定経路の点列、解決済みの文字条件、配置パターンを `EdgeLabelSpec` にまとめて `EdgeLabelPlacer` に渡し、返った `EdgeLabelResult` (配置結果と警告) を scene に渡す (ADR-0019 決定1、ADR-0022 決定3)。diagram と application は未実装。
 
 ### 1.3 担当しないこと
 
@@ -55,7 +60,7 @@ flowchart TD
 | 描画順、障害物の選別 (図形の `z >= 0`)、経路探索 | application、routing、scene |
 | 親領域からのはみ出し、図形同士の重なり、配線に必要な通行領域、ラベルと線の交差 | validation の幾何検査 (未実装)、routing |
 | FIXED の明示方向と折れ点の矛盾の検査 | validation (`FixedRouteValidator`)。layout は明示を優先するだけ |
-| 経路上のラベル (辺ラベル) の最終配置 | 配線後。担当は application・scene の設計時に決める (ADR-0016 決定9、ADR-0017 決定5) |
+| 辺ラベルと配線・他のラベルの重なりの検査と解消、ラベル同士の描画順 | validation の Scene 幾何検査、scene、作図者 (ADR-0019 決定1・3)。layout は配線後に `EdgeLabelPlacer` で配置し、不足や斜線を警告するだけ (5.3) |
 | ラベルを SVG で描くときのフォント指定 | scene・render。layout は行の文字列とベースラインの開始点だけを返し、描画属性は図のモデルから取る |
 | 描画、診断の表示 | scene、render、cli |
 
@@ -71,7 +76,8 @@ flowchart TD
 | 辺の両端としてのコンテナ (Pool・Lane の外周への接続) | 対応済み (2026-12-31)。図形とコンテナを同じ ID 空間で解決し、接続点と外向きの規則は図形と同じ | ADR-0020 決定1、3.2、3.4 |
 | 配置の失敗の診断 | 対応済み (13e-1)。成立した要素は結果に残す。親参照の循環の当事者と循環している親を持つ要素の区別、表示に対象 ID の追加は 13f | ADR-0016 決定8 |
 | 図形ラベルの計測、明示改行、幅による分割、整列、実描画領域 | 対応済み (13e-2)。`LabelSpec` → `PlacedLabel`。同梱の IPAゴシックで計測 | ADR-0017 決定2〜5、3.6、[図形ラベルの計測と配置](labels.md) |
-| 辺ラベルの配置、配置領域の auto、複数ラベル | 未実装 (追加要件) | ADR-0017 |
+| 辺ラベルの配置 (配線後の別 API) | 対応済み (2026-12-31)。`EdgeLabelPlacer.place(EdgeLabelSpec)` → `EdgeLabelResult`。線分の選択、中央配置、間隔、警告。折返し幅・斜線・退化線分・両端余白の扱いは採用案で実装 ([辺ラベルの配置 (配線後)](edge-labels.md#備考)) | ADR-0019 決定2・3、ADR-0022 決定3、[辺ラベルの配置 (配線後)](edge-labels.md) |
+| 配置領域の auto、複数ラベル | 未実装 (追加要件) | ADR-0017 |
 | 配置に必須の情報が欠けたまま SVG を出力しない | 呼び出し側 (application、未実装) が `diagnostics` で判断 | ADR-0016 決定8 |
 
 ## 2. 利用方法
@@ -138,6 +144,17 @@ placedLabel.ink();                                // 実描画領域 (絶対座�
 - ラベルがあっても `placed.bounds()` と辺の接続点は変わらない。
 - ラベルが領域を超えても全文が `lines` に入り、`diagnostics` には出ない。
 
+配線が確定した辺にラベルを置くには、配線の後に `EdgeLabelPlacer` を呼ぶ (3.6 の辺ラベル、詳細は [辺ラベルの配置 (配線後)](edge-labels.md))。
+
+```java
+EdgeLabelSpec spec = new EdgeLabelSpec("flow-001", List.of(new Point(0, 0), new Point(200, 0), new Point(200, 150)),
+        "承認", 12, 1, null, EdgeLabelPattern.DEFAULT);      // 折返し幅 null は折り返さない。既定は最長線分の右・上、間隔 4
+EdgeLabelResult result = new EdgeLabelPlacer().place(spec);  // 1 辺につき 1 回。配線や図形配置はやり直さない
+for (EdgeLabelWarning w : result.warnings()) { … }            // 配置スペース不足、斜線 (WARNING。配置は続行)
+PlacedEdgeLabel label = result.label();                       // 配置できなければ null (failure か警告が理由を示す)
+label.segmentIndex(); label.area(); label.lines(); label.ink();  // 選択した線分、ラベル全体の領域、行、実描画領域
+```
+
 ### 2.2 公開型の索引
 
 パッケージは `io.github.tsuyoshioiwa.pdk.geometry`、`io.github.tsuyoshioiwa.pdk.layout`。各型・コンストラクタ・メソッドの契約 (引数の意味、null の許容、構築時の例外、結果の内容と順序) は Javadoc を正本とする。契約を確認するときは `engine/src/main/java/` 配下のソースを直接読む。HTML として通読するときは [エンジン開発ガイド](../../../../engine/README.md) の「コマンド」で生成する ([文書・コメント規約](../documentation-policy.md#2-設計書の構成))。ここは目的から型を引く索引で、Javadoc と同じ内容は書かない。
@@ -150,173 +167,12 @@ placedLabel.ink();                                // 実描画領域 (絶対座�
 | 座標 | `geometry` の `Point`、`Rect`、`Side` | [座標と経路の値](../geometry.md) |
 | 結果を受け取る | `LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedEdge`、`PlacedLabel`、`LabelLine`、`ConnectionPoint` | 4.2 保証範囲、3.3 方向の決め方、[図形ラベルの計測と配置](labels.md) |
 | 診断を見る | `LayoutDiagnostic`、`LayoutDiagnosticCode` | 5. エラー仕様 |
+| 配線後に辺ラベルを配置する | `EdgeLabelPlacer.place(EdgeLabelSpec)`、`EdgeLabelSpec`、`EdgeLabelPattern` | 3.6 辺ラベル、4.2 保証範囲、5.3 辺ラベルの警告、[辺ラベルの配置 (配線後)](edge-labels.md) |
+| 辺ラベルの結果と警告を受け取る | `EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning`、`EdgeLabelWarningCode` | 4.2、5.3、[辺ラベルの配置 (配線後)](edge-labels.md#契約) |
 
 ### 2.3 入出力の型の関係
 
-`ContainerSpec` / `ShapeSpec` / `EdgeSpec` (入力) と `PlacedContainer` / `PlacedShape` / `PlacedEdge` (出力) は対応する型で、同じ出現ID・辺IDで結ぶ。`ShapeSpec` の `LabelSpec` (入力) は `PlacedShape` の `PlacedLabel` (出力) に対応し、`PlacedLabel` が `LabelLine` の並びを持つ。`LayoutPosition.Absolute` はコンテナでは左上、図形では中心を表す。`RoutingMode` は routing の型ではなく layout 独自の列挙で、application が変換する。`ConnectionPoint` は routing の `Endpoint` ではなく、ノード ID を持たない (辺の `sourceId` / `targetId` が参照を持つ)。
-
-`EdgeSpec` の `sourceId` / `targetId` は `ContainerSpec` と `ShapeSpec` の共通の名前空間を参照し、対応する `PlacedEdge` の `sourceId` / `targetId` は `PlacedContainer` または `PlacedShape` のいずれかの ID になる (ADR-0020 決定1)。辺はどちらに接続したかを示す型を持たず、呼び出し側は `LayoutResult.containers` と `shapes` に ID で照合する。`parentId` と `PointSpec.frameId` はコンテナだけを参照する。
-
-```mermaid
-classDiagram
-    class LayoutEngine {
-        +layout(LayoutInput) LayoutResult
-    }
-    class LayoutInput {
-        +List~ContainerSpec~ containers
-        +List~ShapeSpec~ shapes
-        +List~EdgeSpec~ edges
-    }
-    class LayoutResult {
-        +List~PlacedContainer~ containers
-        +List~PlacedShape~ shapes
-        +List~PlacedEdge~ edges
-        +List~LayoutDiagnostic~ diagnostics
-        +hasDiagnostics() boolean
-    }
-    class LayoutPosition {
-        <<sealed interface>>
-    }
-    class Absolute["LayoutPosition.Absolute"]
-    class Grid["LayoutPosition.Grid"]
-    class LayoutSize
-    class ShapeKind {
-        <<enumeration>>
-    }
-    class RoutingMode {
-        <<enumeration>>
-    }
-    class HorizontalAlignment {
-        <<enumeration>>
-    }
-    class VerticalAlignment {
-        <<enumeration>>
-    }
-    class ContainerSpec {
-        +String id
-        +String parentId
-        +LayoutPosition position
-        +LayoutSize size
-    }
-    class ShapeSpec {
-        +String id
-        +String parentId
-        +LayoutPosition position
-        +ShapeKind shape
-        +LayoutSize size
-        +LabelSpec label
-    }
-    class LabelSpec {
-        +String text
-        +double fontSize
-        +double lineHeight
-        +boolean wrap
-        +Rect area
-        +HorizontalAlignment horizontal
-        +VerticalAlignment vertical
-    }
-    class EdgeSpec {
-        +String id
-        +String sourceId
-        +String targetId
-        +Side sourceSide
-        +Side targetSide
-        +RoutingMode mode
-        +List~PointSpec~ points
-    }
-    class PointSpec {
-        +String frameId
-        +LayoutPosition position
-    }
-    class PlacedContainer {
-        +String id
-        +String parentId
-        +Rect bounds
-    }
-    class PlacedShape {
-        +String id
-        +String parentId
-        +Rect bounds
-        +ShapeKind shape
-        +PlacedLabel label
-    }
-    class PlacedLabel {
-        +Rect area
-        +List~LabelLine~ lines
-        +Rect ink
-    }
-    class LabelLine {
-        +String text
-        +Point start
-    }
-    class PlacedEdge {
-        +String id
-        +String sourceId
-        +String targetId
-        +ConnectionPoint source
-        +ConnectionPoint target
-        +RoutingMode mode
-        +List~Point~ points
-    }
-    class ConnectionPoint {
-        +Point point
-        +Side side
-        +at(Rect, Side) ConnectionPoint
-    }
-    class LayoutDiagnostic {
-        +LayoutDiagnosticCode code
-        +String subjectId
-        +String message
-    }
-    class LayoutDiagnosticCode {
-        <<enumeration>>
-    }
-
-    LayoutEngine ..> LayoutInput : 入力
-    LayoutEngine ..> LayoutResult : 出力
-    LayoutInput "1" *-- "0..*" ContainerSpec : containers
-    LayoutInput "1" *-- "0..*" ShapeSpec : shapes
-    LayoutInput "1" *-- "0..*" EdgeSpec : edges
-    LayoutPosition <|.. Absolute
-    LayoutPosition <|.. Grid
-    ContainerSpec --> LayoutPosition : position
-    ContainerSpec --> LayoutSize : size
-    ShapeSpec --> LayoutPosition : position
-    ShapeSpec --> LayoutSize : size
-    ShapeSpec --> ShapeKind : shape
-    ShapeSpec --> LabelSpec : label (0..1)
-    LabelSpec --> Rect : area
-    LabelSpec --> HorizontalAlignment : horizontal
-    LabelSpec --> VerticalAlignment : vertical
-    EdgeSpec "1" *-- "0..*" PointSpec : points (順序付き)
-    EdgeSpec --> RoutingMode : mode
-    EdgeSpec ..> ContainerSpec : sourceId / targetId
-    EdgeSpec ..> ShapeSpec : sourceId / targetId
-    PointSpec --> LayoutPosition : position
-    PointSpec ..> ContainerSpec : frameId (0..1)
-    LayoutResult "1" *-- "0..*" PlacedContainer : containers (ID 順)
-    LayoutResult "1" *-- "0..*" PlacedShape : shapes (ID 順)
-    LayoutResult "1" *-- "0..*" PlacedEdge : edges (ID 順)
-    LayoutResult "1" *-- "0..*" LayoutDiagnostic : diagnostics
-    PlacedContainer --> Rect : bounds
-    PlacedShape --> Rect : bounds
-    PlacedShape --> ShapeKind : shape
-    PlacedShape --> PlacedLabel : label (0..1)
-    PlacedLabel --> Rect : area
-    PlacedLabel "1" *-- "1..*" LabelLine : lines (上から順)
-    PlacedLabel --> Rect : ink (0..1)
-    LabelLine --> Point : start
-    PlacedEdge "1" *-- "2" ConnectionPoint : source, target
-    PlacedEdge "1" *-- "0..*" Point : points (順序付き)
-    PlacedEdge --> RoutingMode : mode
-    PlacedEdge ..> PlacedContainer : sourceId / targetId
-    PlacedEdge ..> PlacedShape : sourceId / targetId
-    ConnectionPoint --> Point : point
-    ConnectionPoint --> Side : side
-    LayoutDiagnostic --> LayoutDiagnosticCode : code
-```
-
-`Rect`、`Point`、`Side` は `geometry` の型。`EdgeSpec` の `sourceSide` / `targetSide` と `PointSpec` の `frameId` は省略可 (null)。`ShapeSpec.label`、`PlacedShape.label`、`PlacedLabel.ink` も null を返す (未指定、ラベルなし、インクなし)。
+`ContainerSpec` / `ShapeSpec` / `EdgeSpec` (入力) と `PlacedContainer` / `PlacedShape` / `PlacedEdge` (出力) は対応する型で、同じ出現ID・辺IDで結ぶ。`ShapeSpec` の `LabelSpec` は `PlacedShape` の `PlacedLabel` に対応し、`PlacedLabel` が `LabelLine` の並びを持つ。辺ラベルは `EdgeLabelSpec` → `EdgeLabelResult` → `PlacedEdgeLabel` が対応し、行の型 `LabelLine` だけを図形ラベルと共有する。`RoutingMode` と `ConnectionPoint` は routing の型ではなく layout 独自の型で、application が変換する。`EdgeSpec` の両端は図形とコンテナの共通の名前空間を参照する (ADR-0020 決定1)。クラス図と対応関係の詳細は [配置 (layout) の入出力の型](types.md)。
 
 ## 3. 入力仕様
 
@@ -376,7 +232,7 @@ ID は `String`。採番は layout は行わない (ADR-0011)。
 
 ### 3.5 入力時の例外
 
-入力型の構築時と `layout` の呼び出し時に、呼び出し側の誤りだけを例外で返す。`IllegalArgumentException` または `NullPointerException`。空白の ID、null の成分、null のリスト・要素、非有限の寸法、`Absolute` の点への `frameId`、AUTO への点列、null の `input`。ラベルでは、null の `text`・`area`・揃え、非有限のフォントサイズ・行高倍率、配置領域の負の幅・高さ。親子関係の不整合、寸法が 0 以下、座標の表現不能、両端や基準の不明、ラベルの 0 以下の値、フォント資源の欠落・破損はここでは判定せず、配置時に `LayoutDiagnostic` になる (5. エラー仕様)。
+入力型の構築時と `layout` の呼び出し時に、呼び出し側の誤りだけを例外で返す。`IllegalArgumentException` または `NullPointerException`。空白の ID、null の成分、null のリスト・要素、非有限の寸法、`Absolute` の点への `frameId`、AUTO への点列、null の `input`。ラベルでは、null の `text`・`area`・揃え、非有限のフォントサイズ・行高倍率、配置領域の負の幅・高さ。辺ラベル (`EdgeLabelSpec`、`EdgeLabelPattern`) では、null の成分・空白の辺 ID・2 点未満の点列に加えて、0 以下のフォントサイズ・行高倍率・折返し幅と負の間隔も構築時に拒否する。親子関係の不整合、寸法が 0 以下、座標の表現不能、両端や基準の不明、図形ラベルの 0 以下の値、フォント資源の欠落・破損はここでは判定せず、配置時に `LayoutDiagnostic` になる (5. エラー仕様)。
 
 ### 3.6 ラベル
 
@@ -390,6 +246,8 @@ ID は `String`。採番は layout は行わない (ADR-0011)。
 - **horizontal** / **vertical**　`LEFT` / `CENTER` / `RIGHT` と `TOP` / `CENTER` / `BOTTOM`。各行を行の送り幅で水平に揃え、全行の行ボックス (行の高さ × 行数) を垂直に揃える。余りが負でも同じ計算で、はみ出しても位置を戻さない。矩形や揃えの個別上書き、オフセットは導入しない (ADR-0017 決定2)。
 
 計測は JAR に同梱した IPAゴシックで行う (ADR-0017 決定4)。処理の詳細 (行の分割、ベースラインの位置、実描画領域の集約) は [図形ラベルの計測と配置](labels.md#処理)。
+
+**辺ラベル** (配線後)。`EdgeLabelSpec(edgeId, route, text, fontSize, lineHeight, wrapWidth, pattern)` を `EdgeLabelPlacer.place` へ渡す。1 辺につき 1 件。`route` は確定経路の点列 (2 点以上。不変コピー)。`wrapWidth` は折返し幅で、null (既定) なら折り返さず明示改行だけ保持し、指定すればその幅で折り返す (線分長からは決めない)。`pattern` は `EdgeLabelPattern(selection, horizontal, vertical, gap)`。`selection` は `AUTO` (最長。同長なら始点側) / `FIRST` / `LAST`、`horizontal` は `ABOVE` / `BELOW`、`vertical` は `RIGHT` / `LEFT`、`gap` は配線と文字の間隔 (既定 `EdgeLabelPattern.DEFAULT`、4)。diagram が registry の辺の型からパターン名を解決して渡す (図形ラベルと同じ)。パターン内部の個別上書きやオフセットはない (ADR-0019 決定2)。配置の計算式は [辺ラベルの配置 (配線後)](edge-labels.md#配置の計算)。
 
 ## 4. 出力仕様
 
@@ -437,6 +295,9 @@ flowchart TD
 | ラベルが図形に収まる、接続点やアイコンと重ならない | 保証なし。validation と application の判断に委ねる |
 | 親領域からのはみ出し、図形同士の重なり、配線に必要な通行領域 | 保証なし。validation と routing の判定に委ねる |
 | 経路の形 | 保証なし。layout は経路を決めない |
+| 辺ラベルを置く線分が点列とパターンだけから決まり、上下左右が点列の向きによらず図上の方向になる | あり。文字列・フォントサイズ・折返し幅によらない。`AUTO` は最長 (同長なら始点側)、`FIRST` / `LAST` は指定どおり (ADR-0019 決定2) |
+| 辺ラベルの各行の位置とラベル全体の領域が計算式どおり | あり。線分の中央、間隔はパターンどおり、文字は横書き。斜線は主軸で扱う |
+| 辺ラベルが選択した線分に収まる、配線・他のラベル・図形と重ならない | 保証なし。不足は警告して配置し、全文を返す。重なりは検査しない (ADR-0019 決定3) |
 
 ## 5. エラー仕様
 
@@ -464,6 +325,16 @@ flowchart TD
 - ラベルが配置領域を超えることは診断にならない (ADR-0017 決定3)。
 - 文言は原因と、原因に関わる参照先 (親、接続元・接続先、点列の基準) の ID を含む。対象自身の ID は文言に含めず、`display()` が別に出す。表示の例: `UNKNOWN_PARENT　[a]　親 `missing` が配置されていないため配置しない`、`PARENT_CYCLE　[a]　親 `b` への参照が循環しているため配置しない`、`DUPLICATE_ID　[x]　ID が重複しているため、該当する要素を配置しない`、`UNKNOWN_SHAPE　[e]　接続先 `pool` が配置されていないため配線指定を解決しない`、`FONT_UNAVAILABLE　[a]　ラベルを計測するフォントを読み込めないため配置しない (資源 /fonts/ipag.ttf がクラスパスに見つからない)`。文言の例は `LayoutDiagnosticsTest` の「診断の表示はコードと対象IDと文言を全角空白でつなぐ」と `LabelLayoutTest`。
 
+### 5.3 辺ラベルの警告 (配線後)
+
+`EdgeLabelPlacer.place` は失敗を例外で返さない。配置した上での注意は `EdgeLabelResult.warnings` (`EdgeLabelWarning`。すべて WARNING で、配置を続行する。ERROR の警告コードはない) に入り、配置の不成立は `failure` (`LayoutDiagnostic`。`FONT_UNAVAILABLE`、`UNREPRESENTABLE_COORDINATE`。その辺の `label` は null) に入る。`LayoutDiagnostic` に severity は導入せず、不成立の意味を変えない。呼び出し側は `EdgeLabelWarningCode` で分岐し、文言に依存しない (application は `name()` を共通診断型の code に引き継ぐ)。
+
+| コード | 発生条件 | 配置 |
+|---|---|---|
+| `EDGE_LABEL_DIAGONAL_SEGMENT` | 選択した線分が水平でも垂直でもない (FIXED)。主軸 (\|dx\| ≥ \|dy\| なら水平) として扱い、パターンの辺に置く。文字は回転しない | する |
+| `EDGE_LABEL_INSUFFICIENT_SPACE` | 水平: 行の最大送り幅 > 線分長。垂直: 行ボックスの高さ > 線分長。両端の余白は 0 | する (中央、全文) |
+| `EDGE_LABEL_NO_USABLE_SEGMENT` | 長さ 0 より大きい線分がない (通常は届かない入力) | しない |
+
 ## 6. 実行特性と制約
 
 ### 6.1 実行環境
@@ -475,15 +346,15 @@ Java 21 の標準 API (`java.desktop` の Java2D) だけを使い、外部ライ
 | 項目 | 仕様 |
 |---|---|
 | 呼び出し方式 | 同期・ブロッキング。外部通信はない |
-| 処理単位 | 図単位 (`LayoutInput` 1 件) |
-| スレッド安全性 | あり。`LayoutEngine` は状態を持たず、複数スレッドから同じインスタンスを呼べる。同梱フォントの読み込みはクラスの初期化で 1 回だけ行われ、`java.awt.Font` は不変 |
+| 処理単位 | 図単位 (`LayoutInput` 1 件)。辺ラベルは辺単位 (`EdgeLabelSpec` 1 件) |
+| スレッド安全性 | あり。`LayoutEngine`、`EdgeLabelPlacer` は状態を持たず、複数スレッドから同じインスタンスを呼べる。同梱フォントの読み込みはクラスの初期化で 1 回だけ行われ、`java.awt.Font` は不変 |
 | 入力と結果の型 | すべて不変 |
 | 外部資源 | JAR 内のフォントとライセンス文書だけ (クラスパスから読む)。ファイルシステムへの書き込み、ネットワーク、外部プロセスはない |
 
 ### 6.3 既知の制約
 
 - コンテナの配置は親が決まったものから順に緩和するため、親子が長く連なる入力ではコンテナ数の2乗に比例する時間がかかり得る。
-- ラベルの折り返しは Unicode コードポイント単位で、基底文字と結合文字の間でも改行し得る。禁則処理、英単語の境界、グラフェム単位の分割はしない (ADR-0017 決定3)。配置領域の幅・高さの auto、複数ラベル、オフセット、回転、辺ラベルの配置は未実装 (追加要件)。
+- ラベルの折り返しは Unicode コードポイント単位で、基底文字と結合文字の間でも改行し得る。禁則処理、英単語の境界、グラフェム単位の分割はしない (ADR-0017 決定3)。配置領域の幅・高さの auto、複数ラベル、オフセット、回転は未実装 (追加要件)。辺ラベルの折返し幅・斜線・退化線分・両端余白の扱いは採択済みの ADR に規定がなく、採用案で実装している ([辺ラベルの配置 (配線後)](edge-labels.md#備考))。
 - フォントが持たない文字は欠落グリフとして計測・描画する (フォールバックフォントは使わない)。フォントサイズがおよそ 1e5 px を超えると Java2D の計測値が 0 に飽和する (例外にはならない)。
 - 計測値の再現性は同じ JDK・同じフォントファイルの範囲で確認している (別 JVM で一致)。別 JDK・別 OS、SVG 描画との一致は未確認 ([図形ラベルの計測と配置](labels.md#備考))。
 - ラベルの実描画領域 (`PlacedLabel.ink()`) を配線の障害物にするか、余白をどう付けるかは application が決める。layout は余白を加えない。
@@ -492,7 +363,7 @@ Java 21 の標準 API (`java.desktop` の Java2D) だけを使い、外部ライ
 ## 7. 関連資料
 
 - [索引](../README.md)、[概要](../overview.md) (依存方向、処理の段階)、[座標と経路の値](../geometry.md) (`Point`、`Rect`、`Side`)。
-- [図形ラベルの計測と配置](labels.md) (ラベルの契約、処理順、整列の計算、守る条件、フォントの読み込み)、[配置 (layout) 開発者向け](developer-guide.md) (内部の責務の一覧、処理フロー、変更対象と確認する試験)。
+- [図形ラベルの計測と配置](labels.md) (ラベルの契約、処理順、整列の計算、守る条件、フォントの読み込み)、[辺ラベルの配置 (配線後)](edge-labels.md) (辺ラベルの入出力、配置の計算、処理、守る条件、警告、採用案)、[配置 (layout) の入出力の型](types.md) (公開型の対応関係のクラス図)、[配置 (layout) 開発者向け](developer-guide.md) (内部の責務の一覧、処理フロー、変更対象と確認する試験)。
 - [配線 (routing) の概要](../routing/overview.md) (layout の出力を受け取る側の位置付け)、[配線の入出力と公開契約](../routing/contract.md) (`Node`、`Obstacle`、`Endpoint` の契約、余白を加える場所)、[FIXED の配線前検査](../validation/fixed.md) (明示方向と固定経路の矛盾の検査)。
 - `docs/plans/13-layout-design.md` (設計)、`docs/plans/13-layout-design-review.md` (レビューと合意)、`docs/plans/13e-layout-implementation.md` (実装前に決めた点と根拠、試験、結果)、`docs/plans/13e-2-label-layout.md` (ラベルの計画と結果)、`docs/plans/13f-layout-implementation-review.md` (実装レビューと修正の結果)。
-- ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別)、ADR-0017 (ラベルの定義と配置パターン、領域超過、フォントの配布、処理境界)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方に接続できる。型ごとの接続可否属性や業務上の接続制約は設けない)。
+- ADR-0015 (配置を原本に記録し固定20単位のグリッドで位置を再現する)、ADR-0016 決定8・9・10 (意味検査なし、layout の入出力、障害物の選別)、ADR-0017 (ラベルの定義と配置パターン、領域超過、フォントの配布、処理境界)、ADR-0019 (辺ラベルは配線後に線分を選んで配置、警告と調整)、ADR-0022 決定3 (辺ラベルは配線後に layout の専用 API で配置)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方に接続できる。型ごとの接続可否属性や業務上の接続制約は設けない)。

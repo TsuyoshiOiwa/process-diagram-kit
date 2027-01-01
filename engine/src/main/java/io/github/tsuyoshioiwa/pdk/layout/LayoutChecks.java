@@ -29,6 +29,13 @@ final class LayoutChecks {
         }
     }
 
+    static void requirePositive(double value, String name) {
+        requireFinite(value, name);
+        if (value <= 0) {
+            throw new IllegalArgumentException(name + " must be positive but was " + value);
+        }
+    }
+
     /** null でない要素だけを許し、不変コピーを返す。 */
     static <T> List<T> copy(List<T> list, String name) {
         Objects.requireNonNull(list, name);

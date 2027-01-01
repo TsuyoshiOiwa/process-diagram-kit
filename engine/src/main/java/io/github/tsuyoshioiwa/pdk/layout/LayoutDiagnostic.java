@@ -8,6 +8,9 @@ import java.util.Objects;
  * <p>診断は違反を報告するだけで、入力を修正しない。続行・停止は application が決める (ADR-0016 決定8)。
  * 診断に対応する要素は {@link LayoutResult} に含まれない。
  *
+ * <p>辺ラベル配置 ({@link EdgeLabelPlacer}) では、この型は配置の不成立 (フォントが読めない、座標を表せない) だけを表し、
+ * {@link EdgeLabelResult#failure()} に入る。配置した上での注意は {@link EdgeLabelWarning} で返し、この型には入れない。
+ *
  * @param code      診断コード
  * @param subjectId 対象の ID。コンテナと図形は出現ID、辺は辺ID
  * @param message   文言。原因と、原因に関わる参照先 (親、接続元・接続先、点列の基準) の ID を含む。

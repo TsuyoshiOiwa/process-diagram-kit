@@ -105,7 +105,7 @@ if (result.hasErrors()) {
 | 発生工程で分岐する | `Phase { REGISTRY, DIAGRAM, LAYOUT, FIXED_VALIDATION, ROUTING, EDGE_LABEL_LAYOUT, SCENE, GEOMETRY_VALIDATION, RENDER, OUTPUT }` | 5.2、5.3 | 未実装 |
 | Scene に渡す情報を受け取る | 配置結果 (`LayoutResult`)、辺 ID ごとの確定経路 (`Polyline`)、辺ラベル配置結果、元モデルとの対応 | 4.1、4.2 | 未実装 |
 | 各工程に入力を渡す | `LayoutInput`、`FixedRouteValidator.Request`、`RoutingRequest` | 2.3 | 既存 |
-| 辺ラベル配置に入力を渡す | 辺ラベル配置の入力 | 2.3 | 未実装 |
+| 辺ラベル配置に入力を渡す | `EdgeLabelSpec` (辺 ID、確定経路の点列、文字条件、折返し幅、`EdgeLabelPattern`)、`EdgeLabelPlacer.place(EdgeLabelSpec)` → `EdgeLabelResult` (`PlacedEdgeLabel`、`EdgeLabelWarning`、不成立の `LayoutDiagnostic`) | 2.3 | 既存 ([辺ラベルの配置 (配線後)](../layout/edge-labels.md)) |
 
 ### 2.3 工程と入出力の対応 (ADR-0022 決定2)
 
@@ -118,7 +118,7 @@ application が工程間の変換を担う。矢印はデータの流れで、�
 | 3 | application → layout | `LayoutInput` を作り、図形・コンテナ・図形ラベル、接続点、指定点列の絶対座標を確定する | 解決済みモデル (出現 ID、親、座標指定、確定寸法、形状、図形ラベル条件、辺の両端と接続指定と点列) | `LayoutInput` → `LayoutResult` (`PlacedContainer`、`PlacedShape`、`PlacedEdge`、`LayoutDiagnostic`) | layout は実装済み |
 | 4 | application → validation | 辺ごとに障害物を判定し、FIXED の指定経路を検査する | 解決済みモデルの z と明示方向、`LayoutResult` の接続点と絶対点列 | 辺 ID → 障害物の出現 ID 集合。`FixedRouteValidator.Request` (集合ごと) → `Result` (`Diagnostic`。ERROR と侵入の WARNING) | validation は実装済み |
 | 5 | application → routing | AUTO・VIA を障害物集合でまとめ、グループごとに配線する | 障害物集合、`Node` (true の障害物と必要な false の接続対象)、`Endpoint`、VIA の絶対点列 | グループごとの `RoutingRequest` → `RoutingResult` (辺 ID と `Polyline`、警告、辺単位・グラフ全体の失敗) | routing は実装済み |
-| 6 | application → layout | 配線結果と検査済み FIXED を辺 ID でまとめ、確定経路に辺ラベルを配置する | 辺 ID、`geometry` の点列で表した確定経路、解決済みの文字計測条件 (文字列、フォントサイズ、行高倍率、折り返し) と配置パターン | 辺ラベル配置結果 (各行の位置と実描画領域、配置診断) | なし |
+| 6 | application → layout | 配線結果と検査済み FIXED を辺 ID でまとめ、確定経路に辺ラベルを配置する | 辺 ID、`geometry` の点列で表した確定経路、解決済みの文字計測条件 (文字列、フォントサイズ、行高倍率、折り返し) と配置パターン。`EdgeLabelSpec` (折返し幅は明示されたときだけ。`EdgeLabelPattern` の選択・上下左右・間隔) | 辺ラベル配置結果 (各行の位置と実描画領域、配置診断)。`EdgeLabelResult` (`PlacedEdgeLabel`、警告 `EdgeLabelWarning`、不成立 `LayoutDiagnostic`) | layout は実装済み |
 | 7 | application → scene | 解決済みモデル、配置結果、確定経路、辺ラベル配置結果から描画要素と描画順を確定する | 工程ごとの結果と元モデルとの対応 | Scene | なし |
 | 8 | validation | Scene 上でラベルの重なりや配線との交差などを検査する | Scene | 幾何検査の診断 (WARNING) | なし |
 | 9 | render | 検査済みの Scene から SVG を生成する | Scene | SVG | なし |

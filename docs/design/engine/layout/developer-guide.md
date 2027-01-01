@@ -1,13 +1,13 @@
 # 配置 (layout)　開発者向け
 
-対象　`io.github.tsuyoshioiwa.pdk.layout` を変更する人向けの説明。内部でどの型がどの責務を担い、要求が結果になるまでどう進み、変更時に何を守るかを示す。ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)。利用者向けの仕様は [layout/overview.md](overview.md)。
+対象　`io.github.tsuyoshioiwa.pdk.layout` を変更する人向けの説明。内部でどの型がどの責務を担い、要求が結果になるまでどう進み、変更時に何を守るかを示す。図形ラベルの計測・折り返し・配置の詳細は [図形ラベルの計測と配置](labels.md)、配線後の辺ラベルの配置は [辺ラベルの配置 (配線後)](edge-labels.md)。利用者向けの仕様は [layout/overview.md](overview.md)。
 [エンジン設計の索引](../README.md) へ戻る。
 
 ## 責務と境界
 
 - 呼び出し側は application。layout は diagram が参照を解決した図のモデルに相当する `LayoutInput` を受け取り、`LayoutResult` を返す。YAML や台帳の参照規則は知らない (ADR-0016 決定9)。
 - 依存は geometry だけ。routing・validation には依存せず、`ConnectionPoint`・`RoutingMode` は layout 独自の型で、application が routing へ変換する。Java2D (`java.awt`) は `BundledFont` と `LabelPlacer` に閉じる。
-- 判定の置き場所。配置指定の絶対座標化、接続方向の確定、図形ラベルの配置、診断の組み立ては `LayoutEngine` (内部クラス `Placer`)。未指定の接続方向の候補評価は `ConnectionResolver`。文字計測と行の配置は `LabelPlacer`。同梱フォントの読み込みは `BundledFont`。入力値の検証は `LayoutChecks`。
+- 判定の置き場所。配置指定の絶対座標化、接続方向の確定、図形ラベルの配置、診断の組み立ては `LayoutEngine` (内部クラス `Placer`)。未指定の接続方向の候補評価は `ConnectionResolver`。文字計測と行の位置の組み立ては `LabelPlacer` (図形ラベルと辺ラベルで共有。整列の規則は呼び出し側が持つ)。配線後の辺ラベルの線分選択と配置は `EdgeLabelPlacer`。同梱フォントの読み込みは `BundledFont`。入力値の検証は `LayoutChecks`。
 
 ```mermaid
 flowchart TD
@@ -16,33 +16,39 @@ flowchart TD
 
     subgraph LAYOUT["layout"]
         LE["LayoutEngine / Placer"]
+        EP["EdgeLabelPlacer"]
         CR["ConnectionResolver"]
         LP["LabelPlacer"]
         BF["BundledFont / FontSource"]
-        TYPES["公開契約の型<br/>LayoutInput / LayoutResult / LabelSpec / PlacedLabel"]
+        TYPES["公開契約の型<br/>LayoutInput / LayoutResult / LabelSpec / PlacedLabel<br/>EdgeLabelSpec / EdgeLabelPattern / EdgeLabelResult / PlacedEdgeLabel"]
         J2D["java.awt (Java2D)"]
     end
 
     APP --> TYPES
     APP --> LE
+    APP --> EP
     LE --> CR
     LE --> LP
     LE --> BF
+    EP --> LP
+    EP --> BF
     LP --> BF
     LP --> J2D
     BF --> J2D
     LE --> TYPES
     CR --> TYPES
     LP --> TYPES
+    EP --> TYPES
     TYPES --> GEO
     CR --> GEO
 
     style LE fill:#1168bd,color:#fff
+    style EP fill:#1168bd,color:#fff
     style LP fill:#1168bd,color:#fff
     style BF fill:#1168bd,color:#fff
 ```
 
-矢印はソースコード上の依存方向を示す (呼び出しの流れではない)。`java.awt` から外へ出る矢印はない。
+矢印はソースコード上の依存方向を示す (呼び出しの流れではない)。`java.awt` から外へ出る矢印はない。`EdgeLabelPlacer` は `LayoutEngine` を呼ばず、配線後に入力 (`EdgeLabelSpec`) だけを受け取る (ADR-0022 決定3)。
 
 ### 責務の一覧
 
@@ -52,7 +58,9 @@ flowchart TD
 | 結果の形。成立した要素だけを ID 順に、診断は対象ID順で返す | `LayoutResult`、`PlacedContainer`、`PlacedShape`、`PlacedEdge`、`LayoutDiagnostic` | layout | [契約](overview.md#4-出力仕様) |
 | コンテナと図形の絶対矩形 (親から子へ、グリッド間隔 20)、辺の両端の参照解決 (図形とコンテナの共通の ID 空間)、点列の絶対座標化、失敗の診断と優先順 | `LayoutEngine` (`Placer.placeContainers` / `placeShapes` / `placeEdges` / `connectableBounds`) | layout | [入力仕様](overview.md#3-入力仕様)、[エラー](overview.md#5-エラー仕様) |
 | 未指定の接続方向の確定 (候補ごとに接続点から参照点への線分で評価、同点は東・西・南・北、自己ループ)。図形とコンテナで同じ規則 | `ConnectionResolver` | layout | [方向の決め方](overview.md#33-方向の決め方) |
-| 図形ラベルの計測、明示改行、幅による分割、整列、実描画領域の集約 | `LabelPlacer` | layout | [図形ラベルの計測と配置](labels.md#処理) |
+| 図形ラベルの計測、明示改行、幅による分割、整列、実描画領域の集約 | `LabelPlacer` (`place`。整列を含む図形ラベルの配置) | layout | [図形ラベルの計測と配置](labels.md#処理) |
+| 計測 (明示改行、幅による分割、各行の送り幅とインク) と行の位置の組み立て (ベースライン、実描画領域)。図形ラベルと辺ラベルで共有 | `LabelPlacer` (`measure` / `position`) | layout | [図形ラベルの計測と配置](labels.md#処理)、[辺ラベルの配置 (配線後)](edge-labels.md#処理) |
+| 配線後の辺ラベルの線分選択 (`AUTO` / `FIRST` / `LAST`)、線分の中央への配置、配置スペース不足・斜線・配置可能な線分なしの警告 | `EdgeLabelPlacer`、`EdgeLabelSpec`、`EdgeLabelPattern`、`EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning` | layout | [辺ラベルの配置 (配線後)](edge-labels.md#契約)、[処理](edge-labels.md#処理) |
 | ラベルの値の検査 (0 以下は `INVALID_SIZE`)、座標の表現不能、フォントの 1 回だけの解決と `FONT_UNAVAILABLE` | `LayoutEngine` (`Placer.hasValidSize` / `placeLabel`) | layout | [エラー](labels.md#エラーの種別と文言) |
 | 同梱 IPAゴシックをクラスパスから読む。欠落・破損・読み取り失敗を文言で区別し、失敗を代替フォントで隠さない | `BundledFont`、`FontSource`、`FontUnavailableException` | layout (私有) | [フォントの読み込み](labels.md#フォントの読み込み) |
 
@@ -64,7 +72,8 @@ flowchart TD
 |---|---|---|
 | `LayoutEngine` (`Placer`) の配置 | 絶対矩形、ID 順、順序への非依存、局所編集の影響範囲、辺の両端の参照解決 (図形とコンテナ、不明・重複・不成立の親) | `LayoutEngineTest`、`LayoutDiagnosticsTest` (`配置に失敗した親を持つコンテナと図形を接続先にした辺はUNKNOWN_SHAPEになる`、`図形とコンテナの同名IDは辺の両端にも解決せず_入力順によらない`) |
 | `ConnectionResolver`、`resolveEnds` | 接続点と外向き (AUTO・VIA・FIXED、自己ループ)。図形とコンテナ (Pool・Lane の外周) の両方 | `LayoutConnectionTest` (`Poolの右辺中央と外のTaskを明示方向で双方向で結ぶ`、`同一コンテナのループは方式によらず図形と同じ規則で決まる` など)、`ConnectionResolverTest` |
-| `LabelPlacer` | 行分割、整列、ベースライン、実描画領域 | `LabelLayoutTest`、`LabelReproducibilityTest` |
+| `LabelPlacer` | 行分割、整列、ベースライン、実描画領域。図形ラベルと辺ラベルで共有する計測 | `LabelLayoutTest`、`LabelReproducibilityTest`、`EdgeLabelLayoutTest` (`行の位置と実描画領域は図形ラベルの計測と一致する`) |
+| `EdgeLabelPlacer`、`EdgeLabelSpec`、`EdgeLabelPattern`、`EdgeLabelResult`、`PlacedEdgeLabel`、`EdgeLabelWarning` | 線分の選択、図上の方向、中央揃えと間隔、不足・斜線・退化線分の扱い、折返し幅、構築時検査と不変性 | `EdgeLabelLayoutTest`、`EdgeLabelSpecTest` |
 | `BundledFont`、`pom.xml` の resources | フォントの読み込み、欠落・破損、原本との一致 | `BundledFontTest`、`LabelLayoutTest` (`同梱フォントを読めないときは…`、`壊れたフォントを…`) |
 | `LabelSpec`、`PlacedLabel`、`LabelLine`、`ShapeSpec`、`PlacedShape` | 構築時検査、ラベルなしの表現 | `LabelSpecTest`、`LayoutInputTest` |
 | `LayoutDiagnosticCode` | 診断の種別と優先順 | `LayoutDiagnosticsTest`、`LabelLayoutTest` (`ラベルの値が0以下だと…`、`診断の優先順は…`) |
@@ -107,11 +116,12 @@ flowchart TD
 - 辺の両端は `Placer.connectableBounds` が作る「配置済みのコンテナと図形の ID → 外接矩形」の写像から、ID の完全一致で引く (ADR-0020 決定1)。コンテナと図形は `indexShapes` で同じ ID 空間として数え、重複 ID はどちらにも配置されないため、曖昧な参照はなく、「図形を先に探す」ような検索順は使わない。親 (`parentId`) と点列の基準 (`frameId`) の参照はコンテナだけ (`containerBounds`) に限るため、この写像には入れない。
 - 辺の処理順は 重複 ID (`DUPLICATE_ID`) → 接続元 → 接続先 (`UNKNOWN_SHAPE`) → 点列を先頭から順に (`UNKNOWN_FRAME` / `UNREPRESENTABLE_COORDINATE`)。両端と点列がすべて解決できて初めて `PlacedEdge` を作る。
 - ラベルの処理順と計算方法は [図形ラベルの計測と配置](labels.md#処理)。ラベルの有無は本体の矩形と接続点に影響しない。
+- 辺ラベルはこの流れには入らない。配線の確定後に application が辺ごとに `EdgeLabelPlacer.place(EdgeLabelSpec)` を呼ぶ (ADR-0022 決定2 の工程 6)。処理は [辺ラベルの配置 (配線後)](edge-labels.md#処理)。
 - 辺の接続方向の決め方 (AUTO・VIA・FIXED、折れ点なし、自己ループ) は [方向の決め方](overview.md#33-方向の決め方)。`resolveEnds` は両端の外接矩形 (`Rect`) だけを `ConnectionResolver` に渡し、図形とコンテナを区別しない。
 
 ## 守る条件
 
-処理を変更しても守る条件と、守らないと起きること。ラベル固有の条件は [図形ラベルの計測と配置](labels.md#守る条件)。
+処理を変更しても守る条件と、守らないと起きること。ラベル固有の条件は [図形ラベルの計測と配置](labels.md#守る条件)、辺ラベル固有の条件は [辺ラベルの配置 (配線後)](edge-labels.md#守る条件)。
 
 | 条件 | 守らないと起きること |
 |---|---|
@@ -143,6 +153,7 @@ flowchart TD
 | `Placer.placeShapes` | `UNKNOWN_PARENT`、`INVALID_POSITION`、`INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE` | 「中心の座標を有限値で表せない」 |
 | `Placer.hasValidSize` / `placeLabel` | `INVALID_SIZE`、`UNREPRESENTABLE_COORDINATE`、`FONT_UNAVAILABLE` | ラベルの値と座標、`BundledFont.load` が作るフォントの原因 ([図形ラベルの計測と配置](labels.md#エラーの種別と文言)) |
 | `Placer.placeEdges` / `resolvePoints` | `UNKNOWN_SHAPE`、`UNKNOWN_FRAME`、`UNREPRESENTABLE_COORDINATE` | 接続元を先に調べる。両端は図形とコンテナを合わせた写像 (`connectableBounds`) に ID がなければ「配置されていない」。点列は先頭から順に |
+| `EdgeLabelPlacer.place` | `EdgeLabelWarning` (`EDGE_LABEL_DIAGONAL_SEGMENT`、`EDGE_LABEL_INSUFFICIENT_SPACE`、`EDGE_LABEL_NO_USABLE_SEGMENT`。すべて WARNING)、`LayoutDiagnostic` (`FONT_UNAVAILABLE`、`UNREPRESENTABLE_COORDINATE`。不成立) | 選択した線分の索引と両端、主軸とパターンの辺、送り幅・行ボックスの高さ・線分長 ([辺ラベルの配置 (配線後)](edge-labels.md#エラーの種別と文言)) |
 
 ## 備考
 
@@ -153,6 +164,6 @@ flowchart TD
 
 ## 関連資料
 
-- 利用者向けの [layout/overview.md](overview.md)。主題ごとの設計書は [図形ラベルの計測と配置](labels.md)。[横断の概要](../overview.md)、[座標と経路の値](../geometry.md)、[配線の入出力と公開契約](../routing/contract.md) (layout の出力を受け取る側)。
-- ADR-0015 決定1〜5 (配置を原本に記録、20 単位のグリッド、寸法は型で確定、再整列しない)、ADR-0016 決定5・8・9・10 (ID、診断の扱い、layout の入出力、障害物の選別)、ADR-0017 決定1〜5 (ラベル)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方を辺の両端に解決する)。
+- 利用者向けの [layout/overview.md](overview.md) と [配置 (layout) の入出力の型](types.md) (公開型の対応関係のクラス図)。主題ごとの設計書は [図形ラベルの計測と配置](labels.md) と [辺ラベルの配置 (配線後)](edge-labels.md)。[横断の概要](../overview.md)、[座標と経路の値](../geometry.md)、[配線の入出力と公開契約](../routing/contract.md) (layout の出力を受け取る側)。
+- ADR-0015 決定1〜5 (配置を原本に記録、20 単位のグリッド、寸法は型で確定、再整列しない)、ADR-0016 決定5・8・9・10 (ID、診断の扱い、layout の入出力、障害物の選別)、ADR-0017 決定1〜5 (ラベル)、ADR-0019 決定1〜3 (ラベルを最後に描く、辺ラベルの配置パターン、警告と調整)、ADR-0022 決定3 (辺ラベルは配線後に layout の専用 API で配置)、ADR-0002 決定6・9 (接続方向の指定と FIXED の向き)、ADR-0011 決定1 (ID の名前空間)、ADR-0020 決定1 (図形とコンテナの両方を辺の両端に解決する)。
 - 実装前に決めた点と根拠は `docs/plans/13e-layout-implementation.md` §2、ラベルは `docs/plans/13e-2-label-layout.md`、実装レビューへの修正 (自己ループの両端明示、循環と親不明の分離、診断の表示) は `docs/plans/13f-layout-implementation-review.md`。実測と試験結果は [エンジン開発ガイド](../../../../engine/README.md) の「Layout の設計と実装 (13、13e)」。

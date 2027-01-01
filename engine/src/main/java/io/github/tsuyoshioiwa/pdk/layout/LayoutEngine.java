@@ -37,6 +37,9 @@ import java.util.TreeMap;
  * <p>ラベルの計測には JAR に同梱した IPAゴシックを使う (ADR-0017 決定4)。フォントはラベルを持つ図形を最初に配置するときに
  * 1 回だけ読み込む。読み込めなければラベルを持つ図形を {@link LayoutDiagnosticCode#FONT_UNAVAILABLE} として返し、
  * 別のフォントで代替しない。ラベルのない図形はフォントに依らず配置される。
+ *
+ * <p>辺ラベルはここでは扱わない。配線が確定した後に {@link EdgeLabelPlacer} が配置する (ADR-0019 決定1、ADR-0022 決定3)。
+ * 配線後に図形配置をやり直さない。
  */
 public final class LayoutEngine {
 
