@@ -12,7 +12,7 @@ import java.util.Optional;
  * 必須通過点の仮想要素 (ADR-0012 決定6)。退化した線 (幅 0 × 高さ 1、または幅 1 × 高さ 0) の本体と、その対向する辺の
  * 中心に置いた 2 つのピン (到着側・出発側)。ピンの座標は必須点そのものなので、直進する経路は必須点を正確に通る。
  *
- * <p>{@code routing.libavoid} の内部の型で、公開の {@code RoutingRequest.shapes} には載せない。{@code Node} の
+ * <p>{@code routing.libavoid} の内部の型で、公開の {@code RoutingRequest.nodes} には載せない。{@code Node} の
  * 検証を緩めて通さず、利用者の障害物にもしない (再検証の禁止領域は元の図形だけから作る)。余白は 0。
  * 幅・高さ 0 や退化した軸側のピンは server が異常終了させるので、{@link #of} は
  * {@link ThroughDirection#supported} で排除する。

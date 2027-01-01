@@ -9,7 +9,7 @@
 - グラフ (図) 単位で自動配線を行う。確定済みのノードを動かさず、辺の経路 (始点・折れ点・終点の水平・垂直の点列) を決める (ADR-0002 決定3)。配線方式は AUTO (全経路を決める) と VIA (利用者が指定した必須通過点を指定順に必ず通り、その間を自動配線する) の 2 つ (ADR-0012 決定1・2)。
 - 返却経路が制約 (接続点に一致、指定方向に出る、禁止領域を通らない) を満たすかは routing 自身が検証する。満たさなければ黙って受け入れず、失敗として返す。水平・垂直でない経路など配線エンジンとの約束が守られなかった応答は、辺単位ではなくグラフ全体の失敗にする (5. エラー仕様)。
 - 配線方式 (AUTO / VIA / FIXED) の振り分けは呼び出し側が行う (3.1)。
-- routing は「接続点を持てるか」だけを知る。何を接続先にできるか (業務上の接続可否) は呼び出し側が決めて渡す。
+- routing は通過可否 (`Node.obstacle()`、要求ごとの判定結果) と接続点の検査だけを担う。何を接続先にできるか (業務上の接続可否) と、どの図形を回避するか (辺と図形の z の比較) は呼び出し側が決めて渡す (ADR-0018、ADR-0020)。
 - 外部ライブラリ (ELK) 固有の型は公開しない。利用者は `geometry`、`routing` の型だけを使う。
 
 ### 1.2 パッケージの位置付け
@@ -41,7 +41,7 @@ flowchart TD
 |---|---|
 | 配線方式 (AUTO / VIA / FIXED) の振り分け | application |
 | FIXED の固定経路の検査、禁止領域への侵入の警告 | validation (`FixedRouteValidator`) |
-| 業務上の接続可否 (何を接続先にできるか)、境界への接触を許容するかの業務上の判断 | application、validation |
+| 業務上の接続可否 (何を接続先にできるか)、どの図形を回避するか (辺と図形の z の比較)、境界への接触を許容するかの業務上の判断 | application、validation |
 | 未指定の接続方向を決める、文字計測、配置 | layout |
 | 利用者が指定した座標の変更や、制約を緩和する経路の補正・削除・再配線 | routing では行わない。ただし配線エンジンの出力に含まれる許容誤差 (1e-6) 内の端点のずれは、接続点に合わせて補正する |
 | 描画、診断の表示 | scene、render、cli |
@@ -54,26 +54,27 @@ flowchart TD
 |---|---|---|---|
 | AUTO | 対応済み | routing | — |
 | VIA | 対応済み (2026-12-31、計画 12)。`RouteRequest` の第 4 成分 `viaPoints`、`LibavoidEdgeRouter` が配線する。実装は [必須通過点 (VIA) の配線](via.md) | routing | ADR-0012・0013。契約は 3.1 |
-| FIXED | 検査のみ対応 (`validation.FixedRouteValidator`) | validation | [FIXED の配線前検査](../validation/fixed.md) |
-| 固定経路の「極力回避」 | 未実装。`fixedRoutes` を渡しても配線結果は変わらない | 未決定 | ADR-0003 決定7 |
+| FIXED | 検査のみ対応 (`validation.FixedRouteValidator`)。FIXED は検査のみとし、AUTO・VIA の探索にも障害物にも入れない。`fixedRoutes` を渡しても配線結果は変わらない | validation | [FIXED の配線前検査](../validation/fixed.md)、ADR-0020 決定2 |
+| 通過可能な図形 (`obstacle` が false の `Node`) を接続先にする、Pool の内部を横切る配線 | 対応済み (2027-01-01)。false の本体は探索用の矩形に登録せず、使う接続点にだけ仮想要素を置く。Pool の外周への接続と、Pool の内部を横切る (必須点を通る) 別の辺が同じグラフで配線できる ([ELK Libavoid との接続](libavoid.md#接続点の仮想要素-endpointdummy))。仮想要素の近くでは別の辺が迂回することがある (6.3) | routing | ADR-0020 決定1・3、「影響と検証事項」 |
 
 ## 2. 利用方法
 
 ### 2.1 最小の呼び出し例
 
-A [0, 80, 100, 60] の右側の接続点 (100, 110) から B [400, 80, 100, 60] の左側の接続点 (400, 110) への辺を、外部ラベル「公開可否判断」(本体 [190, 94, 120, 32]、余白 4) を避けて配線する。
+A [0, 80, 100, 60] の右側の接続点 (100, 110) から B [400, 80, 100, 60] の左側の接続点 (400, 110) への辺を、A・B の間にある注釈 (本体 [190, 94, 120, 32]、余白 4) を避けて配線する。
 
 ```java
 import java.util.List;
 
 import io.github.tsuyoshioiwa.pdk.geometry.*;   // Point, Rect, Side
-import io.github.tsuyoshioiwa.pdk.routing.*;    // EdgeId, Endpoint, Node, NodeId, Obstacle, RouteRequest, RouteResult, RoutingRequest, RoutingResult
+import io.github.tsuyoshioiwa.pdk.routing.*;    // EdgeId, Endpoint, Node, NodeId, RouteRequest, RouteResult, RoutingRequest, RoutingResult
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.LibavoidEdgeRouter;
 
-// 図形。本体と余白は別に渡す。余白を矩形に加算しない
-Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-Node b = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
-Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
+// 図形。本体と余白は別に渡す。余白を矩形に加算しない。
+// 第 4 成分 obstacle は「この要求で禁止領域を作るか」(辺と図形の z から呼び出し側が決める。通過可能な Pool なら false)
+Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+Node b = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0, true);
+Node note = new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, true);   // 端点にならない注釈
 
 // 接続点。side はノードの外向き。経路は接続元から EAST に出て、接続先には EAST 向きに進入する
 Endpoint source = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
@@ -83,7 +84,7 @@ Endpoint target = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 RouteRequest v2 = new RouteRequest(new EdgeId("V2"), source, target, List.of(new Point(150, 60), new Point(350, 60)));
 
 RoutingRequest request = new RoutingRequest(
-        List.of(a, b, label),
+        List.of(a, b, note),
         // AUTO と VIA を混在させられる。結果はこの順序で 1 辺 1 結果
         List.of(v2, new RouteRequest(new EdgeId("F1"), source, target)),
         List.of());  // 固定経路がないときは空リスト
@@ -123,7 +124,7 @@ switch (result) {
 | 目的 | 型・メソッド | この文書で扱うこと |
 |---|---|---|
 | 配線を実行する | `EdgeRouter.route(RoutingRequest)`、実装 `LibavoidEdgeRouter` (`withProcessTimeout`、`close`) | 3.1 配線方式の扱い、6.2 プロセス期限と `route()` の応答時間 |
-| 要求を組む | `RoutingRequest`、`RouteRequest`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute` | 3.1、3.2 要求の組み立て方 |
+| 要求を組む | `RoutingRequest`、`RouteRequest`、`Node` (`obstacle`)、`Endpoint`、`FixedRoute` | 3.1、3.2 要求の組み立て方 |
 | ID と座標 | `NodeId`、`EdgeId`、`geometry` の `Point`、`Rect`、`Polyline` | 3.3 ID のルール、[座標と経路の値](../geometry.md) |
 | 結果を受け取る | `RoutingResult.Completed` / `Failed`、`RouteResult.Routed` / `Failed`、`RouteWarning` / `RouteWarningKind` | 4. 出力仕様 |
 | 失敗の種別 | `RoutingFailureKind`、`RouteFailureKind` | 5. エラー仕様 |
@@ -141,9 +142,12 @@ classDiagram
     class LibavoidEdgeRouter
     class RoutingRequest
     class RouteRequest
-    class RoutingShape { <<interface>> }
-    class Node
-    class Obstacle
+    class Node {
+        +NodeId id
+        +Rect body
+        +double margin
+        +boolean obstacle
+    }
     class Endpoint
     class FixedRoute
     class RoutingResult { <<interface>> }
@@ -158,11 +162,9 @@ classDiagram
     EdgeRouter <|.. LibavoidEdgeRouter
     EdgeRouter ..> RoutingRequest : 入力
     EdgeRouter ..> RoutingResult : 出力
-    RoutingRequest "1" *-- "0..*" RoutingShape : shapes
+    RoutingRequest "1" *-- "0..*" Node : nodes (端点になる図形と、端点にならない true の図形)
     RoutingRequest "1" *-- "0..*" RouteRequest : edges (AUTO と VIA)
     RoutingRequest "1" *-- "0..*" FixedRoute : fixedRoutes
-    RoutingShape <|.. Node
-    RoutingShape <|.. Obstacle
     RouteRequest "1" *-- "2" Endpoint : source, target
     RouteRequest ..> Point : viaPoints (順序付き)
     Endpoint ..> NodeId : nodeId (参照)
@@ -185,7 +187,7 @@ classDiagram
 |---|---|---|---|
 | AUTO | `RouteRequest` (3 引数、または `viaPoints` が空) を `edges` に入れる | `edges` | `Routed` (警告は空) または `Failed` |
 | VIA | 必須点を指定順に並べた `RouteRequest` (4 引数) を `edges` に入れる。座標は図全体の座標系で、layout が接続点を確定したあとの値 | `edges` | `Routed` (`warnings` があり得る) または `Failed` |
-| FIXED | `validation.FixedEdge` として [FIXED の配線前検査](../validation/fixed.md) に渡す。固定経路があれば `FixedRoute` を `fixedRoutes` に登録する | `fixedRoutes` | 何も返らない |
+| FIXED | `validation.FixedEdge` として [FIXED の配線前検査](../validation/fixed.md) に渡す。固定経路があれば `FixedRoute` を `fixedRoutes` に登録する (検査のみ。AUTO・VIA の探索にも障害物にも入れない。ADR-0020 決定2) | `fixedRoutes` (重複検査だけ) | 何も返らない |
 
 VIA の意味は「始点から終点まで、指定した点を指定順に必ず通り、その間を自動配線する」(ADR-0012 決定2)。各点で曲がる必要はなく、点そのものの 90 度の折れは表現しない (折れは点の外 0.5px の先で起きる)。必須点の削除・並べ替え・座標の丸め・補正、失敗時の AUTO への切替はしない。制約を満たせない場合は辺単位の失敗とする。VIA を扱えない `EdgeRouter` 実装は、必須点の指定された辺に `UNSUPPORTED_CONSTRAINT` を返す (ADR-0012 決定3)。`LibavoidEdgeRouter` は VIA を配線する。application が VIA を一律に未対応とする旧設計 (ADR-0002 決定10) は ADR-0012 で改訂された。
 
@@ -193,12 +195,15 @@ VIA に固有の入力条件 (起動前に拒否される必須点の位置、�
 
 ### 3.2 要求の組み立て方
 
-`RoutingRequest(List<? extends RoutingShape> shapes, List<RouteRequest> edges, List<FixedRoute> fixedRoutes)`。3 つの引数はすべて必須。固定経路がない場合は `List.of()` を指定する。
+`RoutingRequest(List<Node> nodes, List<RouteRequest> edges, List<FixedRoute> fixedRoutes)`。3 つの引数はすべて必須。固定経路がない場合は `List.of()` を指定する。
 
-**`shapes` 図形。** `Node` と `Obstacle` を 1 つのリストで渡す。本体 `body` と余白 `margin` は別に持ち、余白を矩形に加算しない (禁止領域は `RoutingShape.forbidden()` = 本体 + 余白)。Pool・Lane の内部は配線に使うため、コンテナ全体は登録しない (見出しなどを `Obstacle` にする)。
+**`nodes` 図形。** すべて `Node(NodeId id, Rect body, double margin, boolean obstacle)` で渡す (ADR-0020 決定3)。辺の端点になる図形 (通過可否を問わない) と、端点にならない図形の両方を同じリストに入れる。本体 `body` と余白 `margin` は別に持ち、余白を矩形に加算しない (禁止領域は `Node.forbidden()` = 本体 + 余白)。
+
+- `obstacle` は、この要求で経路がその図形の禁止領域 (本体 + 余白) の内部を通ってはいけないかどうか。呼び出し側が辺と図形の z から決める (図形の型に固定しない。ADR-0018 決定1、ADR-0020 決定3)。`true` なら禁止領域を作り、`false` なら本体の通過を許して余白を適用しない。接続点の検査 (本体の指定辺上、接続方向) はどちらでも同じに行う。
+- 辺によって回避すべき図形が違うときは、障害物集合ごとに要求を分ける (ADR-0021 決定1)。ラベル (見出しを含む) は障害物にしない (ADR-0019 決定1)。
 
 **`edges` 配線する辺。** `RouteRequest(EdgeId, Endpoint source, Endpoint target)` (AUTO) または `RouteRequest(EdgeId, Endpoint source, Endpoint target, List<Point> viaPoints)` (VIA) のリスト。結果はこの順序で 1 辺 1 結果返る。接続点は次を満たすこと。
-- `Endpoint.nodeId` が `shapes` 内の `Node` の ID と一致する。`Obstacle` の ID を指すと `INVALID_ENDPOINT` になる。
+- `Endpoint.nodeId` が `nodes` 内の `Node` の ID と一致する。通過可否にかかわらず、どの `Node` も接続先になれる。`nodes` にない ID を指すと `INVALID_ENDPOINT` になる。
 - `Endpoint.position` がその `Node` の**本体**の `side` 側の辺上にある (許容 1e-6)。余白の外周ではない。角の点は隣接するどちらの辺でもよい。
 - `Endpoint.side` は接続元・接続先ともに**ノードの外向き**を指定する。経路は接続元では指定方向に出発し、接続先では指定方向の**逆向き**に進入する。方向の判定には最初および最後の長さが 0 でない区間を使う。
 
@@ -207,20 +212,20 @@ VIA に固有の入力条件 (起動前に拒否される必須点の位置、�
 | 接続元 (A の右端) | `EAST` | `EAST` に出る |
 | 接続先 (B の左端) | `WEST` | `EAST` 向きに進入する (指定方向の逆) |
 
-**`fixedRoutes` 固定経路の登録。** `FixedRoute(EdgeId, Polyline)` のリスト。現行の `LibavoidEdgeRouter` は固定経路の回避に対応しておらず、指定しても配線結果には影響しない。エッジ ID の重複検査 (`edges` との両方への登録、`fixedRoutes` 内の重複) は行われる。固定経路そのものの検査は validation が行う。
+**`fixedRoutes` 固定経路の登録。** `FixedRoute(EdgeId, Polyline)` のリスト。FIXED は検査のみで、AUTO・VIA の探索にも障害物にも入れない (ADR-0020 決定2)。`LibavoidEdgeRouter` は固定経路を配線に使わず、指定しても配線結果には影響しない。エッジ ID の重複検査 (`edges` との両方への登録、`fixedRoutes` 内の重複) は行われる。固定経路そのものの検査は validation が行う。
 
 ### 3.3 ID のルール
 
-ID は `NodeId.value()`、`EdgeId.value()`、`Obstacle.id` の文字列。採番 (連番の割り当て) は routing は行わない (ADR-0011)。
+ID は `Node.id().value()` (`NodeId.value()`)、`EdgeId.value()` の文字列。採番 (連番の割り当て) は routing は行わない (ADR-0011)。
 
 | 規則 | 内容 |
 |---|---|
 | 禁止文字・予約語 | ない。任意の文字列を使える (`__pdk_`、`#`、`~` を含む ID も可) (ADR-0011 決定4) |
 | 拒否される値 | null、空文字・空白のみ |
 | 比較 | `String.equals`。大文字小文字を区別し、Unicode 正規化・trim をしない (ADR-0011 決定2)。`A` と `a` は別の ID |
-| 一意性 | 図形の ID (`Node` の `NodeId.value()` と `Obstacle` の `id`) は種類をまたいで一意。辺の ID (`EdgeId`) は `edges` 内と `fixedRoutes` 内でそれぞれ一意で、両方に入れない |
+| 一意性 | 図形の ID (`Node` の `NodeId.value()`) は図形どうしで一意 (`obstacle` の真偽は区別しない)。辺の ID (`EdgeId`) は `edges` 内と `fixedRoutes` 内でそれぞれ一意で、両方に入れない |
 | 名前空間 | 図形と辺は別々。`Node` `A` と `EdgeId` `A` は共存する (ADR-0011 決定1) |
-| 参照 | `Endpoint.nodeId` は `Node` の ID との完全一致で解決する。複数の辺が同じノードを参照するのは正常。`Obstacle` の ID と同じ文字列でも解決しない |
+| 参照 | `Endpoint.nodeId` は `nodes` 内の `Node` の ID との完全一致で解決する。複数の辺が同じノードを参照するのは正常。通過可否 (`obstacle`) は解決に影響しない |
 
 NBSP などの空白文字の扱い、重複時のメッセージ、ELK との関係は [配線の入出力と公開契約](contract.md#要求-routingrequestrouterequest)。
 
@@ -269,12 +274,13 @@ flowchart TD
 | 始点・終点が接続点に一致する | あり (許容 1e-6) |
 | 接続方向を守る (接続元から指定方向に出て、接続先に指定方向の逆から入る) | あり |
 | 全区間が水平・垂直 | あり。違えばグラフ全体の `PROTOCOL_ERROR` |
-| どの図形の禁止領域 (本体 + 余白) の内部も通らない | あり。ただし自分の接続ノードの余白は、接続点から指定方向へ抜けるまでの区間に限って通る。境界に触れるだけは通過に含めない |
+| `obstacle` が true の図形の禁止領域 (本体 + 余白) の内部も通らない | あり。ただし自分の接続ノードの余白は、接続点から指定方向へ抜けるまでの区間に限って通る。境界に触れるだけは通過に含めない。false の図形の内部は通ることがある (6.3) |
+| 通過可能な図形 (false) を接続先にできる。Pool の外周への接続と、Pool の内部を横切る別の辺 (VIA を含む) が同じ要求で配線できる | あり。始点・終点は本体の辺上の接続点に一致し、接続方向を守る。false の余白はバッファにも使わない。接続点に置く仮想要素の近く (探索用バッファの幅) を通る別の辺は迂回することがある (6.3) |
 | 入力順で 1 辺 1 結果を返す | あり (`Completed` の場合)。起動前に拒否した辺も `Failed` として 1 件 |
 | VIA の経路が必須点を指定順に通り、必須点を頂点として保持する | あり (直線上の点も頂点)。隣接区間の共有端だけを 1 点にまとめ、他の頂点は削除・並べ替えしない |
 | VIA の経路に正の長さの自己重複がない | あり。再探索で解消しなければ `UNSATISFIABLE_CONSTRAINT`。点接触・自己交差・再訪は `warnings` |
 | 同一環境・同一入力における経路の再現性 | 検証済みの範囲 (1 辺、同一ポート 2 辺、グリッド 5×5、10×10、VIA 混在の 10×10) では一致。再現性を高めるため要求ごとに新規プロセスを使用する。任意の入力に対する一致は未保証 (ADR-0005) |
-| 固定経路を回避する | なし (1.4) |
+| 固定経路 (`fixedRoutes`) を回避する | しない。FIXED は検査のみで、探索にも障害物にも入れない (ADR-0020 決定2) |
 | 辺同士が交差しない、重複しない | 保証なし。配線エンジンが極力避けるだけで、同じ接続点から出る辺は区間を共有する |
 | 最短経路になる | 保証なし |
 | 経路が存在すれば必ず見つける | 保証なし。探索上の制約 (6.3 の帯) で見つからないことがある |
@@ -297,8 +303,8 @@ flowchart TD
 
 | 種別 | 発生条件 |
 |---|---|
-| `INVALID_ENDPOINT` | 接続点の指定が不正。図形にないノードを指す、接続点を持てない要素 (`Obstacle`) を指す、本体の指定辺上にない。配線前に判定 |
-| `UNSATISFIABLE_CONSTRAINT` | 制約を充足する経路がない。返却経路と接続点の不一致、禁止領域の内部を通る、接続方向の不一致、長さ 0 でない区間がない。経路が塞がれている、帯の中で折れ返すなど。VIA では、指定できない位置の必須点 (前の点・始点・終点と同じ地点、本体や第三者の禁止領域の内部、6 桁で表せない座標)、連結後の再検証違反、必須点を通れない、正の長さの自己重複が解消できない場合も (3.1) |
+| `INVALID_ENDPOINT` | 接続点の指定が不正。図形にないノードを指す、本体の指定辺上にない。通過可否は判定に影響しない。配線前に判定 |
+| `UNSATISFIABLE_CONSTRAINT` | 制約を充足する経路がない。返却経路と接続点の不一致、禁止領域 (true の図形) の内部を通る、接続方向の不一致、長さ 0 でない区間がない。経路が塞がれている、帯の中で折れ返すなど。VIA では、指定できない位置の必須点 (前の点・始点・終点と同じ地点、接続元・接続先の本体や第三者の true の図形の禁止領域の内部、6 桁で表せない座標)、連結後の再検証違反、必須点を通れない、正の長さの自己重複が解消できない場合も (3.1) |
 | `UNSUPPORTED_CONSTRAINT` | 未対応の指定。VIA を扱えない `EdgeRouter` 実装が、経由点の指定された辺に返す (ADR-0012 決定3)。`LibavoidEdgeRouter` は通常返さない (方式の対象外の仮想要素・ピンが生成された場合だけ) |
 | `NO_ROUTE` | 定義されているが `LibavoidEdgeRouter` は返さない。経路がないことは libavoid が伝えないため、`UNSATISFIABLE_CONSTRAINT` として検出される (ADR-0003 決定3) |
 
@@ -330,12 +336,13 @@ flowchart TD
 
 ### 6.3 既知の制約
 
-- 探索ではグラフ全体に一律のバッファ (接続可ノードの最大余白 + 0.5) を図形の回避幅として使う (探索用の調整値であり、返却経路の最低離隔距離を保証する値ではない)。余白の小さいノードも最大の余白 + 0.5 だけ離す扱いになる。バッファ B に対して隙間が B 以上 2B 未満の 2 図形は直接接続も通過もできないことがある (余白 0 なら隙間 0.5〜1 px 未満、余白 4 なら 4.5〜9 px 未満)。整数の位置に小数の寸法のノードを置くと隙間が小数になり、この帯に入ることがある (ADR-0006「この決定が受け入れる制約」)。
+- 探索ではグラフ全体に一律のバッファ (辺の端点になる true のノードの最大余白 + 0.5) を図形の回避幅として使う (探索用の調整値であり、返却経路の最低離隔距離を保証する値ではない)。余白の小さいノードも最大の余白 + 0.5 だけ離す扱いになる。端点にならない true のノードは「余白 + 0.5 − バッファ」だけ事前拡張して渡すので、離れた図形の大きな余白でバッファは膨らまない (06 B-06)。false のノードの余白はバッファにも事前拡張にも使わない。バッファ B に対して隙間が B 以上 2B 未満の 2 図形は直接接続も通過もできないことがある (余白 0 なら隙間 0.5〜1 px 未満、余白 4 なら 4.5〜9 px 未満)。整数の位置に小数の寸法のノードを置くと隙間が小数になり、この帯に入ることがある (ADR-0006「この決定が受け入れる制約」)。
+- 通過可能な図形 (`obstacle` が false) の本体は探索用の矩形として配線エンジンに渡さない。辺の端点になる false の図形は、使う接続点にだけ小さな仮想要素 (幅 0 × 高さ 1、または幅 1 × 高さ 0) を置いて表す ([ELK Libavoid との接続](libavoid.md#接続点の仮想要素-endpointdummy))。仮想要素は配線エンジンでは他の図形と同じ障害物で探索用バッファの分だけ離されるので、接続点の近く (バッファ 0.5 なら接続点から 0.5px 以内、バッファ 4.5 なら 4.5px 以内) を通る別の辺はその外へ迂回する (実測では往復で最大 1px、9px)。迂回量ゼロは保証しない。
 - 配線エンジンは平行移動後の座標を有効 6 桁で出力する。座標の絶対値が 10 倍になるごとに表現可能な刻みも 10 倍になる (目安: 元の座標 0〜9,000 で 0.01、9,000〜99,000 で 0.1、99,000〜999,000 で 1、999,000〜9,999,000 で 10、以降も同様。例: 999001 は 999000 に戻る)。AUTO の端点は往復変換後の誤差が許容 (1e-6) を超えた場合にだけ `UNSATISFIABLE_CONSTRAINT` (始点・終点の不一致) になる (例: 250.125 は 0.005 ずれる)。座標は丸めない。AUTO の端点には起動前の判定はない (VIA の経由点に対する起動前判定は ADR-0012 決定11)。
-- 同じ接続点から出る複数の辺は始点側の区間を共有する。同じポートに戻る自己ループに長さ 0 や帯の中で折れ返す経路が返ると `UNSATISFIABLE_CONSTRAINT` になる。
+- 同じ接続点から出る複数の辺は始点側の区間を共有する。同じポートに戻る自己ループ (接続元と接続先が同じ接続点) は、実プロセスでは 2 点未満の経路で返るためグラフ全体の `PROTOCOL_ERROR` になる (true の図形も false の図形も同じ)。帯の中で折れ返す経路や長さ 0 の点列が返った場合は `UNSATISFIABLE_CONSTRAINT` になる。
 
 ## 7. 関連資料
 
 - 開発者向けの [routing/developer-guide.md](developer-guide.md) (内部の構成、処理フロー、守る条件)。VIA の実装は [routing/via.md](via.md) (契約、展開、復元・再検査、再探索の処理フロー、守る条件、エラーの文言)。型ごとの契約は [配線の入出力と公開契約](contract.md)、経路の検証規則は [経路の検証](constraints.md)、ELK との接続とエラーの文言は [ELK Libavoid との接続](libavoid.md)。[FIXED の配線前検査](../validation/fixed.md)、[座標と経路の値](../geometry.md)。呼び出し例と ID の移行例は [エンジン開発ガイド](../../../../engine/README.md) の「VIA の実装 (12)」。
-- ADR-0002 決定3・5・6・10 (グラフ単位、失敗の 2 階層、接続点の向き、振り分け)、ADR-0003 決定3・7 (`NO_ROUTE` を返さない、固定経路を渡さない)、ADR-0006 決定1〜3・6・8 (図形の型分離、本体と余白、最低保証距離、探索用バッファ、余白の重なり)、ADR-0011 (ID)、ADR-0012・0013 (VIA の設計と実装)。
+- ADR-0002 決定3・5・6・10 (グラフ単位、失敗の 2 階層、接続点の向き、振り分け)、ADR-0003 決定3・7 (`NO_ROUTE` を返さない、固定経路を渡さない)、ADR-0006 決定2・3・6・8 (本体と余白、最低保証距離、探索用バッファ、余白の重なり)、ADR-0011 (ID)、ADR-0012・0013 (VIA の設計と実装)、ADR-0018 決定1 (辺ごとの障害物)、ADR-0020 決定1〜3 (`Node` の統一、FIXED は検査のみ、端点解決と禁止領域の判定の分離) と「影響と検証事項」(通過可能な図形は接続点の仮想要素で表す)、ADR-0021 決定1 (障害物集合ごとの要求)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「コマンド」(ビルド・試験)、「ELK Libavoid とネイティブ実行ファイル」(依存、ライセンス)。

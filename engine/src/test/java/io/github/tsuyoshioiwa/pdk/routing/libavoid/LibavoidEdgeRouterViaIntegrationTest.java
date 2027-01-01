@@ -9,14 +9,12 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RouteWarning;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.graph.ElkNode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -44,18 +42,18 @@ class LibavoidEdgeRouterViaIntegrationTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-    private static final Node NODE_A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-    private static final Node NODE_B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
-    private static final Node NODE_TOP = new Node(new NodeId("T"), new Rect(80, 0, 60, 100), 0);
-    private static final Node NODE_BOTTOM = new Node(new NodeId("U"), new Rect(80, 400, 60, 100), 0);
-    private static final Obstacle LABEL = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
+    private static final Node NODE_A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+    private static final Node NODE_B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0, true);
+    private static final Node NODE_TOP = new Node(new NodeId("T"), new Rect(80, 0, 60, 100), 0, true);
+    private static final Node NODE_BOTTOM = new Node(new NodeId("U"), new Rect(80, 400, 60, 100), 0, true);
+    private static final Node ANNOTATION = new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, true);
     private static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
     private static final Endpoint T_SOUTH = new Endpoint(new NodeId("T"), new Point(110, 100), Side.SOUTH);
     private static final Endpoint U_NORTH = new Endpoint(new NodeId("U"), new Point(110, 400), Side.NORTH);
 
-    private static final List<RoutingShape> PLAIN = List.of(NODE_A, NODE_B);
-    private static final List<RoutingShape> LABELED = List.of(NODE_A, NODE_B, LABEL);
+    private static final List<Node> PLAIN = List.of(NODE_A, NODE_B);
+    private static final List<Node> ANNOTATED = List.of(NODE_A, NODE_B, ANNOTATION);
 
     /** 起動回数を数え、配線は本物のプロセスで行う。 */
     private static final class CountingInvoker implements ElkLayoutInvoker {
@@ -69,7 +67,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
     }
 
     private static Node margin(Node node, double margin) {
-        return new Node(node.id(), node.body(), margin);
+        return new Node(node.id(), node.body(), margin, node.obstacle());
     }
 
     private static RouteRequest via(EdgeId id, Endpoint source, Endpoint target, Point... vias) {
@@ -80,7 +78,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
         return via(new EdgeId(id), source, target, vias);
     }
 
-    private static RoutingRequest request(List<RoutingShape> shapes, RouteRequest... edges) {
+    private static RoutingRequest request(List<Node> shapes, RouteRequest... edges) {
         return new RoutingRequest(shapes, List.of(edges), List.of());
     }
 
@@ -114,7 +112,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
         assertTrue(routed.route().isOrthogonal());
     }
 
-    // ---- P02 四方向 (D01〜D04)、複数点 (M02・M03)、一直線・ラベル回避 (V03)、帯の中の直進 (V07) ----
+    // ---- P02 四方向 (D01〜D04)、複数点 (M02・M03)、一直線・注釈回避 (V03)、帯の中の直進 (V07) ----
 
     @Test
     void 四方向とも必須点を頂点として直進する_D01_D04() {
@@ -153,7 +151,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
     void 一辺内で水平と垂直を切り替える_複数点_M02_M03() {
         CountingInvoker invoker = new CountingInvoker();
         for (double m : new double[] {0, 4}) {
-            List<RoutingShape> shapes = List.of(margin(NODE_A, m), margin(NODE_B, m));
+            List<Node> shapes = List.of(margin(NODE_A, m), margin(NODE_B, m));
             RouteRequest m02 = via("M02", A_EAST, B_WEST, new Point(160, 110), new Point(220, 170));
             RouteRequest m03 = via("M03", A_EAST, B_WEST, new Point(160, 110), new Point(220, 170), new Point(320, 220));
 
@@ -171,11 +169,11 @@ class LibavoidEdgeRouterViaIntegrationTest {
     }
 
     @Test
-    void ラベルを避けて通る複数点_V03() {
+    void 注釈を避けて通る複数点_V03() {
         CountingInvoker invoker = new CountingInvoker();
         RouteRequest v03 = via("V03", A_EAST, B_WEST, new Point(150, 60), new Point(350, 60));
 
-        RouteResult.Routed routed = routedSingle(request(LABELED, v03), invoker);
+        RouteResult.Routed routed = routedSingle(request(ANNOTATED, v03), invoker);
 
         assertEquals(route(100, 110, 125, 110, 125, 60, 150, 60, 350, 60, 375, 60, 375, 110, 400, 110), routed.route());
         assertEquals(List.of(), routed.warnings());
@@ -185,7 +183,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
 
     @Test
     void 余白4の帯の中の必須点は直進すれば通る_V07() {
-        List<RoutingShape> shapes = List.of(margin(NODE_A, 4), margin(NODE_B, 4));
+        List<Node> shapes = List.of(margin(NODE_A, 4), margin(NODE_B, 4));
         CountingInvoker invoker = new CountingInvoker();
         RouteRequest v07 = via("V07", A_EAST, B_WEST, new Point(102, 110));
 
@@ -201,7 +199,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
 
     @Test
     void 余白4の帯の中で折れが必要な必須点は再検証でAの侵入になる_V07() {
-        List<RoutingShape> shapes = List.of(margin(NODE_A, 4), margin(NODE_B, 4));
+        List<Node> shapes = List.of(margin(NODE_A, 4), margin(NODE_B, 4));
         CountingInvoker invoker = new CountingInvoker();
         RouteRequest v07 = via("V07", A_EAST, B_WEST, new Point(102, 112));
 
@@ -219,7 +217,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
         CountingInvoker invoker = new CountingInvoker();
         for (Point viaPoint : List.of(new Point(250, 90), new Point(250, 89.5))) {
             RouteRequest v = via("V", A_EAST, B_WEST, viaPoint);
-            RouteResult.Routed routed = routedSingle(request(LABELED, v), invoker);
+            RouteResult.Routed routed = routedSingle(request(ANNOTATED, v), invoker);
             assertCleanVia(v, routed);
         }
         assertEquals(2, invoker.invocations);
@@ -242,7 +240,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
     @Test
     void V03の逆順は初回に自己重複し4起動目で解消する_Q1() {
         CountingInvoker invoker = new CountingInvoker();
-        // Q1 は「1 辺のグラフ (A・B、余白 0、ラベルなし)」。ラベルありでは試行 3 で別の経路 (交差警告つき) が採用される
+        // Q1 は「1 辺のグラフ (A・B、余白 0、注釈なし)」。注釈ありでは試行 3 で別の経路 (交差警告つき) が採用される
         RouteRequest v = via("V", A_EAST, B_WEST, new Point(350, 60), new Point(150, 60));
 
         RouteResult.Routed routed = routedSingle(request(PLAIN, v), invoker);
@@ -269,8 +267,8 @@ class LibavoidEdgeRouterViaIntegrationTest {
     @Test
     void 複数のVIAが同時に自己重複すれば並列に進めて4起動で採用する_Q4() {
         // E1 = V03 の逆順、E2 = V04 を 300px 下に移したもの
-        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 0);
-        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 0);
+        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 0, true);
+        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 0, true);
         Endpoint cEast = new Endpoint(new NodeId("C"), new Point(100, 410), Side.EAST);
         Endpoint dWest = new Endpoint(new NodeId("D"), new Point(400, 410), Side.WEST);
         RouteRequest e1 = via("E1", A_EAST, B_WEST, new Point(350, 60), new Point(150, 60));
@@ -289,8 +287,8 @@ class LibavoidEdgeRouterViaIntegrationTest {
     @Test
     void 初回失敗辺と再探索対象と成功辺が混在しても対象の辺だけ再探索する_Q8() {
         // V1 = V03 の逆順 (自己重複 → 対象)、V2 = 帯の中で折れが必要な点 (出口規則違反 → 対象外)、F1 = AUTO (成功)
-        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 4);
-        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 4);
+        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 4, true);
+        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 4, true);
         Endpoint cEast = new Endpoint(new NodeId("C"), new Point(100, 410), Side.EAST);
         Endpoint dWest = new Endpoint(new NodeId("D"), new Point(400, 410), Side.WEST);
         RouteRequest v1 = via("V1", A_EAST, B_WEST, new Point(350, 60), new Point(150, 60));
@@ -378,7 +376,7 @@ class LibavoidEdgeRouterViaIntegrationTest {
                     } else {
                         assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7), viaPositions);
                     }
-                    RoutingRequest request = new RoutingRequest(grid.shapes(), edges, List.of());
+                    RoutingRequest request = new RoutingRequest(grid.nodes(), edges, List.of());
 
                     // 同一 JVM から 10 回 (要求ごとに新規プロセス)。全反復で ID・順序・成否・点列を比べる
                     List<RoutingResult.Completed> runs = new ArrayList<>();
@@ -439,11 +437,11 @@ class LibavoidEdgeRouterViaIntegrationTest {
 
     @Test
     void VIAを含む同じ要求を10回配線すると毎回同じ経路になる() {
-        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 0);
-        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 0);
+        Node c = new Node(new NodeId("C"), new Rect(0, 380, 100, 60), 0, true);
+        Node d = new Node(new NodeId("D"), new Rect(400, 380, 100, 60), 0, true);
         Endpoint cEast = new Endpoint(new NodeId("C"), new Point(100, 410), Side.EAST);
         Endpoint dWest = new Endpoint(new NodeId("D"), new Point(400, 410), Side.WEST);
-        RoutingRequest request = new RoutingRequest(List.of(NODE_A, NODE_B, c, d, LABEL), List.of(
+        RoutingRequest request = new RoutingRequest(List.of(NODE_A, NODE_B, c, d, ANNOTATION), List.of(
                 via("V2", A_EAST, B_WEST, new Point(250, 60)),
                 new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST),
                 via("E1", cEast, dWest, new Point(350, 360), new Point(150, 360))), List.of());

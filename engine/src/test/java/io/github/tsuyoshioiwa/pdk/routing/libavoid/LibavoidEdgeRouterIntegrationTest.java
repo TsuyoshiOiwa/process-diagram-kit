@@ -10,7 +10,6 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
@@ -19,7 +18,6 @@ import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFixtures;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.graph.ElkNode;
 import org.junit.jupiter.api.Tag;
@@ -173,27 +171,27 @@ class LibavoidEdgeRouterIntegrationTest {
     }
 
     @Test
-    void ラベルありケース_余白込み矩形の内部を通らない() {
-        RoutingRequest request = RoutingFixtures.labelCase();
+    void 注釈ありケース_余白込み矩形の内部を通らない() {
+        RoutingRequest request = RoutingFixtures.annotationCase();
         RecordingInvoker recorder = new RecordingInvoker();
 
         RouteResult.Routed routed = route(recorder, request, Duration.ofSeconds(10));
 
         assertValid(request, routed);
-        assertFalse(Intersections.crossesInterior(routed.route(), RoutingFixtures.LABEL_BOUNDS),
+        assertFalse(Intersections.crossesInterior(routed.route(), RoutingFixtures.ANNOTATION_BOUNDS),
                 "余白込み矩形 [186, 90, 128, 40] の内部を通ってはいけない: " + routed.route().points());
-        assertEquals(0.5, bufferOf(recorder), "探索用バッファは「接続可ノードの最大余白 0 + 0.5」");
+        assertEquals(0.5, bufferOf(recorder), "探索用バッファは「ポートを持つ true のノードの最大余白 0 + 0.5」");
         // 05 の記録は y = 86 (バッファ既定 4 = 余白 4 + 4)。バッファが 0.5 になって禁止領域の上端 90 − 0.5 = 89.5 になる (06 C-01)。
         // 上側に迂回するか下側に迂回するかは固定しないので、横線の y は記録するだけにする
-        // ラベルの X 範囲 (186〜314) を横切る水平区間の y。05 の記録は 86、06 C-01 は 89.5
-        System.out.println("label (margin 4, buffer " + bufferOf(recorder) + "): " + routed.route().points()
+        // 注釈の X 範囲 (186〜314) を横切る水平区間の y。05 の記録は 86、06 C-01 は 89.5
+        System.out.println("annotation (margin 4, buffer " + bufferOf(recorder) + "): " + routed.route().points()
                 + " horizontal y=" + horizontalYWithin(routed.route(), 186, 314) + " (05: y=86, 06 C-01: y=89.5)");
     }
 
     @Test
     void 配線の前後でノードの位置と寸法が変わらない() {
         RecordingInvoker recorder = new RecordingInvoker();
-        RoutingRequest request = RoutingFixtures.labelCase();
+        RoutingRequest request = RoutingFixtures.annotationCase();
 
         RoutingResult result = new LibavoidEdgeRouter(recorder, Duration.ofSeconds(10)).route(request);
 
@@ -208,9 +206,9 @@ class LibavoidEdgeRouterIntegrationTest {
         assertEquals(3, children.size());
         assertNodeIs(children.get(0), "A", 0, 80, 100, 60);
         assertNodeIs(children.get(1), "B", 400, 80, 100, 60);
-        // ラベルは本体 [190, 94, 120, 32] を「余白 4 + G 0.5 − バッファ 0.5」= 4 だけ事前拡張して渡す
-        assertNodeIs(children.get(2), "GTW-001002.label", 186, 90, 128, 40);
-        // 探索用バッファは「接続可ノードの最大余白 (0) + 0.5」。既定値 4 ではない
+        // 注釈 (端点にならない true の図形) は本体 [190, 94, 120, 32] を「余白 4 + G 0.5 − バッファ 0.5」= 4 だけ事前拡張して渡す
+        assertNodeIs(children.get(2), "NOTE-001003", 186, 90, 128, 40);
+        // 探索用バッファは「ポートを持つ true のノードの最大余白 (0) + 0.5」。既定値 4 ではない
         assertEquals(0.5, root.getProperty(LibavoidOptions.SHAPE_BUFFER_DISTANCE), "shapeBufferDistance");
         // ポートは親ノードの相対座標で、接続点の位置そのもの
         assertEquals(100, children.get(0).getPorts().get(0).getX(), EPS);
@@ -221,7 +219,7 @@ class LibavoidEdgeRouterIntegrationTest {
 
     @Test
     void 同一入力を繰り返すと同じ経路になる() {
-        RoutingRequest request = RoutingFixtures.labelCase();
+        RoutingRequest request = RoutingFixtures.annotationCase();
 
         Polyline first = route(request, Duration.ofSeconds(10)).route();
         for (int i = 0; i < 3; i++) {
@@ -254,7 +252,7 @@ class LibavoidEdgeRouterIntegrationTest {
         }
         // 反復回数、入力規模、結果の種類数、実行環境を記録する。指紋は別の実行・環境との照合用で、合否には使わない。
         System.out.println("repeatability (same JVM, fresh process per request): grid 10x10 nodes="
-                + request.shapes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
+                + request.nodes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
                 + ", distinct results=" + distinct.size() + ", " + first.summary()
                 + ", first fingerprint=" + first.fingerprint() + ", " + environment());
     }
@@ -293,7 +291,7 @@ class LibavoidEdgeRouterIntegrationTest {
         LibavoidEdgeRouter router = new LibavoidEdgeRouter(recorder, Duration.ofSeconds(10));
 
         RoutingResult fixedOnly = router.route(RoutingFixtures.fixedRoutesOnlyCase());
-        RoutingRequest empty = new RoutingRequest(RoutingFixtures.controlCase().shapes(), List.of(), List.of());
+        RoutingRequest empty = new RoutingRequest(RoutingFixtures.controlCase().nodes(), List.of(), List.of());
         RoutingResult emptyResult = router.route(empty);
 
         assertEquals(List.of(), assertInstanceOf(RoutingResult.Completed.class, fixedOnly).results());
@@ -342,13 +340,13 @@ class LibavoidEdgeRouterIntegrationTest {
 
     /** A の本体 [x, 80, 幅, 60] に余白を付けたノード。 */
     private static Node nodeA(double x, double width, double margin) {
-        return new Node(new NodeId("A"), new Rect(x, 80, width, 60), margin);
+        return new Node(new NodeId("A"), new Rect(x, 80, width, 60), margin, true);
     }
 
     /** D・E の間を縦に結ぶ第三者の辺。D [px−20, 0, 40, 40] の SOUTH (px, 40) から E [px−20, 180, 40, 40] の NORTH (px, 180) へ。 */
     private static RoutingRequest thirdPartyAcross(double px, Node a) {
-        Node d = new Node(new NodeId("D"), new Rect(px - 20, 0, 40, 40), 0);
-        Node e = new Node(new NodeId("E"), new Rect(px - 20, 180, 40, 40), 0);
+        Node d = new Node(new NodeId("D"), new Rect(px - 20, 0, 40, 40), 0, true);
+        Node e = new Node(new NodeId("E"), new Rect(px - 20, 180, 40, 40), 0, true);
         RouteRequest edge = new RouteRequest(new EdgeId("F2"),
                 new Endpoint(new NodeId("D"), new Point(px, 40), Side.SOUTH),
                 new Endpoint(new NodeId("E"), new Point(px, 180), Side.NORTH));
@@ -358,17 +356,20 @@ class LibavoidEdgeRouterIntegrationTest {
     @Test
     void 第三者の辺は余白4の帯を避けて禁止領域の境界から0_5離れる() {
         // 06 A-13。直線 x = 102 は A (余白 4) の右の帯 (100 < x < 104) を縦断する。
-        // 経路は A の禁止領域 [-4, 76, 108, 68] の右端 104 + バッファの余分 0.5 = 104.5 を通る
+        // 経路は A の禁止領域 [-4, 76, 108, 68] の右端 104 + 0.5 = 104.5 を通る。
+        // A はこの辺の端点にならない true の図形なので、余白 4 + G 0.5 − バッファ 0.5 = 4 だけ事前拡張して渡し、
+        // バッファには含めない (06 B-06。ポートを持つ true のノード (D・E、余白 0) の最大余白で決まる)。
+        // 事前拡張した矩形の境界が禁止領域の境界なので、経路は禁止領域の境界から 0.5 離れる (同じ結果)
         RoutingRequest request = thirdPartyAcross(102, nodeA(0, 100, 4));
         RecordingInvoker recorder = new RecordingInvoker();
 
         RouteResult.Routed routed = route(recorder, request, Duration.ofSeconds(10));
 
         assertValid(request, routed);
-        assertEquals(4.5, bufferOf(recorder), "探索用バッファは A の余白 4 + 0.5");
+        assertEquals(0.5, bufferOf(recorder), "探索用バッファはポートを持つノード (D・E) の最大余白 0 + 0.5。A の余白 4 は事前拡張で表す");
         assertEquals(104.5, verticalXInside(routed.route(), 76, 144), 1e-9,
                 "A の禁止領域の Y 範囲 (76〜144) を通る縦線は境界から 0.5 離れる: " + routed.route().points());
-        System.out.println("third party (A margin 4, buffer 4.5): " + routed.route().points());
+        System.out.println("third party (A margin 4, pre-expanded by 4, buffer 0.5): " + routed.route().points());
     }
 
     @Test
@@ -388,9 +389,9 @@ class LibavoidEdgeRouterIntegrationTest {
 
     @Test
     void 小数座標の本体の横を第三者の辺が通るとき禁止領域の境界から0_5離れ侵入と判定されない() {
-        // 06 C-05、C-07。A の右端が小数 (幅 100.1 など、x = 0 と 0.1 の 2 通り)。バッファを余白と同じ 4 にすると経路は
+        // 06 C-05、C-07。A の右端が小数 (幅 100.1 など、x = 0 と 0.1 の 2 通り)。探索上の距離を余白と同じ 4 にすると経路は
         // 禁止領域の境界にちょうど載り、12 例中 8 例が 1〜7 ULP 内側に落ちて侵入と判定された。
-        // バッファを余白 + 0.5 にすると 12 例すべて境界から 0.5 離れる。検証に許容は置かない
+        // 余白 + 0.5 (A を 4 だけ事前拡張し、バッファ 0.5) にすると 12 例すべて境界から 0.5 離れる。検証に許容は置かない
         double[] widths = {100.1, 100.2, 100.3, 100.7, 100.01, 100.6};
         double[] xs = {0, 0.1};
         List<String> measured = new ArrayList<>();
@@ -408,7 +409,7 @@ class LibavoidEdgeRouterIntegrationTest {
                 measured.add(condition + " -> x=" + routeX + " distance=" + (routeX - (right + 4)));
             }
         }
-        System.out.println("third party fractional (A margin 4, buffer 4.5), " + measured.size() + " cases:\n  "
+        System.out.println("third party fractional (A margin 4, pre-expanded by 4, buffer 0.5), " + measured.size() + " cases:\n  "
                 + String.join("\n  ", measured));
     }
 
@@ -419,8 +420,8 @@ class LibavoidEdgeRouterIntegrationTest {
         List<String> measured = new ArrayList<>();
         for (int gap = 1; gap <= 10; gap++) {
             // (1) 横に並べた対向ポートの直接接続。A [0, 80, 100, 60]、B [100 + 隙間, 80, 100, 60]
-            Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-            Node b = new Node(new NodeId("B"), new Rect(100 + gap, 80, 100, 60), 0);
+            Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+            Node b = new Node(new NodeId("B"), new Rect(100 + gap, 80, 100, 60), 0, true);
             RouteRequest direct = new RouteRequest(new EdgeId("direct"),
                     new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST),
                     new Endpoint(new NodeId("B"), new Point(100 + gap, 110), Side.WEST));
@@ -437,10 +438,10 @@ class LibavoidEdgeRouterIntegrationTest {
             // (2) 縦に並べた 2 図形の隙間を横切る第三者の辺。A [0, 80, 100, 60]、B [0, 140 + 隙間, 100, 60]。
             //     L の EAST (−20, 140 + 隙間/2) から R の WEST (220, 140 + 隙間/2) へ
             double y = 140 + gap / 2.0;
-            Node top = new Node(new NodeId("T"), new Rect(0, 80, 100, 60), 0);
-            Node bottom = new Node(new NodeId("U"), new Rect(0, 140 + gap, 100, 60), 0);
-            Node l = new Node(new NodeId("L"), new Rect(-100, y - 20, 80, 40), 0);
-            Node r = new Node(new NodeId("R"), new Rect(220, y - 20, 80, 40), 0);
+            Node top = new Node(new NodeId("T"), new Rect(0, 80, 100, 60), 0, true);
+            Node bottom = new Node(new NodeId("U"), new Rect(0, 140 + gap, 100, 60), 0, true);
+            Node l = new Node(new NodeId("L"), new Rect(-100, y - 20, 80, 40), 0, true);
+            Node r = new Node(new NodeId("R"), new Rect(220, y - 20, 80, 40), 0, true);
             RouteRequest crossing = new RouteRequest(new EdgeId("crossing"),
                     new Endpoint(new NodeId("L"), new Point(-20, y), Side.EAST),
                     new Endpoint(new NodeId("R"), new Point(220, y), Side.WEST));
@@ -499,13 +500,16 @@ class LibavoidEdgeRouterIntegrationTest {
                     iteration + " 回目: 初回と結果が違う辺が " + differences.size() + " 本\n" + String.join("\n", differences));
         }
         System.out.println("repeatability (same JVM, fresh process per request, buffer " + expectedBuffer + "): " + label
-                + " nodes=" + request.shapes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
+                + " nodes=" + request.nodes().size() + " edges=" + request.edges().size() + ", iterations=" + iterations
                 + ", distinct results=" + distinct.size() + ", " + first.summary()
                 + ", first fingerprint=" + first.fingerprint() + ", " + environment());
     }
 
-    /** 追加計測の条件。対象経路から離れた位置に足す図形と、期待する探索用バッファ。 */
-    private record FarShape(String name, RoutingShape shape, double expectedBuffer) {
+    /**
+     * 追加計測の条件。対象経路から離れた位置に足す図形と、期待する探索用バッファ。
+     * {@code edgeToFar} を true にすると、離れた図形を辺の端点 (ポートを持つノード) にする。
+     */
+    private record FarShape(String name, Node node, double expectedBuffer, boolean edgeToFar) {
     }
 
     @Test
@@ -515,36 +519,54 @@ class LibavoidEdgeRouterIntegrationTest {
         // (L の EAST (−20,148) → R の WEST (200,148)。L・R の余白は 4 以下) を別の要求で測る。
         // 対象経路から離れた [1000, 1000, 40, 40] に、本体寸法をそろえた図形を 1 つだけ加えて比較する。
         // 必須なのは B の値と、成功した経路の制約遵守。条件間の経路一致や探索成功は要求しない (記録する)。
-        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
-        Node b = new Node(new NodeId("B"), new Rect(0, 156, 100, 60), 4);
+        // 図形は 1 つの型 (Node) で、端点にならない true の図形は事前拡張、ポートを持つ true の図形はバッファで余白を表す。
+        // false の図形の余白はどこにも使わない (ADR-0020 決定3)。旧試験の「接続可ノード 余白 20 (20.5)」と
+        // 「接続できない禁止領域 余白 20 (4.5)」は、端点にならない true の図形 1 つにまとまり、バッファが膨らまない側 (4.5) になった。
+        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4, true);
+        Node b = new Node(new NodeId("B"), new Rect(0, 156, 100, 60), 4, true);
         RouteRequest direct = new RouteRequest(new EdgeId("direct"),
                 new Endpoint(new NodeId("A"), new Point(50, 140), Side.SOUTH),
                 new Endpoint(new NodeId("B"), new Point(50, 156), Side.NORTH));
-        Node l = new Node(new NodeId("L"), new Rect(-100, 128, 80, 40), 4);
-        Node r = new Node(new NodeId("R"), new Rect(200, 128, 80, 40), 4);
+        Node l = new Node(new NodeId("L"), new Rect(-100, 128, 80, 40), 4, true);
+        Node r = new Node(new NodeId("R"), new Rect(200, 128, 80, 40), 4, true);
         RouteRequest crossing = new RouteRequest(new EdgeId("crossing"),
                 new Endpoint(new NodeId("L"), new Point(-20, 148), Side.EAST),
                 new Endpoint(new NodeId("R"), new Point(200, 148), Side.WEST));
         Rect farBody = new Rect(1000, 1000, 40, 40);
+        Node x4 = new Node(new NodeId("X"), farBody, 4, true);
+        Node x20 = new Node(new NodeId("X"), farBody, 20, true);
+        Node x20Passable = new Node(new NodeId("X"), farBody, 20, false);
         List<FarShape> variants = List.of(
-                new FarShape("追加なし", null, 4.5),
-                new FarShape("Node 余白 4", new Node(new NodeId("X"), farBody, 4), 4.5),
-                new FarShape("Node 余白 20", new Node(new NodeId("X"), farBody, 20), 20.5),
-                new FarShape("Obstacle 余白 20", new Obstacle("X", farBody, 20), 4.5));
+                new FarShape("追加なし", null, 4.5, false),
+                new FarShape("true 余白 4 (端点にならない)", x4, 4.5, false),
+                new FarShape("true 余白 20 (端点にならない、事前拡張)", x20, 4.5, false),
+                new FarShape("false 余白 20 (端点にならない)", x20Passable, 4.5, false),
+                new FarShape("true 余白 20 (辺の端点、バッファに反映)", x20, 20.5, true),
+                new FarShape("false 余白 20 (辺の端点、バッファに数えない)", x20Passable, 4.5, true));
         List<String> report = new ArrayList<>();
         for (FarShape variant : variants) {
             for (String kind : List.of("直接接続", "第三者の通過")) {
                 boolean isDirect = kind.equals("直接接続");
-                List<RoutingShape> shapes = new ArrayList<>(isDirect ? List.of(a, b) : List.of(a, b, l, r));
-                if (variant.shape() != null) {
-                    shapes.add(variant.shape());
+                List<Node> shapes = new ArrayList<>(isDirect ? List.of(a, b) : List.of(a, b, l, r));
+                List<RouteRequest> edges = new ArrayList<>();
+                edges.add(isDirect ? direct : crossing);
+                if (variant.node() != null) {
+                    shapes.add(variant.node());
                 }
-                RoutingRequest request = new RoutingRequest(shapes, List.of(isDirect ? direct : crossing), List.of());
+                if (variant.edgeToFar()) {
+                    // 離れた図形を辺の端点にする (X の WEST から、対象の図形の余白の外側の仮の接続点へ)。
+                    // 対象の経路とは離れており、成否は記録するだけ
+                    edges.add(new RouteRequest(new EdgeId("toFar"),
+                            new Endpoint(new NodeId("X"), new Point(1000, 1020), Side.WEST),
+                            new Endpoint(new NodeId("A"), new Point(50, 80), Side.NORTH)));
+                }
+                RoutingRequest request = new RoutingRequest(shapes, edges, List.of());
                 RecordingInvoker recorder = new RecordingInvoker();
                 RoutingResult result = new LibavoidEdgeRouter(recorder, Duration.ofSeconds(10)).route(request);
                 double buffer = bufferOf(recorder);
 
-                // B の値は必須。図形の追加自体 (Node 余白 4) と禁止領域の事前拡張 (Obstacle 余白 20) で B は変わらない
+                // B の値は必須。端点にならない図形の追加 (true は事前拡張、false は余白を使わない) で B は変わらない。
+                // 端点になる true の図形の余白だけが B に反映され、false の端点の余白は数えない
                 assertEquals(variant.expectedBuffer(), buffer, variant.name() + " / " + kind + " の探索用バッファ");
 
                 String outcome;
@@ -598,7 +620,7 @@ class LibavoidEdgeRouterIntegrationTest {
     @Test
     void 性能を記録する() {
         // 主張はない。所要時間と辺ごとの成否 (成功数・失敗数と種別) を試験レポートに残す (README §6 に転記)。
-        RoutingRequest label = RoutingFixtures.labelCase();
+        RoutingRequest label = RoutingFixtures.annotationCase();
         RoutingRequest grid10 = gridCase(10, 10);
         RoutingRequest grid20 = gridCase(20, 20);
         LibavoidEdgeRouter router = new LibavoidEdgeRouter();
@@ -705,7 +727,7 @@ class LibavoidEdgeRouterIntegrationTest {
             }
         }
         for (int i = 0; i < rects.size(); i++) {
-            nodes.add(new Node(new NodeId("N" + i), rects.get(i), margin));
+            nodes.add(new Node(new NodeId("N" + i), rects.get(i), margin, true));
         }
         List<RouteRequest> edges = new ArrayList<>();
         int edgeCount = 0;
@@ -804,7 +826,7 @@ class LibavoidEdgeRouterIntegrationTest {
         RouteRequest edge = request.edges().stream()
                 .filter(e -> e.edgeId().equals(routed.edgeId())).findFirst().orElseThrow();
         RouteConstraints.Violations violations = RouteConstraints.check(edge, routed.route(),
-                RouteConstraints.forbiddenAreas(request.shapes()));
+                RouteConstraints.forbiddenAreas(request.nodes()));
         assertTrue(violations.isEmpty(),
                 () -> edge.edgeId().value() + " の経路が制約に違反: " + violations + " " + routed.route().points());
     }

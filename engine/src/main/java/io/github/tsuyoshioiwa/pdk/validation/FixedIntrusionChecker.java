@@ -33,13 +33,14 @@ final class FixedIntrusionChecker {
 
     /**
      * 経路が禁止領域の内部を通った図形の ID。図形の入力順で各 1 回。自分の接続ノードの禁止領域だけ出口規則で
-     * 許容された区間を除き、本体は常に検査する。他の図形は常に検査する。
+     * 許容された区間を除き、本体は常に検査する。他の図形は常に検査する。{@code areas} には通過禁止 (true) の
+     * ノードの分だけが入る。通過可能 (false) の接続ノードは禁止領域を持たず、ここでは検査しない (ADR-0020 決定3)。
      *
      * @param segments           経路の全区間。経路ごとに 1 回だけ作ったもの
-     * @param areas              図形ごとの禁止領域。図ごとに 1 回だけ計算したもの
+     * @param areas              図形ごとの禁止領域。図ごとに 1 回だけ計算したもの (true のノードだけ)
      * @param source             接続元の解決結果。退出の走査は {@code effectiveSide()} で行う
      * @param target             接続先の解決結果
-     * @param forbiddenByNodeId  {@link Node} の ID から禁止領域を引く表
+     * @param forbiddenByNodeId  通過禁止の {@link Node} の ID から禁止領域を引く表
      */
     static List<String> crossedIds(List<Segment> segments, List<RouteConstraints.ForbiddenArea> areas,
             FixedEndChecker.EndState source, FixedEndChecker.EndState target, Map<NodeId, Rect> forbiddenByNodeId) {
@@ -58,7 +59,7 @@ final class FixedIntrusionChecker {
             boolean inside = allowed == null
                     ? crossesAnySegment(segments, area.forbidden(), EMPTY)
                     : crossesAnySegment(segments, area.forbidden(), allowed)
-                            || crossesAnySegment(segments, area.shape().body(), EMPTY);
+                            || crossesAnySegment(segments, area.node().body(), EMPTY);
             if (inside) {
                 crossed.add(area.diagnosticId());
             }
@@ -72,7 +73,7 @@ final class FixedIntrusionChecker {
      * 許容する (斜めでもよい)。区間の先端が禁止領域 {@code forbidden} の内部になければ抜けたとみなして
      * ({@link ExitScan#reached()}) 止まる。折れる・逆行するか、点列の端に達して止まれば未到達。
      * 長さ 0 の区間は読み飛ばす (許容する)。最初の区間が外向きでなければ何も許容しない。
-     * {@code forbidden} が null (接続先が解決できない) なら何も許容しない。
+     * {@code forbidden} が null (接続先が解決できないか、接続ノードが通過可能で禁止領域を持たない) なら何も許容しない。
      */
     private static ExitScan exitScan(List<Segment> segments, Side outward, Rect forbidden, boolean forward) {
         BitSet allowed = new BitSet(segments.size());
@@ -135,9 +136,7 @@ final class FixedIntrusionChecker {
      */
     private static BitSet ownAreaAllows(RouteConstraints.ForbiddenArea area, Node sourceNode, Node targetNode,
             ExitScan fromSource, ExitScan fromTarget) {
-        if (!(area.shape() instanceof Node node)) {
-            return null;
-        }
+        Node node = area.node();
         boolean source = sourceNode != null && sourceNode.id().equals(node.id());
         boolean target = targetNode != null && targetNode.id().equals(node.id());
         if (!source && !target) {

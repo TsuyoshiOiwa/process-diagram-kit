@@ -9,14 +9,12 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.AutoInput;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyKey;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
@@ -83,11 +81,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ViaMixedSpikeTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
-    private static final Obstacle LABEL = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
-    private static final List<RoutingShape> LABELED = List.of(NODE_A, NODE_B, LABEL);
+    /** 端点にならない注釈 (true)。09 の試作では Gateway 外部ラベルとしたが、ラベルは障害物にならない (ADR-0019 決定1)。 */
+    private static final Node ANNOTATION = new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, true);
+    private static final List<Node> ANNOTATED = List.of(NODE_A, NODE_B, ANNOTATION);
     private static final RouteRequest F1 = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
     private static final ViaSpec V2 = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 60)), THROUGH_RIGHT);
-    /** ラベル本体の内部。どの向きでも通れない。 */
+    /** 注釈本体の内部。どの向きでも通れない。 */
     private static final ViaSpec V3_BAD = spec(DummyShape.VERTICAL_LINE, via("V3", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
     private static final Polyline FIXED_ROUTE = Polyline.of(p(100, 110), p(143, 110), p(143, 200), p(357, 200), p(357, 110), p(400, 110));
     private static final FixedRoute F4 = new FixedRoute(new EdgeId("F4"), FIXED_ROUTE);
@@ -103,9 +102,9 @@ class ViaMixedSpikeTest {
         for (boolean badFirst : new boolean[] {false, true}) {
             List<ViaSpec> vias = badFirst ? List.of(V3_BAD, V2) : List.of(V2, V3_BAD);
             // 起動前検査あり (既定)。通過不能な V3 は仮想要素ごとグラフから除外され、残りを配線する
-            RunResult excluded = ViaCandidateA.run(LABELED, vias, List.of(F1), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            RunResult excluded = ViaCandidateA.run(ANNOTATED, vias, List.of(F1), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
             // 比較対象。起動前検査なし (09 の実測)。V3 の区間もグラフに入る
-            RunResult included = ViaCandidateA.run(LABELED, vias, List.of(F1), List.of(F4),
+            RunResult included = ViaCandidateA.run(ANNOTATED, vias, List.of(F1), List.of(F4),
                     Options.graph(DummyShape.VERTICAL_LINE).withoutPreflight(), TIMEOUT);
 
             String order = badFirst ? "[V3, F1, V2]" : "[V2, F1, V3]";
@@ -129,19 +128,19 @@ class ViaMixedSpikeTest {
             assertEquals(Status.INPUT_CONTRADICTION, v3.outcome().status());
             assertTrue(v3.outcome().beforeLaunch());
             assertTrue(v3.segments().isEmpty(), "仮想要素ごとグラフから除外するので区間がない");
-            assertTrue(v3.outcome().detail().contains("GTW-001002.label"));
+            assertTrue(v3.outcome().detail().contains("NOTE-001003"));
             assertEquals(Status.OK, v2.outcome().status(), () -> describe(excluded, v2));
             assertInstanceOf(RouteResult.Routed.class, excluded.autoResults().get(0));
             assertEquals(1, excluded.processStarts(), "残りの辺を 1 グラフで配線 (起動 1 回)");
-            assertEquals(3 + 1, excluded.requests().get(0).shapes().size(), "元の図形 3 + V2 の仮想要素 1 (V3 の分はない)");
+            assertEquals(3 + 1, excluded.requests().get(0).nodes().size(), "元の図形 3 + V2 の仮想要素 1 (V3 の分はない)");
             assertEquals(3, excluded.requests().get(0).edges().size(), "F1 + V2 の 2 区間");
             // 比較対象 (検査なし) では V3 の 2 区間がグラフに入り、探索のあと再検証で拒否される (09 の V11 と同じ)
             EdgeReport v3Included = included.viaEdges().stream().filter(e -> e.spec().edge().edgeId().value().equals("V3")).findFirst().orElseThrow();
             assertEquals(Status.INPUT_CONTRADICTION, v3Included.outcome().status());
             assertFalse(v3Included.outcome().beforeLaunch());
             assertEquals(2, v3Included.segments().size(), "2 区間とも応答がある");
-            assertEquals(List.of("GTW-001002.label"), v3Included.reverify().crossedIds());
-            assertEquals(4 + 1, included.requests().get(0).shapes().size(), "元の図形 3 + 仮想要素 2");
+            assertEquals(List.of("NOTE-001003"), v3Included.reverify().crossedIds());
+            assertEquals(4 + 1, included.requests().get(0).nodes().size(), "元の図形 3 + 仮想要素 2");
             assertEquals(1 + 4, included.requests().get(0).edges().size(), "F1 + V2 の 2 区間 + V3 の 2 区間");
             // 除外の前後で V2 と F1 の経路を比べる (対照)
             rows.put(order + " V2 route preflight vs no preflight", ViaCandidateA.describePoints(v2.joined()) + " | " + ViaCandidateA.describePoints(v2In(included).joined()));
@@ -151,10 +150,10 @@ class ViaMixedSpikeTest {
             assertEquals(List.of(F4), included.requests().get(0).fixedRoutes());
             assertEquals(FIXED_ROUTE, F4.route());
             assertEquals(6, F4.route().points().size());
-            assertEquals(ElkGraphMapper.shapeBufferDistance(LABELED), excluded.buffer());
+            assertEquals(ElkGraphMapper.shapeBufferDistance(ANNOTATED, excluded.requests().get(0).edges()), excluded.buffer());
         }
         // すべての VIA が起動前検査で拒否され、AUTO もなければ起動 0 回。ルーターに要求を渡さない
-        RunResult allRejected = ViaCandidateA.run(LABELED, List.of(V3_BAD), List.of(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult allRejected = ViaCandidateA.run(ANNOTATED, List.of(V3_BAD), List.of(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         rows.put("all rejected", summary(allRejected));
         assertEquals(0, allRejected.processStarts(), "全辺が事前拒否なら起動 0 回");
         assertTrue(allRejected.requests().isEmpty());
@@ -163,9 +162,9 @@ class ViaMixedSpikeTest {
         assertFalse(allRejected.graphFailed(), "制約違反・方式未対応と、グラフ全体の失敗は別");
         assertEquals(RoutingResult.Completed.class, allRejected.graphResult().getClass());
         // AUTO だけ残れば AUTO のために 1 回だけ起動する
-        RunResult autoOnly = ViaCandidateA.run(LABELED, List.of(V3_BAD), List.of(F1), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult autoOnly = ViaCandidateA.run(ANNOTATED, List.of(V3_BAD), List.of(F1), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         assertEquals(1, autoOnly.processStarts());
-        assertEquals(3, autoOnly.requests().get(0).shapes().size(), "仮想要素はない");
+        assertEquals(3, autoOnly.requests().get(0).nodes().size(), "仮想要素はない");
         print("09a-7 mixed", rows);
     }
 
@@ -175,7 +174,7 @@ class ViaMixedSpikeTest {
 
     // ---- 09b-3 AUTO と VIA の入力順を一つの列で検証する ----
 
-    /** (250,140)。ラベルの余白 (下端 130) の外で、A・B の直線 (y=110) より 30px 下。もう一つの正常な VIA。 */
+    /** (250,140)。注釈の余白 (下端 130) の外で、A・B の直線 (y=110) より 30px 下。もう一つの正常な VIA。 */
     private static final ViaSpec V5 = spec(DummyShape.VERTICAL_LINE, via("V5", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
 
     /** 結果の列を「ID:状態」に並べる。返った列のまま比べ、試験側で並べ替えない。 */
@@ -209,7 +208,7 @@ class ViaMixedSpikeTest {
         Map<String, String> rows = new LinkedHashMap<>();
         List<Polyline> routes = new ArrayList<>();
         for (Order order : orders) {
-            RunResult run = ViaCandidateA.runOrdered(LABELED, order.inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+            RunResult run = ViaCandidateA.runOrdered(ANNOTATED, order.inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
             rows.put(order.id() + " " + run.describeResults(), ViaVerificationSpikeTest.describeRequest(run) + " | " + summary(run));
 
             // 元の入力ごとに 1 件、入力順。VIA の区間化・事前除外・分類順が変わっても、最後に元の列をたどって組み立てる
@@ -226,13 +225,13 @@ class ViaMixedSpikeTest {
             assertItem(run.results().get(order.inputs().indexOf(new ViaInput(V3_BAD))), Status.INPUT_CONTRADICTION, true, false);
             assertItem(run.results().get(order.inputs().indexOf(new AutoInput(F1))), null, false, true);
             EdgeReport v3 = run.results().get(order.inputs().indexOf(new ViaInput(V3_BAD))).via();
-            assertTrue(v3.outcome().detail().contains("GTW-001002.label"));
+            assertTrue(v3.outcome().detail().contains("NOTE-001003"));
 
             // 実際に送った要求。V3 の仮想要素と区間はグラフにない。FIXED は要求に含まれ、点列は変わらない。起動は 1 回
             assertEquals(1, run.processStarts(), "残りの辺を 1 グラフで配線 (起動 1 回)");
             assertEquals(1, run.requests().size());
             RoutingRequest request = run.requests().get(0);
-            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), request.shapes().stream().map(RoutingShape::diagnosticId).toList(),
+            assertEquals(List.of("A", "B", "NOTE-001003", "__via__V2#0"), request.nodes().stream().map(n -> n.id().value()).toList(),
                     "V3 の仮想要素は送られない");
             assertEquals(List.of("F1", "V2#0", "V2#1"), request.edges().stream().map(e -> e.edgeId().value()).toList(),
                     "V3 の区間は送られない。仮の区間 ID は要求にだけ現れる");
@@ -249,7 +248,7 @@ class ViaMixedSpikeTest {
         assertEquals(routes.get(1), routes.get(3), "F1 の点列は入力順によらない");
 
         // 結果の組み立ては写像の順序に依存しない。写像を逆順にして組み立て直しても同じ列になる
-        RunResult b06 = ViaCandidateA.runOrdered(LABELED, orders.get(0).inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult b06 = ViaCandidateA.runOrdered(ANNOTATED, orders.get(0).inputs(), List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         Map<EdgeId, EdgeReport> viaReports = new LinkedHashMap<>();
         Map<EdgeId, RouteResult> autoById = new LinkedHashMap<>();
         for (ItemResult item : Lists.reverse(b06.results())) {
@@ -286,8 +285,8 @@ class ViaMixedSpikeTest {
             root.getContainedEdges().clear();
             root.getContainedEdges().addAll(reversed);
         };
-        RunResult plain = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
-        RunResult reversed = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT, reversedResponse);
+        RunResult plain = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult reversed = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT, reversedResponse);
         Map<String, String> rows = new LinkedHashMap<>();
         rows.put("plain", plain.describeResults() + " | " + summary(plain));
         rows.put("reversed response", reversed.describeResults() + " | " + summary(reversed));
@@ -350,7 +349,7 @@ class ViaMixedSpikeTest {
                     }
                 }, RoutingFailureKind.PROTOCOL_ERROR, TIMEOUT));
         for (Mock mock : mocks) {
-            RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), mock.timeout(),
+            RunResult run = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), mock.timeout(),
                     mock.decorator());
             rows.put(mock.id(), "graph=" + ((RoutingResult.Failed) run.graphResult()).kind() + " | results=" + run.describeResults()
                     + " | via=[" + run.viaEdges().stream().map(e -> e.spec().edge().edgeId().value() + ":" + e.outcome().status()).toList()
@@ -379,7 +378,7 @@ class ViaMixedSpikeTest {
     void すべて事前拒否のときは起動0回で失敗を入力順に返す_固定経路を含む() {
         ViaSpec v3Second = spec(DummyShape.VERTICAL_LINE, via("V6", A_EAST, B_WEST, p(300, 110)), THROUGH_RIGHT);
         List<Input> inputs = List.of(new ViaInput(v3Second), new ViaInput(V3_BAD));
-        RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+        RunResult run = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
 
         assertEquals(List.of("V6:INPUT_CONTRADICTION", "V3:INPUT_CONTRADICTION"), described(run), "各失敗を入力順で");
         assertEquals(0, run.processStarts(), "起動 0 回");
@@ -412,9 +411,9 @@ class ViaMixedSpikeTest {
     @Test
     void 別の辺が同じ必須点を共有する_重複入力として拒否しない() {
         // E1 は水平 (A の EAST → B の WEST)、E2 は垂直 (T の SOUTH (250,−100) → U の NORTH (250,300))。両方が (250,110) を通る
-        Node top = new Node(new NodeId("T"), new Rect(220, -200, 60, 100), 0);
-        Node bottom = new Node(new NodeId("U"), new Rect(220, 300, 60, 100), 0);
-        List<RoutingShape> shapes = List.of(NODE_A, NODE_B, top, bottom);
+        Node top = new Node(new NodeId("T"), new Rect(220, -200, 60, 100), 0, true);
+        Node bottom = new Node(new NodeId("U"), new Rect(220, 300, 60, 100), 0, true);
+        List<Node> shapes = List.of(NODE_A, NODE_B, top, bottom);
         ViaEdge e1 = via("E1", A_EAST, B_WEST, p(250, 110));
         ViaEdge e2 = via("E2", new Endpoint(new NodeId("T"), new Point(250, -100), Side.SOUTH),
                 new Endpoint(new NodeId("U"), new Point(250, 300), Side.NORTH), p(250, 110));
@@ -435,14 +434,14 @@ class ViaMixedSpikeTest {
             assertFalse(report.outcome().status() == Status.INPUT_CONTRADICTION, report.outcome().detail());
             assertFalse(report.outcome().status() == Status.UNSUPPORTED_DUMMY, report.outcome().detail());
         }
-        assertEquals(4 + 2, run.requests().get(0).shapes().size(), "仮想要素は辺ごとに別 (__via__E1#0 と __via__E2#0)");
+        assertEquals(4 + 2, run.requests().get(0).nodes().size(), "仮想要素は辺ごとに別 (__via__E1#0 と __via__E2#0)");
         assertEquals(List.of("A", "B", "T", "U", "__via__E1#0", "__via__E2#0"),
-                run.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList());
+                run.requests().get(0).nodes().stream().map(n -> n.id().value()).toList());
     }
 
     @Test
     void 同じ辺の非連続の再訪_始点との一致_は入力としては拒否せず結果を記録する() {
-        List<RoutingShape> shapes = List.of(NODE_A, NODE_B);
+        List<Node> shapes = List.of(NODE_A, NODE_B);
         Map<String, String> rows = new LinkedHashMap<>();
         // (200,110) → (250,60) → (250,110)。最後の点は 1 番目の点と同じではないが、辺は (250,110) を 1 度しか通らない。
         // 代わりに (200,110) → (250,60) → (200,110) とし、(200,110) を非連続に再訪する
@@ -484,7 +483,7 @@ class ViaMixedSpikeTest {
     private static final EdgeId V5_ID = new EdgeId("V5");
 
     private static List<String> shapeIds(RunResult run) {
-        return run.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList();
+        return run.requests().get(0).nodes().stream().map(n -> n.id().value()).toList();
     }
 
     private static List<String> edgeIds(RunResult run) {
@@ -506,7 +505,7 @@ class ViaMixedSpikeTest {
         List<Polyline> routes = new ArrayList<>();
         for (boolean collision : new boolean[] {false, true}) {
             RouteRequest auto = new RouteRequest(new EdgeId(collision ? "V2#0" : "F9"), A_EAST, B_WEST);
-            RunResult run = ViaCandidateA.runOrdered(LABELED, List.of(new ViaInput(V2), new AutoInput(auto)), List.of(F4),
+            RunResult run = ViaCandidateA.runOrdered(ANNOTATED, List.of(new ViaInput(V2), new AutoInput(auto)), List.of(F4),
                     Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
             String label = collision ? "collision" : "control  ";
             rows.put(label + " results", run.describeResults() + " | " + summary(run));
@@ -520,7 +519,7 @@ class ViaMixedSpikeTest {
             assertFalse(run.graphFailed());
             // 実際に送った要求。AUTO は元の ID のまま。V2 の区間 0 は別名、区間 1 と仮想要素はそのまま
             assertEquals(List.of(auto.edgeId().value(), collision ? "V2#0~1" : "V2#0", "V2#1"), edgeIds(run));
-            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), shapeIds(run));
+            assertEquals(List.of("A", "B", "NOTE-001003", "__via__V2#0"), shapeIds(run));
             assertEquals(List.of(F4), run.requests().get(0).fixedRoutes());
             // 対応表。区間は元の辺 ID と区間番号で引く
             assertEquals(new EdgeId(collision ? "V2#0~1" : "V2#0"), run.plan().segmentIds().get(new SegmentKey(V2_ID, 0)));
@@ -547,7 +546,7 @@ class ViaMixedSpikeTest {
         Map<String, String> rows = new LinkedHashMap<>();
         List<Polyline> routes = new ArrayList<>();
         for (boolean collision : new boolean[] {false, true}) {
-            Node userShape = new Node(new NodeId(collision ? "__via__V2#0" : "X9"), new Rect(600, 600, 10, 10), 0);
+            Node userShape = new Node(new NodeId(collision ? "__via__V2#0" : "X9"), new Rect(600, 600, 10, 10), 0, true);
             FixedRoute fixed = new FixedRoute(new EdgeId(collision ? "V2#1" : "F8"), FIXED_ROUTE);
             RunResult run = ViaCandidateA.runOrdered(List.of(NODE_A, NODE_B, userShape), List.of(new ViaInput(V2)), List.of(fixed),
                     Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
@@ -580,9 +579,9 @@ class ViaMixedSpikeTest {
     @Test
     void B13_最初の代替名も予約済みなら再採番し_同一入力の変換は常に同じ対応表になる() {
         // 図形 __via__V2#0 (V2 の仮想要素の既定) と __via__V2#0~1 (最初の代替名) を利用者が使っている → 仮想要素は ~2
-        Node first = new Node(new NodeId("__via__V2#0"), new Rect(600, 600, 10, 10), 0);
-        Node alternative = new Node(new NodeId("__via__V2#0~1"), new Rect(600, 620, 10, 10), 0);
-        List<RoutingShape> shapes = List.of(NODE_A, NODE_B, first, alternative);
+        Node first = new Node(new NodeId("__via__V2#0"), new Rect(600, 600, 10, 10), 0, true);
+        Node alternative = new Node(new NodeId("__via__V2#0~1"), new Rect(600, 620, 10, 10), 0, true);
+        List<Node> shapes = List.of(NODE_A, NODE_B, first, alternative);
         // 複数の VIA (V2、V5) と、AUTO の ID V2#0 (V2 の区間 0 の既定)、FIXED の ID __via__V5#0 (V5 の仮想要素の既定)
         List<Input> inputs = List.of(new ViaInput(V2), new AutoInput(new RouteRequest(new EdgeId("V2#0"), A_EAST, B_WEST)), new ViaInput(V5));
         List<FixedRoute> fixed = List.of(new FixedRoute(new EdgeId("__via__V5#0"), FIXED_ROUTE));
@@ -631,10 +630,10 @@ class ViaMixedSpikeTest {
         Map<String, String> rows = new LinkedHashMap<>();
         List<Polyline> routes = new ArrayList<>();
         for (boolean collision : new boolean[] {false, true}) {
-            // 入力順: V2 (正常な VIA) → AUTO (ID は V2#0 または F9) → 事前拒否される VIA (ID は V2#1 または V8)。点 (250,110) はラベル内部
+            // 入力順: V2 (正常な VIA) → AUTO (ID は V2#0 または F9) → 事前拒否される VIA (ID は V2#1 または V8)。点 (250,110) は注釈内部
             RouteRequest auto = new RouteRequest(new EdgeId(collision ? "V2#0" : "F9"), A_EAST, B_WEST);
             ViaSpec rejected = spec(DummyShape.VERTICAL_LINE, via(collision ? "V2#1" : "V8", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
-            RunResult run = ViaCandidateA.runOrdered(LABELED, List.of(new ViaInput(V2), new AutoInput(auto), new ViaInput(rejected)),
+            RunResult run = ViaCandidateA.runOrdered(ANNOTATED, List.of(new ViaInput(V2), new AutoInput(auto), new ViaInput(rejected)),
                     List.of(F4), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
             String label = collision ? "collision" : "control  ";
             rows.put(label + " results", run.describeResults() + " | " + summary(run));
@@ -648,7 +647,7 @@ class ViaMixedSpikeTest {
             assertEquals(1, run.processStarts());
             // 事前拒否した辺の ID も予約する。V2 の区間 1 の既定の内部 ID V2#1 は使わない
             assertEquals(List.of(auto.edgeId().value(), collision ? "V2#0~1" : "V2#0", collision ? "V2#1~1" : "V2#1"), edgeIds(run));
-            assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), shapeIds(run), "事前拒否の仮想要素はない");
+            assertEquals(List.of("A", "B", "NOTE-001003", "__via__V2#0"), shapeIds(run), "事前拒否の仮想要素はない");
             assertEquals(collision ? List.of("区間 V2#0 → V2#0~1", "区間 V2#1 → V2#1~1") : List.of(), run.plan().renamed());
             assertEquals(1, run.plan().segmentsByEdge().size(), "区間を作るのは配線する V2 だけ (事前拒否の辺の分はない)");
             routes.add(viaRoute(run, V2_ID));
@@ -668,16 +667,16 @@ class ViaMixedSpikeTest {
     void 元の入力のIDの重複は入力契約で拒否する() {
         Options options = Options.graph(DummyShape.VERTICAL_LINE);
         ViaSpec v2OtherPoint = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
-        record Case(String what, List<RoutingShape> shapes, List<Input> inputs, List<FixedRoute> fixed) {
+        record Case(String what, List<Node> shapes, List<Input> inputs, List<FixedRoute> fixed) {
         }
         List<Case> cases = List.of(
-                new Case("VIA と AUTO が同じ ID", LABELED, List.of(new ViaInput(V2), new AutoInput(new RouteRequest(new EdgeId("V2"), A_EAST, B_WEST))), List.of()),
-                new Case("VIA どうしが同じ ID", LABELED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of()),
-                new Case("VIA と FIXED が同じ ID", LABELED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE))),
-                new Case("AUTO と FIXED が同じ ID", LABELED, List.of(new AutoInput(F1)), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))),
-                new Case("FIXED どうしが同じ ID", LABELED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("F4"), FIXED_ROUTE), new FixedRoute(new EdgeId("F4"), FIXED_ROUTE))),
-                new Case("図形どうしが同じ ID", List.of(NODE_A, NODE_B, new Node(new NodeId("A"), new Rect(600, 600, 10, 10), 0)), List.of(new ViaInput(V2)), List.of()),
-                new Case("事前拒否される辺でも同じ ID は拒否", LABELED, List.of(new ViaInput(V3_BAD), new AutoInput(new RouteRequest(new EdgeId("V3"), A_EAST, B_WEST))), List.of()));
+                new Case("VIA と AUTO が同じ ID", ANNOTATED, List.of(new ViaInput(V2), new AutoInput(new RouteRequest(new EdgeId("V2"), A_EAST, B_WEST))), List.of()),
+                new Case("VIA どうしが同じ ID", ANNOTATED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of()),
+                new Case("VIA と FIXED が同じ ID", ANNOTATED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE))),
+                new Case("AUTO と FIXED が同じ ID", ANNOTATED, List.of(new AutoInput(F1)), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))),
+                new Case("FIXED どうしが同じ ID", ANNOTATED, List.of(new ViaInput(V2)), List.of(new FixedRoute(new EdgeId("F4"), FIXED_ROUTE), new FixedRoute(new EdgeId("F4"), FIXED_ROUTE))),
+                new Case("図形どうしが同じ ID", List.of(NODE_A, NODE_B, new Node(new NodeId("A"), new Rect(600, 600, 10, 10), 0, true)), List.of(new ViaInput(V2)), List.of()),
+                new Case("事前拒否される辺でも同じ ID は拒否", ANNOTATED, List.of(new ViaInput(V3_BAD), new AutoInput(new RouteRequest(new EdgeId("V3"), A_EAST, B_WEST))), List.of()));
         for (Case c : cases) {
             IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
                     () -> ViaCandidateA.runOrdered(c.shapes(), c.inputs(), c.fixed(), options, TIMEOUT), c.what());
@@ -685,8 +684,8 @@ class ViaMixedSpikeTest {
             assertThrows(IllegalArgumentException.class, () -> ViaCandidateA.plan(c.shapes(), c.inputs(), c.fixed(), options, Set.of()), c.what() + " (plan)");
         }
         // 同種の重複は現行の名前空間 (RoutingRequest) と同じ規則であることの対照。図形と辺が同名の場合は異なる (C08)
-        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1, F1), List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(LABELED, List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))));
+        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(ANNOTATED, List.of(F1, F1), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new RoutingRequest(ANNOTATED, List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE))));
     }
 
     // ---- 09c-1 元の辺の端点を仮想ノードを加える前に元の図形だけで検査する ----
@@ -698,7 +697,7 @@ class ViaMixedSpikeTest {
     private static final Endpoint DUMMY_EAST = new Endpoint(DUMMY_ID, p(250, 110), Side.EAST);
     private static final Endpoint DUMMY_WEST = new Endpoint(DUMMY_ID, p(250, 110), Side.WEST);
     /** 余白 0 の A・B だけ。09c §1 の再現と同じ図形。 */
-    private static final List<RoutingShape> PLAIN = List.of(NODE_A, NODE_B);
+    private static final List<Node> PLAIN = List.of(NODE_A, NODE_B);
     private static final Options LINE = Options.graph(DummyShape.VERTICAL_LINE);
 
     /** 辺 ID ごとの 1 辺 1 結果を引く。 */
@@ -800,7 +799,7 @@ class ViaMixedSpikeTest {
     void C05_生成IDの候補が未定義参照に一致したら決定的に再採番し_実在するノードへの参照は有効() {
         Map<String, String> rows = new LinkedHashMap<>();
         // (a) 実在する同名の通常ノード。図形 __via__V2#0 は利用者のノードで、AUTO F の終点はその本体の WEST 辺上。正当な参照
-        Node userNode = new Node(DUMMY_ID, new Rect(600, 600, 10, 10), 0);
+        Node userNode = new Node(DUMMY_ID, new Rect(600, 600, 10, 10), 0, true);
         Endpoint userWest = new Endpoint(DUMMY_ID, p(600, 605), Side.WEST);
         List<Input> inputsA = List.of(new AutoInput(new RouteRequest(new EdgeId("F"), A_EAST, userWest)), new ViaInput(V2_LINE));
         RunResult a = ViaCandidateA.runOrdered(List.of(NODE_A, NODE_B, userNode), inputsA, List.of(), LINE, TIMEOUT);
@@ -833,7 +832,7 @@ class ViaMixedSpikeTest {
         assertEquals(List.of("F1=Failed", "V2:OK", "F2=Failed"), described(b));
         assertEquals(List.of("A", "B", "__via__V2#0~2"), shapeIds(b));
         assertEquals(List.of("V2#0", "V2#1"), edgeIds(b));
-        assertTrue(b.requests().get(0).shapes().stream().noneMatch(s -> s.diagnosticId().equals("__via__V2#0") || s.diagnosticId().equals("__via__V2#0~1")),
+        assertTrue(b.requests().get(0).nodes().stream().noneMatch(s -> s.id().value().equals("__via__V2#0") || s.id().value().equals("__via__V2#0~1")),
                 "予約した名前の仮想ノードはない。未定義参照の受け先にならない");
         assertEquals(1, b.processStarts());
 
@@ -852,39 +851,40 @@ class ViaMixedSpikeTest {
     }
 
     /**
-     * C06。ラベルへの接続 (接続できない禁止領域)、辺外の点、向きの不整合、同一ノードを共有する正常辺。
+     * C06。元の図形にない ID への接続 (09c-1 当時は接続できない禁止領域への接続。どのノードも接続先になれるようになって
+     * 発生しなくなったので未定義 ID に移行。ADR-0020 決定1・3)、辺外の点、向きの不整合、同一ノードを共有する正常辺。
      * 原因別の診断を返し、正常辺の順序と件数を維持する。
      */
     @Test
-    void C06_原因別の診断_ラベル_辺外_同一ノード共有_正常辺の順序と件数を維持() {
-        // ラベル (接続できない禁止領域) の WEST 辺上の点。位置は正しいが接続できない
-        Endpoint labelWest = new Endpoint(new NodeId("GTW-001002.label"), p(190, 110), Side.WEST);
+    void C06_原因別の診断_未定義ID_辺外_同一ノード共有_正常辺の順序と件数を維持() {
+        // 元の図形にないノード ID を指す端点。位置はどこでも未定義として拒否される
+        Endpoint unknownWest = new Endpoint(new NodeId("Z"), p(190, 110), Side.WEST);
         // A の本体 [0,80,100,60] の EAST 辺は x=100, y∈[80,140]。y=150 は辺外
         Endpoint aOffEdge = new Endpoint(new NodeId("A"), p(100, 150), Side.EAST);
         // 位置は本体の右端だが向きが NORTH (NORTH 辺は y=80)
         Endpoint aWrongSide = new Endpoint(new NodeId("A"), p(100, 110), Side.NORTH);
-        RouteRequest fLabel = new RouteRequest(new EdgeId("F_label"), labelWest, B_WEST);
+        RouteRequest fUnknown = new RouteRequest(new EdgeId("F_unknown"), unknownWest, B_WEST);
         RouteRequest fOff = new RouteRequest(new EdgeId("F_off"), aOffEdge, B_WEST);
         RouteRequest fWrongSide = new RouteRequest(new EdgeId("F_side"), A_EAST, aWrongSide);
-        RouteRequest fBoth = new RouteRequest(new EdgeId("F_both"), labelWest, aOffEdge);
+        RouteRequest fBoth = new RouteRequest(new EdgeId("F_both"), unknownWest, aOffEdge);
         RouteRequest share1 = new RouteRequest(new EdgeId("S1"), A_EAST, B_WEST);
         RouteRequest share2 = new RouteRequest(new EdgeId("S2"), A_EAST, B_WEST);
-        ViaSpec vLabel = spec(DummyShape.VERTICAL_LINE, via("V_label", labelWest, B_WEST, p(250, 110)), THROUGH_RIGHT);
+        ViaSpec vUnknown = spec(DummyShape.VERTICAL_LINE, via("V_unknown", unknownWest, B_WEST, p(250, 110)), THROUGH_RIGHT);
         ViaSpec vOff = spec(DummyShape.VERTICAL_LINE, via("V_off", A_EAST, aOffEdge, p(250, 110)), THROUGH_RIGHT);
         // 対照。同じ接続点を共有する 2 辺だけ
-        RunResult control = ViaCandidateA.runOrdered(LABELED, List.of(new AutoInput(share1), new AutoInput(share2)), List.of(), LINE, TIMEOUT);
+        RunResult control = ViaCandidateA.runOrdered(ANNOTATED, List.of(new AutoInput(share1), new AutoInput(share2)), List.of(), LINE, TIMEOUT);
         assertEquals(List.of("S1=Routed", "S2=Routed"), described(control), "同じノードを共有する辺は拒否しない");
 
-        List<Input> inputs = List.of(new AutoInput(fLabel), new AutoInput(share1), new ViaInput(vLabel), new AutoInput(fOff),
+        List<Input> inputs = List.of(new AutoInput(fUnknown), new AutoInput(share1), new ViaInput(vUnknown), new AutoInput(fOff),
                 new AutoInput(share2), new ViaInput(vOff), new AutoInput(fWrongSide), new AutoInput(fBoth));
-        RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(), LINE, TIMEOUT);
+        RunResult run = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(), LINE, TIMEOUT);
         Map<String, String> rows = new LinkedHashMap<>();
         rows.put("results", summary(run) + " | req=" + ViaVerificationSpikeTest.describeRequest(run));
         for (ItemResult item : run.results()) {
             rows.put("  " + item.describe(), item.via() != null ? item.via().outcome().detail() : String.valueOf(item.auto()));
         }
         // 元の順序と件数。正常辺 (S1, S2) は Routed
-        assertEquals(List.of("F_label=Failed", "S1=Routed", "V_label:INVALID_ENDPOINT", "F_off=Failed", "S2=Routed",
+        assertEquals(List.of("F_unknown=Failed", "S1=Routed", "V_unknown:INVALID_ENDPOINT", "F_off=Failed", "S2=Routed",
                 "V_off:INVALID_ENDPOINT", "F_side=Failed", "F_both=Failed"), described(run));
         assertEquals(inputs, run.results().stream().map(ItemResult::input).toList());
         assertEquals(8, run.results().size());
@@ -893,12 +893,12 @@ class ViaMixedSpikeTest {
         record Expected(String edge, boolean source, EndpointProblem problem, String reasonPart) {
         }
         List<Expected> expected = List.of(
-                new Expected("F_label", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
-                new Expected("V_label", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
+                new Expected("F_unknown", true, EndpointProblem.UNDEFINED, "接続可能な図形にない"),
+                new Expected("V_unknown", true, EndpointProblem.UNDEFINED, "接続可能な図形にない"),
                 new Expected("F_off", true, EndpointProblem.OFF_EDGE, "辺上にない"),
                 new Expected("V_off", false, EndpointProblem.OFF_EDGE, "辺上にない"),
                 new Expected("F_side", false, EndpointProblem.OFF_EDGE, "辺上にない"),
-                new Expected("F_both", true, EndpointProblem.NOT_CONNECTABLE, "接続点を持てない要素"),
+                new Expected("F_both", true, EndpointProblem.UNDEFINED, "接続可能な図形にない"),
                 new Expected("F_both", false, EndpointProblem.OFF_EDGE, "辺上にない"));
         assertEquals(expected.size(), rejections.size());
         for (int i = 0; i < expected.size(); i++) {
@@ -908,21 +908,21 @@ class ViaMixedSpikeTest {
             assertEquals(expected.get(i).problem(), r.problem(), "#" + i);
             assertTrue(r.reason().contains(expected.get(i).reasonPart()), "#" + i + ": " + r.reason());
         }
-        assertEquals(List.of("F_label", "V_label", "F_off", "V_off", "F_side", "F_both"),
+        assertEquals(List.of("F_unknown", "V_unknown", "F_off", "V_off", "F_side", "F_both"),
                 run.plan().invalidEndpointEdgeIds().stream().map(EdgeId::value).toList());
         // 理由には要素 ID・座標・向きが出る
-        assertTrue(rejections.get(0).reason().contains("GTW-001002.label"), rejections.get(0).reason());
+        assertTrue(rejections.get(0).reason().contains("ノード Z が接続可能な図形にない"), rejections.get(0).reason());
         assertTrue(rejections.get(2).reason().contains("(100.0, 150.0)") && rejections.get(2).reason().contains("ノード A"), rejections.get(2).reason());
         assertTrue(rejections.get(4).reason().contains("NORTH"), rejections.get(4).reason());
-        assertEquals(labelWest, rejections.get(0).endpoint(), "端点は元の入力のまま");
+        assertEquals(unknownWest, rejections.get(0).endpoint(), "端点は元の入力のまま");
         // 両端とも不正な辺は「始点 / 終点」を並べる (現行ルーターの endpointProblem と同じ形)
         RouteResult.Failed both = assertInstanceOf(RouteResult.Failed.class, itemOf(run, "F_both").auto());
         assertEquals(RouteFailureKind.INVALID_ENDPOINT, both.kind());
         assertTrue(both.reason().startsWith("辺 F_both の始点: ") && both.reason().contains(" / 辺 F_both の終点: "), both.reason());
-        for (String id : List.of("F_label", "F_off", "F_side")) {
+        for (String id : List.of("F_unknown", "F_off", "F_side")) {
             assertEquals(RouteFailureKind.INVALID_ENDPOINT, ((RouteResult.Failed) itemOf(run, id).auto()).kind(), id);
         }
-        for (String id : List.of("V_label", "V_off")) {
+        for (String id : List.of("V_unknown", "V_off")) {
             assertEquals(Status.INVALID_ENDPOINT, itemOf(run, id).via().outcome().status(), id);
             assertTrue(itemOf(run, id).via().outcome().beforeLaunch(), id);
             assertTrue(itemOf(run, id).via().segments().isEmpty(), id);
@@ -930,14 +930,14 @@ class ViaMixedSpikeTest {
         // 正常辺は 2 辺とも配線され、対照と同じ点列。送信内容に不正辺由来の要素がない
         assertEquals(1, run.processStarts());
         assertEquals(List.of("S1", "S2"), edgeIds(run));
-        assertEquals(List.of("A", "B", "GTW-001002.label"), shapeIds(run), "不正辺の仮想要素はない");
+        assertEquals(List.of("A", "B", "NOTE-001003"), shapeIds(run), "不正辺の仮想要素はない");
         assertEquals(control.results().get(0).auto(), itemOf(run, "S1").auto(), "共有辺 1 は対照と同じ");
         assertEquals(control.results().get(1).auto(), itemOf(run, "S2").auto(), "共有辺 2 は対照と同じ");
         assertEquals(6, run.autoResults().size(), "調査用の AUTO の列は元の 6 辺 (拒否 4 + 正常 2)、入力順");
-        assertEquals(List.of("F_label", "S1", "F_off", "S2", "F_side", "F_both"), run.autoResults().stream().map(RouteResult::edgeId).map(EdgeId::value).toList());
-        // V_label・V_off の必須点 (250,110) はラベルの禁止領域の内部でもある。端点が解決しないことを優先し、
+        assertEquals(List.of("F_unknown", "S1", "F_off", "S2", "F_side", "F_both"), run.autoResults().stream().map(RouteResult::edgeId).map(EdgeId::value).toList());
+        // V_unknown・V_off の必須点 (250,110) は注釈の禁止領域の内部でもある。端点が解決しないことを優先し、
         // 起動前検査の INPUT_CONTRADICTION にはしない (現行ルーターも端点を先に検証する)。上書きしたことは記録に残す
-        assertTrue(run.notes().stream().anyMatch(n -> n.startsWith("起動前検査の理由より端点の不成立を優先した辺") && n.contains("V_label") && n.contains("V_off")),
+        assertTrue(run.notes().stream().anyMatch(n -> n.startsWith("起動前検査の理由より端点の不成立を優先した辺") && n.contains("V_unknown") && n.contains("V_off")),
                 run.notes().toString());
         assertEquals(2, run.viaEdges().size());
         assertFalse(run.graphFailed());
@@ -988,7 +988,7 @@ class ViaMixedSpikeTest {
                     }
                 }, RoutingFailureKind.PROTOCOL_ERROR, 1));
         for (Mock mock : mocks) {
-            RunResult run = ViaCandidateA.runOrdered(LABELED, inputs, List.of(F4), LINE, TIMEOUT, mock.decorator());
+            RunResult run = ViaCandidateA.runOrdered(ANNOTATED, inputs, List.of(F4), LINE, TIMEOUT, mock.decorator());
             rows.put(mock.id(), "graph=" + ((RoutingResult.Failed) run.graphResult()).kind() + " | results=" + run.describeResults()
                     + " | via=[" + run.viaEdges().stream().map(e -> e.spec().edge().edgeId().value() + ":" + e.outcome().status()).toList()
                     + "] auto=" + run.autoResults() + " | starts=" + run.processStarts() + " | notes=" + run.notes());
@@ -1026,31 +1026,31 @@ class ViaMixedSpikeTest {
     @Test
     void C08_図形と辺が同名の場合と同種の重複_現行RoutingRequestと試作planの挙動を並べて記録する() {
         Options options = LINE;
-        Obstacle obstacleX = new Obstacle("X", new Rect(600, 600, 10, 10), 0);
-        Obstacle obstacleA = new Obstacle("A", new Rect(600, 600, 10, 10), 0);
+        Node obstacleX = new Node(new NodeId("X"), new Rect(600, 600, 10, 10), 0, true);
+        Node obstacleA = new Node(new NodeId("A"), new Rect(600, 600, 10, 10), 0, true);
         RouteRequest edgeA = new RouteRequest(new EdgeId("A"), A_EAST, B_WEST);
         RouteRequest edgeX = new RouteRequest(new EdgeId("X"), A_EAST, B_WEST);
         ViaSpec viaA = spec(DummyShape.VERTICAL_LINE, via("A", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
         ViaSpec v2OtherPoint = spec(DummyShape.VERTICAL_LINE, via("V2", A_EAST, B_WEST, p(250, 140)), THROUGH_RIGHT);
-        record Case(String what, List<RoutingShape> shapes, List<Input> inputs, List<RouteRequest> autos, List<FixedRoute> fixed,
+        record Case(String what, List<Node> shapes, List<Input> inputs, List<RouteRequest> autos, List<FixedRoute> fixed,
                 boolean requestAccepts, boolean planAccepts) {
         }
         List<Case> cases = List.of(
                 // 図形と辺が同名 (異種)。現行は受理、試作は拒否
                 new Case("Node A + AUTO 辺 A", List.of(NODE_A, NODE_B), List.of(new AutoInput(edgeA)), List.of(edgeA), List.of(), true, false),
-                new Case("Obstacle X + AUTO 辺 X", List.of(NODE_A, NODE_B, obstacleX), List.of(new AutoInput(edgeX)), List.of(edgeX), List.of(), true, false),
+                new Case("注釈 X + AUTO 辺 X", List.of(NODE_A, NODE_B, obstacleX), List.of(new AutoInput(edgeX)), List.of(edgeX), List.of(), true, false),
                 new Case("Node A + FIXED A", List.of(NODE_A, NODE_B), List.of(), List.of(), List.of(new FixedRoute(new EdgeId("A"), FIXED_ROUTE)), true, false),
                 // 同種の重複。両方とも拒否
-                new Case("Node A + Obstacle A (図形どうし)", List.of(NODE_A, obstacleA), List.of(), List.of(), List.of(), false, false),
-                new Case("AUTO 辺 F1 が 2 本", LABELED, List.of(new AutoInput(F1), new AutoInput(F1)), List.of(F1, F1), List.of(), false, false),
-                new Case("FIXED F4 が 2 本", LABELED, List.of(), List.of(), List.of(F4, F4), false, false),
-                new Case("AUTO 辺 F1 + FIXED F1", LABELED, List.of(new AutoInput(F1)), List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE)), false, false),
+                new Case("Node A + 注釈 A (図形どうし)", List.of(NODE_A, obstacleA), List.of(), List.of(), List.of(), false, false),
+                new Case("AUTO 辺 F1 が 2 本", ANNOTATED, List.of(new AutoInput(F1), new AutoInput(F1)), List.of(F1, F1), List.of(), false, false),
+                new Case("FIXED F4 が 2 本", ANNOTATED, List.of(), List.of(), List.of(F4, F4), false, false),
+                new Case("AUTO 辺 F1 + FIXED F1", ANNOTATED, List.of(new AutoInput(F1)), List.of(F1), List.of(new FixedRoute(new EdgeId("F1"), FIXED_ROUTE)), false, false),
                 // VIA を含む重複。現行には VIA がないので、VIA を AUTO とみなした場合の比較
                 new Case("Node A + VIA 辺 A (VIA は現行にない)", List.of(NODE_A, NODE_B), List.of(new ViaInput(viaA)), List.of(edgeA), List.of(), true, false),
-                new Case("VIA V2 が 2 本 (VIA は現行にない)", LABELED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of(), List.of(), true, false),
-                new Case("VIA V2 + FIXED V2 (VIA は現行にない)", LABELED, List.of(new ViaInput(V2)), List.of(), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE)), true, false),
+                new Case("VIA V2 が 2 本 (VIA は現行にない)", ANNOTATED, List.of(new ViaInput(V2), new ViaInput(v2OtherPoint)), List.of(), List.of(), true, false),
+                new Case("VIA V2 + FIXED V2 (VIA は現行にない)", ANNOTATED, List.of(new ViaInput(V2)), List.of(), List.of(new FixedRoute(new EdgeId("V2"), FIXED_ROUTE)), true, false),
                 // 同種 (FIXED どうし) は VIA の有無に関係なく同じ
-                new Case("VIA V2 + FIXED F4 + FIXED F4", LABELED, List.of(new ViaInput(V2)), List.of(), List.of(F4, F4), false, false));
+                new Case("VIA V2 + FIXED F4 + FIXED F4", ANNOTATED, List.of(new ViaInput(V2)), List.of(), List.of(F4, F4), false, false));
         Map<String, String> rows = new LinkedHashMap<>();
         int differences = 0;
         for (Case c : cases) {
@@ -1221,7 +1221,7 @@ class ViaMixedSpikeTest {
                     List<RunResult> runs = new ArrayList<>();
                     List<Long> millis = new ArrayList<>();
                     for (int i = 0; i < 10; i++) {
-                        RunResult run = ViaCandidateA.runOrdered(grid.shapes(), orderedInputs, List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                        RunResult run = ViaCandidateA.runOrdered(grid.nodes(), orderedInputs, List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
                         runs.add(run);
                         millis.add(run.nanos() / 1_000_000);
                     }
@@ -1274,7 +1274,7 @@ class ViaMixedSpikeTest {
                         assertEquals(grid.edges().size(), run.results().size());
                         assertTrue(run.results().stream().allMatch(ItemResult::ok), "すべて成功: " + run.describeResults());
                         assertEquals(1, run.processStarts(), "1 グラフ = 1 起動");
-                        assertEquals(ElkGraphMapper.shapeBufferDistance(grid.shapes()), run.buffer());
+                        assertEquals(ElkGraphMapper.shapeBufferDistance(grid.nodes(), run.requests().get(0).edges()), run.buffer());
                         assertFalse(run.graphFailed(), "グラフ全体の失敗はない");
                         assertTrue(run.plan().endpointRejections().isEmpty(), "グリッドの端点はすべて元の図形に解決する");
                         for (EdgeReport report : run.viaEdges()) {

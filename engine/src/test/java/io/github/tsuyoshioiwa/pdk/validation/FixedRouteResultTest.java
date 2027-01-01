@@ -8,8 +8,6 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -33,23 +31,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FixedRouteResultTest {
 
     private static final String DIAGRAM = "D1";
-    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
-    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
+    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4, true);
+    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4, true);
     private static final Endpoint P = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint Q = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 
     @Test
     void 正常_警告のみ_複数ERROR_ERRORとWARNING併発を混在させても入力順にちょうど1件ずつ返す() {
-        Obstacle l1 = new Obstacle("L1", new Rect(190, 94, 120, 32), 4);
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
         FixedEdge normal = explicit("F1", "100,110 150,110 150,150 350,150 350,110 400,110");
-        FixedEdge warning = explicit("F2", "100,110 400,110");                                   // L1 を横切る警告のみ
+        FixedEdge warning = explicit("F2", "100,110 400,110");                                   // N1 を横切る警告のみ
         FixedEdge multiError = new FixedEdge(new EdgeId("F3"), route("101,110 100,60 400,109"),  // 始終点ずれ ×2 + 方向
                 FixedEnd.explicit(P, Side.EAST), FixedEnd.explicit(Q, Side.WEST));
         FixedEdge both = explicit("F4", "100,110 100,60 300,60 400,110");                         // 方向 ERROR + A の警告
         FixedEdge unresolved = explicit("F5", "10,110 400,110",
                 new Endpoint(new NodeId("Z"), new Point(10, 110), Side.EAST), Q);                // UNRESOLVED + A の警告
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, l1), normal, warning, multiError, both, unresolved);
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1), normal, warning, multiError, both, unresolved);
 
         assertEquals(5, result.edgeValidations().size(), "全入力辺に対してちょうど 1 件");
         assertEquals(List.of(new EdgeId("F1"), new EdgeId("F2"), new EdgeId("F3"), new EdgeId("F4"), new EdgeId("F5")),
@@ -131,7 +129,7 @@ class FixedRouteResultTest {
     void EdgeValidation_はnull_別の辺の診断_可変なリストを拒否する() {
         FixedEdge edge = explicit("F1", "100,110 400,110");
         Diagnostic own = Diagnostic.of(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, DIAGRAM, F1Id(), Optional.empty(),
-                List.of("L1"), "x");
+                List.of("N1"), "x");
         Diagnostic other = Diagnostic.of(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, DIAGRAM, new EdgeId("F2"),
                 Optional.empty(), List.of(), "x");
 
@@ -212,8 +210,8 @@ class FixedRouteResultTest {
         return java.util.Arrays.asList(items);
     }
 
-    private static FixedRouteValidator.Result validate(List<? extends RoutingShape> shapes, FixedEdge... edges) {
-        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, shapes, List.of(edges)));
+    private static FixedRouteValidator.Result validate(List<Node> nodes, FixedEdge... edges) {
+        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, nodes, List.of(edges)));
     }
 
     private static FixedEdge explicit(String id, String points) {

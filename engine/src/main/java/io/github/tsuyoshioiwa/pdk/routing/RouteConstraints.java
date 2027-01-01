@@ -28,14 +28,16 @@ import java.util.Optional;
  *       最後の長さ 0 でない区間が接続先の {@code side} から入る (指定方向の逆に進む)。余白に関係なく常に行う。
  *       長さ 0 でない区間が一つもなければ向きを判定できないので、それ自体を違反にする
  *       ({@link Violations#noEffectiveSegment()}。架空の向きは作らない)。</li>
- *   <li><b>禁止領域の内部は通らない。</b> 禁止領域は {@link RoutingShape#forbidden()} (= 本体 + 余白)。
- *       境界に触れるだけ、境界上を走るだけなら違反にしない。</li>
+ *   <li><b>禁止領域の内部は通らない。</b> 禁止領域は {@link Node#forbidden()} (= 本体 + 余白)。
+ *       境界に触れるだけ、境界上を走るだけなら違反にしない。禁止領域は {@link Node#obstacle()} が true のノード
+ *       だけが持つ (false のノードの本体の通過は許され、余白は適用しない。ADR-0020 決定1・3)。</li>
  *   <li><b>出口規則。</b> 自分の接続ノードの禁止領域に限り、接続点から指定方向へ直進してその領域を抜けるまでの
  *       連続した区間だけを許容する。本体の内部は出口規則の許容に関係なく常に禁止する。</li>
  *   <li><b>長さ 0 の区間は読み飛ばす。</b> 返却点列は正規化せず、点を削除・並べ替えしない。</li>
  * </ol>
  *
- * <p>許容を置かず、禁止領域を縮小しない。検証は要求された余白そのもので行う。
+ * <p>接続方向の検査は通過可否にかかわらず全ノードで行う。許容を置かず、禁止領域を縮小しない。検証は要求された余白
+ * そのもので行う。
  */
 public final class RouteConstraints {
 
@@ -46,31 +48,31 @@ public final class RouteConstraints {
     private static final BitSet EMPTY = new BitSet();
 
     /**
-     * 検証に使う図形の禁止領域。{@link RoutingShape#forbidden()} を図形について 1 回だけ計算したもの
-     * ({@link #forbiddenAreas} の戻り値の要素)。
+     * 検証に使う図形の禁止領域。{@link Node#forbidden()} を、{@link Node#obstacle()} が true のノードについて
+     * 1 回だけ計算したもの ({@link #forbiddenAreas} の戻り値の要素)。false のノードはここに入らない。
      *
-     * @param shape     図形
-     * @param forbidden その図形の禁止領域
+     * @param node      禁止領域を持つノード
+     * @param forbidden そのノードの禁止領域
      */
-    public record ForbiddenArea(RoutingShape shape, Rect forbidden) {
+    public record ForbiddenArea(Node node, Rect forbidden) {
 
         /**
          * コンストラクタ。
          *
-         * @throws NullPointerException {@code shape} または {@code forbidden} が null の場合
+         * @throws NullPointerException {@code node} または {@code forbidden} が null の場合
          */
         public ForbiddenArea {
-            Objects.requireNonNull(shape, "shape");
+            Objects.requireNonNull(node, "node");
             Objects.requireNonNull(forbidden, "forbidden");
         }
 
         /**
-         * 診断に使う要素ID ({@link RoutingShape#diagnosticId()})。
+         * 診断に使う要素ID ({@link Node#id()} の値)。
          *
-         * @return 図形の {@code diagnosticId()}
+         * @return ノードの ID の文字列
          */
         public String diagnosticId() {
-            return shape.diagnosticId();
+            return node.id().value();
         }
     }
 
@@ -127,19 +129,23 @@ public final class RouteConstraints {
     }
 
     /**
-     * 図形ごとの禁止領域を、図形の入力順で返す。{@code forbidden()} は呼び出すたびに矩形を作るので、
+     * 図形ごとの禁止領域を、図形の入力順で返す。{@link Node#obstacle()} が true のノードだけを対象にし、false の
+     * ノードは結果に入れない (false のノードの余白は禁止領域に加えない。ADR-0020 決定3)。ここで true だけを選ぶので、
+     * 呼び出し側は要求のノードの一覧をそのまま渡せる。{@code forbidden()} は呼ぶたびに矩形を作るので、
      * 要求についてこのメソッドを 1 回だけ呼び、結果を全辺で使い回す。AUTO の検証 ({@link #check}) と
      * FIXED の検査 (validation) が同じ計算を共有する (ADR-0006 決定2、ADR-0009)。
      *
-     * @param shapes 図形の一覧。変更しない
-     * @return 図形ごとの禁止領域 ({@link RoutingShape#forbidden()} = 本体 + 余白)。入力順。不変
-     * @throws NullPointerException {@code shapes} またはその要素が null の場合
+     * @param nodes ノードの一覧。変更しない。true と false を混ぜて渡せる
+     * @return true のノードごとの禁止領域 ({@link Node#forbidden()} = 本体 + 余白)。入力順。不変。false のノードはない
+     * @throws NullPointerException {@code nodes} またはその要素が null の場合
      */
-    public static List<ForbiddenArea> forbiddenAreas(List<? extends RoutingShape> shapes) {
-        Objects.requireNonNull(shapes, "shapes");
-        List<ForbiddenArea> areas = new ArrayList<>(shapes.size());
-        for (RoutingShape shape : shapes) {
-            areas.add(new ForbiddenArea(shape, shape.forbidden()));
+    public static List<ForbiddenArea> forbiddenAreas(List<Node> nodes) {
+        Objects.requireNonNull(nodes, "nodes");
+        List<ForbiddenArea> areas = new ArrayList<>();
+        for (Node node : nodes) {
+            if (node.obstacle()) {
+                areas.add(new ForbiddenArea(node, node.forbidden()));
+            }
         }
         return List.copyOf(areas);
     }
@@ -148,9 +154,9 @@ public final class RouteConstraints {
      * 経路を検証する。点列は変更しない。
      *
      * @param edge  依頼した辺。接続元・接続先のノードが {@code areas} にあれば出口規則を適用し、なければ
-     *              その端の許容はない (接続方向の検証は行う)
+     *              (false のノードか、要求にないノードのとき) その端の許容はない (接続方向の検証は行う)
      * @param route 返った経路
-     * @param areas 図形ごとの禁止領域 ({@link #forbiddenAreas})
+     * @param areas 図形ごとの禁止領域 ({@link #forbiddenAreas})。false のノードの分は含まない
      * @return 違反の一覧。制約を満たしていれば {@link Violations#isEmpty()} が {@code true}。長さ 0 でない区間が
      *         一つもない経路は {@link Violations#noEffectiveSegment()} が {@code true} になる (向きは判定しない)
      * @throws NullPointerException {@code edge}、{@code route} または {@code areas} が null の場合
@@ -189,7 +195,7 @@ public final class RouteConstraints {
             boolean inside = allowed == null
                     ? crossesAnySegment(segments, area.forbidden(), EMPTY)
                     : crossesAnySegment(segments, area.forbidden(), allowed)
-                            || crossesAnySegment(segments, area.shape().body(), EMPTY);
+                            || crossesAnySegment(segments, area.node().body(), EMPTY);
             if (inside) {
                 crossed.add(area.diagnosticId());
             }
@@ -246,10 +252,10 @@ public final class RouteConstraints {
     private record ExitScan(BitSet allowed, BitSet straight, boolean reached) {
     }
 
-    /** 接続点が属する図形の禁止領域。{@code areas} になければ空 (null)。 */
+    /** 接続点が属するノードの禁止領域。{@code areas} になければ空 (null)。false のノードは禁止領域を持たないので空になる。 */
     private static Rect ownForbidden(Endpoint endpoint, List<ForbiddenArea> areas) {
         for (ForbiddenArea area : areas) {
-            if (area.shape() instanceof Node node && node.id().equals(endpoint.nodeId())) {
+            if (area.node().id().equals(endpoint.nodeId())) {
                 return area.forbidden();
             }
         }
@@ -267,9 +273,7 @@ public final class RouteConstraints {
      * 未到達の走査の直進区間は検査に戻す。長さ 0 の区間は走査の成否に関係なく許容したままにする。
      */
     private static BitSet ownAreaAllows(ForbiddenArea area, RouteRequest edge, ExitScan fromSource, ExitScan fromTarget) {
-        if (!(area.shape() instanceof Node node)) {
-            return null;
-        }
+        Node node = area.node();
         boolean source = node.id().equals(edge.source().nodeId());
         boolean target = node.id().equals(edge.target().nodeId());
         if (!source && !target) {

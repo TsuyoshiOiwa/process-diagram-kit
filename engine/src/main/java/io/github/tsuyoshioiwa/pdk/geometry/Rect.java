@@ -54,7 +54,7 @@ public record Rect(double x, double y, double width, double height) {
     /**
      * 上下左右に {@code margin} ずつ広げた矩形を返す。
      *
-     * <p>配線の禁止領域に余白を加えるのは {@code RoutingShape.forbidden()} だけとする (ADR-0006 決定2)。
+     * <p>配線の禁止領域に余白を加えるのは {@code Node.forbidden()} だけとする (ADR-0006 決定2)。
      * 呼び出し側で余白を矩形に重ねて加算しないこと。元の矩形は変わらない。
      *
      * @param margin 余白 (px)。有限で 0 以上

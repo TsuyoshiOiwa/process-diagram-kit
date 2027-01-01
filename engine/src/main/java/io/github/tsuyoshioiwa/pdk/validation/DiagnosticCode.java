@@ -10,20 +10,21 @@ package io.github.tsuyoshioiwa.pdk.validation;
  * <p>{@code FIXED_} で始まるコードは固定経路 (配線方式 FIXED) の配線前検査 ({@link FixedRouteValidator})。
  * 経路として成立しない指定は ERROR で該当する辺を描画対象から除き、描画は続けられるが利用者が確認すべき状態は
  * WARNING で元の経路を描画対象に残す。
+ *
+ * <p>接続先はどの {@code Node} にも解決できるようになったので (ADR-0020 決定1・3)、未解決の端は
+ * {@link #FIXED_END_UNRESOLVED} の 1 つで表す。
  */
 public enum DiagnosticCode {
 
-    // ---- 固定経路の検査 (ADR-0009)。この 6 つは ERROR ----
+    // ---- 固定経路の検査 (ADR-0009)。この 5 つは ERROR ----
 
     /** 接続先のノード ID が、図形の一覧のどこにもない。{@code end} は対象の端、{@code subjectIds} はそのノード ID 1 件。 */
     FIXED_END_UNRESOLVED(Severity.ERROR),
-    /** 接続先の ID が接続点を持てない要素 (外部ラベル・見出しなどの禁止領域) を指している。
-     * {@code end} は対象の端、{@code subjectIds} はその要素 ID 1 件。 */
-    FIXED_END_NOT_CONNECTABLE(Severity.ERROR),
     /**
      * 接続点がノードの本体の指定辺上にない。{@code end} は対象の端、{@code subjectIds} はノード ID 1 件。
      * 解決済みの辺・明示方向と不成立の辺は {@code message} に含める。
      * 角の接続点では、解決済みの辺と明示方向の両方で本体の辺上にあることを要求する (ADR-0010)。
+     * 通過可否にかかわらず検査する (ADR-0020 決定1)。
      */
     FIXED_END_OFF_EDGE(Severity.ERROR),
     /** 固定経路の始点または終点が、確定した接続点に一致しない。{@code end} は対象の端、{@code subjectIds} は空。
@@ -37,8 +38,9 @@ public enum DiagnosticCode {
 
     // ---- 固定経路の検査。これは WARNING ----
 
-    /** 固定経路が禁止領域 (本体 + 余白) の内部を通る。{@code end} は空、{@code subjectIds} は侵入した図形 ID
-     * (図形の入力順、重複なし)。経路は変更しない。ERROR と併発しても WARNING のまま。 */
+    /** 固定経路が禁止領域 (本体 + 余白) の内部を通る。禁止領域は {@code Node.obstacle()} が true のノードだけが持つ。
+     * {@code end} は空、{@code subjectIds} は侵入した図形 ID (図形の入力順、重複なし)。経路は変更しない。
+     * ERROR と併発しても WARNING のまま。 */
     FIXED_FORBIDDEN_AREA_INTRUSION(Severity.WARNING);
 
     private final Severity severity;

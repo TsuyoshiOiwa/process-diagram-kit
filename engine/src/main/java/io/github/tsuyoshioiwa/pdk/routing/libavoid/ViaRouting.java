@@ -3,6 +3,7 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
+import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
@@ -31,7 +32,8 @@ import java.util.Set;
  * <ol>
  *   <li>起動前検査 (決定4)。元の図形だけで全辺の両端を検証し (AUTO も VIA も)、VIA は必須点を検証する。拒否した辺の
  *       仮想要素・区間は作らず送らない。全辺が拒否なら起動 0 回で {@code Completed}。</li>
- *   <li>展開 (決定6〜8)。有効な VIA を仮想要素と区間に展開し、AUTO と 1 つのグラフにまとめる。対応表は 1 回だけ作る。</li>
+ *   <li>展開 (決定6〜8)。有効な VIA を仮想要素と区間に展開し、AUTO と 1 つのグラフにまとめる。対応表は 1 回だけ作る。
+ *       配線する辺のうち通過可能なノードを指す接続点には、同じ発行器で仮想要素を発行する (ADR-0020)。</li>
  *   <li>試行 1 (候補 0 = 主軸規則)。復元・再検査 (決定9・10)、通過順、自己重複 (決定12)。</li>
  *   <li>再探索 (決定13、ADR-0013 決定1・3・4)。試行 1 で「成功したが正の長さの自己重複がある」VIA 辺 (retryTargets) だけを
  *       対象にし、試行の前に advance の辺のカーソルを 1 つずつ進め、起動数 16 で打ち切る。採用条件は
@@ -119,8 +121,9 @@ final class ViaRouting {
         this.router = router;
         this.request = request;
         this.nodesById = request.nodesById();
-        // 検証用の禁止領域は元の図形だけから、要求について 1 回だけ計算し、全辺・全試行で使い回す
-        this.areas = RouteConstraints.forbiddenAreas(request.shapes());
+        // 検証用の禁止領域は元の図形のうち true のノードだけから、要求について 1 回だけ計算し、全辺・全試行で使い回す
+        // (forbiddenAreas が false のノードを除く。ADR-0020 決定3)
+        this.areas = RouteConstraints.forbiddenAreas(request.nodes());
     }
 
     RoutingResult route() {
@@ -143,9 +146,8 @@ final class ViaRouting {
             return assemble(rejected, Map.of());     // 全辺が拒否なら起動 0 回
         }
 
-        // 2. 展開計画。対応表は要求で 1 回。候補 0 = 主軸規則
-        List<RouteRequest> viaEdges = active.stream().filter(RouteRequest::isVia).toList();
-        ViaPlan plan = ViaPlan.build(request, viaEdges);
+        // 2. 展開計画。対応表は要求で 1 回。候補 0 = 主軸規則。通過可能なノードの接続点の仮想要素もここで発行する
+        ViaPlan plan = ViaPlan.build(request, active);
         Map<EdgeId, List<ThroughDirection>> combos = plan.axisCandidates();
 
         // 3. 試行 1
@@ -265,16 +267,16 @@ final class ViaRouting {
         return published;
     }
 
-    /** 起動前検査。端点 (AUTO・VIA 共通) → 必須点 (VIA だけ)。1 辺 1 理由。 */
+    /** 起動前検査。端点 (AUTO・VIA 共通、全ノードを参照) → 必須点 (VIA だけ、true のノードの禁止領域)。1 辺 1 理由。 */
     private Optional<RouteResult> preflight(RouteRequest edge) {
-        Optional<String> endpoint = EndpointValidator.validateEdge(edge, nodesById, request.shapes());
+        Optional<String> endpoint = EndpointValidator.validateEdge(edge, nodesById);
         if (endpoint.isPresent()) {
             return Optional.of(new RouteResult.Failed(edge.edgeId(), RouteFailureKind.INVALID_ENDPOINT, endpoint.get()));
         }
         if (!edge.isVia()) {
             return Optional.empty();
         }
-        return ViaPreflight.check(edge, nodesById, request.shapes(), LibavoidEdgeRouter.COORDINATE_OFFSET)
+        return ViaPreflight.check(edge, nodesById, areas, LibavoidEdgeRouter.COORDINATE_OFFSET)
                 .map(rejection -> new RouteResult.Failed(edge.edgeId(), rejection.kind(), rejection.reason()));
     }
 
@@ -284,7 +286,7 @@ final class ViaRouting {
      */
     private Trial runTrial(ViaPlan plan, List<RouteRequest> active, Map<EdgeId, List<ThroughDirection>> combos) {
         ViaPlan.Graph graph = plan.expand(active, combos);
-        LaunchResult launch = router.launch(request.shapes(), graph);
+        LaunchResult launch = router.launch(request.nodes(), graph);
         if (launch instanceof LaunchResult.Failed failed) {
             return new Trial(Map.of(), Optional.of(failed.failure()));
         }
@@ -306,7 +308,7 @@ final class ViaRouting {
 
     /**
      * VIA の辺を復元する (ADR-0012 決定9・10、ADR-0013 決定2)。区間の局所検査 → 連結と接合の確認 → 結合後の検査
-     * (元の辺・元の図形で {@code RouteValidator.validate}) → 通過順 → 自己重複。違反はその辺だけの
+     * (元の辺・元の図形のうち true のノードの禁止領域で {@code RouteValidator.validate}) → 通過順 → 自己重複。違反はその辺だけの
      * {@code UNSATISFIABLE_CONSTRAINT}。
      *
      * <p>区間はこの試行で送ったグラフ {@code graph} の表から内部 ID ({@code plan.segmentId}) で引く。主軸規則で
@@ -567,10 +569,22 @@ final class ViaRouting {
                 .orElse("辺「" + internal.value() + "」");
     }
 
-    /** 内部 ID で示されたノード。仮想要素なら「辺「V2」の必須点 0 (仮想要素)」、元の図形なら「ノード A」。 */
+    /**
+     * 内部 ID で示されたノード。必須点の仮想要素なら「辺「V2」の必須点 0 (仮想要素)」、通過可能なノードの接続点の
+     * 仮想要素なら「ノード P の EAST 辺の接続点 (500.0, 100.0) (仮想要素)」、元の図形なら「ノード A」。
+     * いずれも元の ID と座標で示し、内部 ID と別名は出さない (ADR-0011 決定7)。
+     */
     private static String describeNode(NodeId internal, ViaPlan plan) {
-        return plan.dummyOf(internal)
-                .map(key -> "辺「" + key.edgeId().value() + "」の必須点 " + key.viaIndex() + " (仮想要素)")
-                .orElse("ノード " + internal.value());
+        Optional<ViaPlan.DummyKey> via = plan.dummyOf(internal);
+        if (via.isPresent()) {
+            return "辺「" + via.get().edgeId().value() + "」の必須点 " + via.get().viaIndex() + " (仮想要素)";
+        }
+        Optional<Endpoint> endpoint = plan.endpointOf(internal);
+        if (endpoint.isPresent()) {
+            Point position = endpoint.get().position();
+            return "ノード " + endpoint.get().nodeId().value() + " の " + endpoint.get().side() + " 辺の接続点 ("
+                    + position.x() + ", " + position.y() + ") (仮想要素)";
+        }
+        return "ノード " + internal.value();
     }
 }

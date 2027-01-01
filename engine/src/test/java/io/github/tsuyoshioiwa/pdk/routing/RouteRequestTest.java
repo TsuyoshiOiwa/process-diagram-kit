@@ -74,13 +74,13 @@ class RouteRequestTest {
         RouteRequest v2 = new RouteRequest(new EdgeId("V2"), A_EAST, B_WEST, List.of(new Point(250, 60)));
         RouteRequest f1 = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
         RouteRequest v3 = new RouteRequest(new EdgeId("V3"), A_EAST, B_WEST, List.of(new Point(250, 140)));
-        RoutingRequest request = new RoutingRequest(RoutingFixtures.labelCase().shapes(), List.of(v2, f1, v3), List.of());
+        RoutingRequest request = new RoutingRequest(RoutingFixtures.annotationCase().nodes(), List.of(v2, f1, v3), List.of());
 
         assertEquals(List.of(v2, f1, v3), request.edges(), "AUTO と VIA を同じ edges に入れられる。順序は入力どおり");
 
         RouteRequest duplicate = new RouteRequest(new EdgeId("V2"), A_EAST, B_WEST, List.of(new Point(150, 60)));
         assertThrows(IllegalArgumentException.class,
-                () -> new RoutingRequest(RoutingFixtures.labelCase().shapes(), List.of(v2, duplicate), List.of()),
+                () -> new RoutingRequest(RoutingFixtures.annotationCase().nodes(), List.of(v2, duplicate), List.of()),
                 "VIA と AUTO が同じ edges に入るので、辺 ID の重複検査は従来どおり (ADR-0011 決定1・3)");
     }
 

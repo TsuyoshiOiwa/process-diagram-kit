@@ -15,15 +15,15 @@ import java.util.Objects;
  * <p>向きは「その接続点から出る方向」だけを表す。その後の経路 (例えばラベルの上を通る) は別の制約で、
  * この型には含めない。
  *
- * <p>{@code nodeId} が指す先は接続点を持てる矩形 ({@link Node}) に限る (ADR-0006 決定1)。外部ラベルや
- * 見出しのような接続できない禁止領域 ({@link Obstacle}) の ID は、文字列が一致しても解決せず、
+ * <p>{@code nodeId} は要求の {@link Node} の ID と一致させる (ADR-0020 決定1)。どのノードも接続点を持てるので、
+ * 図形の種類や通過可否 ({@link Node#obstacle()}) で接続を拒むことはない。ID が要求のノードのどこにもなければ、
  * そのエッジは {@link RouteFailureKind#INVALID_ENDPOINT INVALID_ENDPOINT} になる。
  *
  * <p>接続点がノードの本体の指定辺上にあるかの判定 ({@link #isOnEdge(Rect)}) は AUTO の配線前検証と
  * FIXED の固定経路の検査 (validation) が同じ規則で行う。規則と許容値はこの型に 1 箇所で置く
- * (ADR-0009)。
+ * (ADR-0009)。通過可否にかかわらず行う (ADR-0020 決定1)。
  *
- * @param nodeId   接続点が属するノードのID。{@link RoutingRequest#shapes()} 内の {@link Node} のIDと一致させる
+ * @param nodeId   接続点が属するノードのID。{@link RoutingRequest#nodes()} 内の {@link Node} のIDと一致させる
  * @param position 接続点の座標。ノードの本体の辺上になければならない。図全体の座標系
  * @param side     接続点がノードの本体のどの辺にあるか。経路はここから外向きに出る
  */

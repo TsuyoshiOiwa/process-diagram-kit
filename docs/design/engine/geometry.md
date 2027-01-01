@@ -33,7 +33,7 @@
 - `right()` = x + 幅、`bottom()` = y + 高さ。
 - `expand(double margin)` は上下左右に margin ずつ広げた矩形を返す。margin は有限で 0 以上。元の矩形は変わらない。
 - `contains(Point)` は境界を含めて矩形内にあるか。`Intersections.crossesInterior` の「内部」(境界を含まない) とは逆の境界扱いである。
-- 余白を禁止領域に加えるのは `RoutingShape.forbidden()` (= `body.expand(margin)`) だけ。呼び出し側が余白を矩形に重ねて加算しない (ADR-0006 決定2)。
+- 余白を禁止領域に加えるのは `routing.Node.forbidden()` (= `body.expand(margin)`) だけ (`obstacle` が true のノードにだけ使う)。呼び出し側が余白を矩形に重ねて加算しない (ADR-0006 決定2、ADR-0020 決定3)。
 
 ### `Segment(Point from, Point to)`
 

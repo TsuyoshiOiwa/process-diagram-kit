@@ -10,14 +10,12 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.ItemResult;
@@ -71,31 +69,33 @@ class ViaFeasibilitySpikeTest {
     /** 基準図 (計画 §3)。矩形は [x, y, 幅, 高さ]。 */
     static final Rect A_BODY = new Rect(0, 80, 100, 60);
     static final Rect B_BODY = new Rect(400, 80, 100, 60);
-    static final Rect LABEL_BODY = new Rect(190, 94, 120, 32);
-    static final double LABEL_MARGIN = 4;
+    /** 注釈 (端点にならない true の図形) の本体 [190, 94, 120, 32] と余白 4。09 の試作ではラベルとしたが、ラベルは障害物にならない (ADR-0019 決定1)。 */
+    static final Rect ANNOTATION_BODY = new Rect(190, 94, 120, 32);
+    static final double ANNOTATION_MARGIN = 4;
     static final Endpoint PORT_A = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     static final Endpoint PORT_B = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 
     static Node nodeA(double margin) {
-        return new Node(new NodeId("A"), A_BODY, margin);
+        return new Node(new NodeId("A"), A_BODY, margin, true);
     }
 
     static Node nodeB(double margin) {
-        return new Node(new NodeId("B"), B_BODY, margin);
+        return new Node(new NodeId("B"), B_BODY, margin, true);
     }
 
-    static List<RoutingShape> shapes(double margin, boolean label) {
-        List<RoutingShape> shapes = new ArrayList<>();
+    static List<Node> shapes(double margin, boolean annotation) {
+        List<Node> shapes = new ArrayList<>();
         shapes.add(nodeA(margin));
         shapes.add(nodeB(margin));
-        if (label) {
-            shapes.add(label());
+        if (annotation) {
+            shapes.add(annotation());
         }
         return shapes;
     }
 
-    static Obstacle label() {
-        return new Obstacle("GTW-001002.label", LABEL_BODY, LABEL_MARGIN);
+    /** 注釈 (端点にならない true の図形)。 */
+    static Node annotation() {
+        return new Node(new NodeId("NOTE-001003"), ANNOTATION_BODY, ANNOTATION_MARGIN, true);
     }
 
     static RouteRequest autoF1() {
@@ -115,7 +115,7 @@ class ViaFeasibilitySpikeTest {
     }
 
     /** 現行ルーターで 1 辺を AUTO 配線し、経路を返す。失敗なら理由を返す。 */
-    static String auto(List<? extends RoutingShape> shapes, RouteRequest edge) {
+    static String auto(List<Node> shapes, RouteRequest edge) {
         RoutingResult result = new LibavoidEdgeRouter(ElkLayoutInvoker.DEFAULT, TIMEOUT)
                 .route(new RoutingRequest(shapes, List.of(edge), List.of()));
         if (result instanceof RoutingResult.Completed completed && completed.results().get(0) instanceof RouteResult.Routed routed) {
@@ -129,14 +129,14 @@ class ViaFeasibilitySpikeTest {
     @Test
     void 対照_同じ両端のAUTOを現行ルーターで配線する() {
         String control = auto(shapes(0, false), autoF1());
-        String withLabel = auto(shapes(0, true), autoF1());
+        String withAnnotation = auto(shapes(0, true), autoF1());
         String margin4 = auto(shapes(4, false), autoF1());
-        System.out.println("via control: AUTO margin 0 no label = " + control);
-        System.out.println("via control: AUTO with label (margin 4) = " + withLabel);
-        System.out.println("via control: AUTO margin 4 no label = " + margin4);
+        System.out.println("via control: AUTO margin 0 no annotation = " + control);
+        System.out.println("via control: AUTO with annotation (margin 4) = " + withAnnotation);
+        System.out.println("via control: AUTO margin 4 no annotation = " + margin4);
         // 対照は経路が得られることだけを必須とする (VIA 変換が原因の失敗と分けるための基準)
         assertFalse(control.startsWith("Failed"), control);
-        assertFalse(withLabel.startsWith("Failed"), withLabel);
+        assertFalse(withAnnotation.startsWith("Failed"), withAnnotation);
         assertFalse(margin4.startsWith("Failed"), margin4);
         assertEquals("(100.0, 110.0) → (400.0, 110.0)", control);
     }
@@ -144,9 +144,9 @@ class ViaFeasibilitySpikeTest {
     // ---- 09-2 候補 A ----
 
     @Test
-    void V01_ラベルなし_直線上の点_幅高さ0は異常終了し縦線は通過する() {
+    void V01_注釈なし_直線上の点_幅高さ0は異常終了し縦線は通過する() {
         // 直線 (100,110)→(400,110) 上の (250,110)。正解の方向 W>E を手動指定
-        List<RoutingShape> shapes = shapes(0, false);
+        List<Node> shapes = shapes(0, false);
         ViaSpec spec = spec(via("V1", p(250, 110)), PortSides.THROUGH_EW);
         Map<String, String> rows = new LinkedHashMap<>();
 
@@ -167,7 +167,8 @@ class ViaFeasibilitySpikeTest {
             assertEquals(Polyline.of(p(100, 110), p(250, 110), p(400, 110)), report.joined(), "余計な迂回がない。必須点は頂点として残る");
             assertEquals(List.of(HitKind.VERTEX), report.order().hits().stream().map(h -> h.kind()).toList());
             assertEquals(mode == Mode.GRAPH ? 1 : 2, line.processStarts(), "GRAPH は 1 回、INDEPENDENT は区間数 (2) の起動");
-            assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), line.buffer(), "仮想要素 (余白 0) は B を変えない");
+            assertEquals(ElkGraphMapper.shapeBufferDistance(shapes, line.requests().get(0).edges()), line.buffer(),
+                    "仮想要素 (余白 0) は B を変えない");
         }
 
         // 横線 (幅 1・高さ 0) に W/E を指定すると、退化した軸側のピンが NaN になる
@@ -190,7 +191,7 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V01b_到着側と出発側の全組み合わせ_有限なのは4通りで通過するのも4通り() {
-        List<RoutingShape> shapes = shapes(0, false);
+        List<Node> shapes = shapes(0, false);
         ViaEdge edge = via("V1", p(250, 110));
         Map<String, String> rows = new LinkedHashMap<>();
         Map<Status, Integer> lineCounts = new TreeMap<>();
@@ -223,8 +224,8 @@ class ViaFeasibilitySpikeTest {
     }
 
     @Test
-    void V02_ラベルあり_上側の点_AUTOと比較する() {
-        List<RoutingShape> shapes = shapes(0, true);
+    void V02_注釈あり_上側の点_AUTOと比較する() {
+        List<Node> shapes = shapes(0, true);
         ViaEdge edge = via("V1", p(250, 60));
         ViaSpec manual = spec(edge, PortSides.THROUGH_EW);
         Map<String, String> rows = new LinkedHashMap<>();
@@ -245,8 +246,8 @@ class ViaFeasibilitySpikeTest {
     }
 
     @Test
-    void V03_ラベルあり_2点_順序と折れ_逆順は成功にしない() {
-        List<RoutingShape> shapes = shapes(0, true);
+    void V03_注釈あり_2点_順序と折れ_逆順は成功にしない() {
+        List<Node> shapes = shapes(0, true);
         ViaEdge edge = via("V1", p(150, 60), p(350, 60));
         ViaSpec heuristic = new ViaSpec(edge, ViaCandidateA.heuristicSides(edge));
         Map<String, String> rows = new LinkedHashMap<>();
@@ -299,8 +300,8 @@ class ViaFeasibilitySpikeTest {
     }
 
     @Test
-    void V04_ラベルなし_Xの降順_方向選択で自己重複する() {
-        List<RoutingShape> shapes = shapes(0, false);
+    void V04_注釈なし_Xの降順_方向選択で自己重複する() {
+        List<Node> shapes = shapes(0, false);
         ViaEdge edge = via("V1", p(300, 60), p(200, 160));
         ViaSpec heuristic = new ViaSpec(edge, ViaCandidateA.heuristicSides(edge));
         Map<String, String> rows = new LinkedHashMap<>();
@@ -337,8 +338,8 @@ class ViaFeasibilitySpikeTest {
     }
 
     @Test
-    void V05_ラベルあり_本体内部と余白内部_いずれも成功にしない() {
-        List<RoutingShape> shapes = shapes(0, true);
+    void V05_注釈あり_本体内部と余白内部_いずれも成功にしない() {
+        List<Node> shapes = shapes(0, true);
         Map<String, String> rows = new LinkedHashMap<>();
         // 起動前検査 (09a) はこの入力を配線の前に拒否する。ここでは探索結果と再検証の証拠を残すため、検査を無効にする
         for (Point via : List.of(p(250, 110), p(250, 92))) {
@@ -349,21 +350,21 @@ class ViaFeasibilitySpikeTest {
             assertFalse(report.ok(), () -> via + " を通る経路は成功にしてはいけない: " + describe(run, report));
             // 入力上の矛盾 (必須点が第三者の禁止領域の内部) として区分する。探索結果も禁止領域を横切るので再検証でも弾かれる
             assertEquals(Status.INPUT_CONTRADICTION, report.outcome().status(), () -> describe(run, report));
-            assertTrue(report.outcome().detail().contains("GTW-001002.label"), report.outcome().detail());
-            assertEquals(List.of("GTW-001002.label"), report.reverify().crossedIds());
+            assertTrue(report.outcome().detail().contains("NOTE-001003"), report.outcome().detail());
+            assertEquals(List.of("NOTE-001003"), report.reverify().crossedIds());
         }
-        // 幾何上の許容。(250,110) はラベル本体の内部、(250,92) は余白の帯の内部。どちらも PDK の制約を満たす経路は存在しない
+        // 幾何上の許容。(250,110) は注釈本体の内部、(250,92) は余白の帯の内部。どちらも PDK の制約を満たす経路は存在しない
         Polyline hypothetical = Polyline.of(p(100, 110), p(250, 110), p(250, 92), p(250, 110), p(400, 110));
         RouteConstraints.Violations geometry = RouteConstraints.check(new RouteRequest(new EdgeId("V1"), PORT_A, PORT_B), hypothetical,
                 RouteConstraints.forbiddenAreas(shapes));
         rows.put("hypothetical straight-through route", "violations=" + geometry);
-        assertEquals(List.of("GTW-001002.label"), geometry.crossedIds());
+        assertEquals(List.of("NOTE-001003"), geometry.crossedIds());
         print("V05", rows);
     }
 
     @Test
-    void V06_ラベルあり_禁止領域の境界と探索バッファの差() {
-        List<RoutingShape> shapes = shapes(0, true);
+    void V06_注釈あり_禁止領域の境界と探索バッファの差() {
+        List<Node> shapes = shapes(0, true);
         Map<String, String> rows = new LinkedHashMap<>();
         for (double y : List.of(90.0, 89.5)) {
             Point viaPoint = p(250, y);
@@ -385,7 +386,7 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V07_Aの余白4_出口直進中の点と余白内で折れが必要な点() {
-        List<RoutingShape> shapes = shapes(4, false);
+        List<Node> shapes = shapes(4, false);
         Map<String, String> rows = new LinkedHashMap<>();
         // (102,110): A の余白の帯 (100 < x < 104) の中で直進する点。連結後の経路は出口規則を満たす
         RunResult straight = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(102, 110)), PortSides.THROUGH_EW)), List.of(),
@@ -411,7 +412,7 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V08_小数座標_座標変換前後の誤差と原点を通る配置() {
-        List<RoutingShape> shapes = shapes(0, false);
+        List<Node> shapes = shapes(0, false);
         Map<String, String> rows = new LinkedHashMap<>();
         // (250.25, 60.125)。6 桁のテキスト出力で 1060.125 が丸まるか
         RunResult fractional = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(250.25, 60.125)), PortSides.THROUGH_EW)), List.of(),
@@ -419,11 +420,11 @@ class ViaFeasibilitySpikeTest {
         EdgeReport fractionalReport = fractional.viaEdges().get(0);
         rows.put("(250.25, 60.125) 0x1 W>E", describe(fractional, fractionalReport));
         // 原点を通る別配置。L [-200,-30,100,60] の EAST (-100,0) から R [100,-30,100,60] の WEST (100,0) へ。必須点は原点
-        Node left = new Node(new NodeId("L"), new Rect(-200, -30, 100, 60), 0);
-        Node right = new Node(new NodeId("R"), new Rect(100, -30, 100, 60), 0);
+        Node left = new Node(new NodeId("L"), new Rect(-200, -30, 100, 60), 0, true);
+        Node right = new Node(new NodeId("R"), new Rect(100, -30, 100, 60), 0, true);
         Endpoint from = new Endpoint(new NodeId("L"), new Point(-100, 0), Side.EAST);
         Endpoint to = new Endpoint(new NodeId("R"), new Point(100, 0), Side.WEST);
-        List<RoutingShape> originShapes = List.of(left, right);
+        List<Node> originShapes = List.of(left, right);
         for (Point viaPoint : List.of(p(0, 0), p(0.25, 0.125))) {
             ViaEdge edge = new ViaEdge(new EdgeId("V1"), from, to, List.of(viaPoint));
             RunResult run = ViaCandidateA.run(originShapes, List.of(spec(edge, PortSides.THROUGH_EW)), List.of(),
@@ -433,7 +434,7 @@ class ViaFeasibilitySpikeTest {
         }
         // テキスト出力の桁数を直接確かめる。L の幅を小数にして、始点の生の値を読む
         for (double width : List.of(100.1, 100.125, 100.1234567)) {
-            Node l = new Node(new NodeId("L"), new Rect(-200, -30, width, 60), 0);
+            Node l = new Node(new NodeId("L"), new Rect(-200, -30, width, 60), 0, true);
             Endpoint f = new Endpoint(new NodeId("L"), new Point(-200 + width, 0), Side.EAST);
             RunResult probe = ViaCandidateA.run(List.of(l, right), List.of(spec(new ViaEdge(new EdgeId("V1"), f, to, List.of(p(0, 0))),
                     PortSides.THROUGH_EW)), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
@@ -448,7 +449,7 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V09_重複点_連続_始終点と一致_非連続() {
-        List<RoutingShape> shapes = shapes(0, false);
+        List<Node> shapes = shapes(0, false);
         Map<String, String> rows = new LinkedHashMap<>();
         List<List<Point>> specs = List.of(
                 List.of(p(250, 110), p(250, 110)),           // 連続する同一点
@@ -473,7 +474,7 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V10_同一ポートからAUTOとVIA_別のVIA_FIXEDを加える() {
-        List<RoutingShape> shapes = shapes(0, true);
+        List<Node> shapes = shapes(0, true);
         RouteRequest auto = autoF1();
         ViaSpec upper = spec(via("V2", p(250, 60)), PortSides.THROUGH_EW);
         ViaSpec lower = spec(via("V3", p(250, 160)), PortSides.THROUGH_EW);
@@ -507,10 +508,10 @@ class ViaFeasibilitySpikeTest {
 
     @Test
     void V11_通過可能なVIA_通過不能なVIA_正常なAUTOの混在() {
-        List<RoutingShape> shapes = shapes(0, true);
+        List<Node> shapes = shapes(0, true);
         RouteRequest auto = autoF1();
         ViaSpec passable = spec(via("V2", p(250, 60)), PortSides.THROUGH_EW);
-        // 通過不能。ラベル本体の内部
+        // 通過不能。注釈本体の内部
         ViaSpec impassable = spec(via("V3", p(250, 110)), PortSides.THROUGH_EW);
         Map<String, String> rows = new LinkedHashMap<>();
         // 起動前検査 (09a) は V3 を配線の前に除外する。ここでは「区間の欠落はないが再検証で弾かれる」という 09 の証拠を
@@ -546,7 +547,7 @@ class ViaFeasibilitySpikeTest {
      */
     @Test
     void IDが利用者のIDと衝突しても内部で別名にして処理を続ける() {
-        List<RoutingShape> shapes = shapes(0, false);
+        List<Node> shapes = shapes(0, false);
         // 利用者の辺 ID "V1#0" は区間 0 の既定の内部 ID と同じ。図形 ID "__via__V1#0" は仮想要素の既定の内部 ID と同じ
         RouteRequest userEdge = new RouteRequest(new EdgeId("V1#0"), PORT_A, PORT_B);
         RunResult edgeCollision = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)), List.of(userEdge),
@@ -556,14 +557,14 @@ class ViaFeasibilitySpikeTest {
         assertEquals(1, edgeCollision.processStarts(), "衝突しても起動する");
         assertEquals(List.of("V1#0", "V1#0~1", "V1#1"), edgeCollision.requests().get(0).edges().stream().map(e -> e.edgeId().value()).toList(),
                 "AUTO は元の ID。区間 0 だけ別名");
-        List<RoutingShape> withUserShape = new ArrayList<>(shapes);
-        withUserShape.add(new Node(new NodeId("__via__V1#0"), new Rect(600, 600, 10, 10), 0));
+        List<Node> withUserShape = new ArrayList<>(shapes);
+        withUserShape.add(new Node(new NodeId("__via__V1#0"), new Rect(600, 600, 10, 10), 0, true));
         RunResult shapeCollision = ViaCandidateA.run(withUserShape, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)), List.of(),
                 Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
         assertEquals(Status.OK, shapeCollision.viaEdges().get(0).outcome().status());
         assertEquals(1, shapeCollision.processStarts());
         assertEquals(List.of("A", "B", "__via__V1#0", "__via__V1#0~1"),
-                shapeCollision.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList(), "図形の ID は不変。仮想要素だけ別名");
+                shapeCollision.requests().get(0).nodes().stream().map(n -> n.id().value()).toList(), "図形の ID は不変。仮想要素だけ別名");
         // 衝突しない ID なら別名にしない (対照)
         RunResult noCollision = ViaCandidateA.run(shapes, List.of(spec(via("V1", p(250, 110)), PortSides.THROUGH_EW)),
                 List.of(new RouteRequest(new EdgeId("F1"), PORT_A, PORT_B)), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
@@ -612,7 +613,7 @@ class ViaFeasibilitySpikeTest {
                 int[] okCounts = new int[10];
                 List<RunResult> runs = new ArrayList<>();
                 for (int i = 0; i < 10; i++) {
-                    RunResult run = ViaCandidateA.run(grid.shapes(), specs, rest, Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
+                    RunResult run = ViaCandidateA.run(grid.nodes(), specs, rest, Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
                     runs.add(run);
                     okCounts[i] = run.okEdges().size();
                     millis.add(run.nanos() / 1_000_000);
@@ -639,7 +640,7 @@ class ViaFeasibilitySpikeTest {
                     }
                 }
                 // 独立配線との比較 (1 回)。起動数と時間
-                RunResult independent = ViaCandidateA.run(grid.shapes(), specs, rest, Options.independent(DummyShape.VERTICAL_LINE), TIMEOUT);
+                RunResult independent = ViaCandidateA.run(grid.nodes(), specs, rest, Options.independent(DummyShape.VERTICAL_LINE), TIMEOUT);
                 // 対照 (すべて AUTO) の 10 回も同じ条件で測る
                 List<Long> baselineMillis = new ArrayList<>();
                 Set<String> baselineDistinct = new HashSet<>();
@@ -671,7 +672,7 @@ class ViaFeasibilitySpikeTest {
                 assertEquals(specs.size(), first.viaEdges().size());
                 assertEquals(rest.size(), first.autoResults().size());
                 assertEquals(1, first.processStarts());
-                assertEquals(ElkGraphMapper.shapeBufferDistance(grid.shapes()), first.buffer());
+                assertEquals(ElkGraphMapper.shapeBufferDistance(grid.nodes(), first.requests().get(0).edges()), first.buffer());
                 assertEquals(specs.size() + rest.size(), grid.edges().size());
                 assertEquals(specs.size() * 2 + rest.size(), independent.processStarts(),
                         "独立配線は区間ごと (VIA は 2 区間) と他の AUTO 1 辺ごとに 1 起動");

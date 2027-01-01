@@ -6,7 +6,7 @@
 
 - 呼び出し側は application。`RouteRequest` の第 4 成分 `viaPoints` が空でない辺を VIA として `RoutingRequest.edges` に入れ、AUTO と同じ `EdgeRouter.route` に渡す (ADR-0012 決定1)。routing には方式を切り替える引数もメソッドもない。
 - VIA は「始点から終点まで、指定した点を指定順に必ず通り、その間を自動配線する」。各点で曲がる必要はなく、点そのものの 90 度の折れは表現しない (折れは点の外で起きる)。必須点の削除・並べ替え・座標の丸め・補正、失敗時の AUTO への切替はしない (ADR-0012 決定2)。
-- ELK 固有の型は `routing.libavoid` に閉じる。仮想要素 (`ViaDummy`) は `routing.libavoid` の内部の型で、公開の `RoutingRequest.shapes` には載せない。`Node` の検証を緩めて通さず、利用者の障害物にもしない (再検証の禁止領域は元の図形だけから作る)。
+- ELK 固有の型は `routing.libavoid` に閉じる。仮想要素 (`ViaDummy`、通過可能なノードの接続点の `EndpointDummy`) は `routing.libavoid` の内部の型で、公開の `RoutingRequest.nodes` には載せない。`Node` の検証を緩めて通さず、利用者の障害物にもしない (再検証の禁止領域は元の図形のうち true のノードだけから作る)。
 - 座標の表現可能性 (`CoordinatePrecision`)、主軸規則と A-line (`ThroughDirection`)、代替候補の列挙 (`CandidateCursor`)、内部 ID の発行 (`IdIssuer`)、通過順 (`ViaOrderChecker`)、自己重複 (`SelfOverlapAnalyzer`) は配線エンジンに依存しない。ELK への変換・起動・応答の形式の検査は `LibavoidEdgeRouter.launch` ([ELK Libavoid との接続](libavoid.md#launch-の処理順-プロトコル層))。
 - VIA を扱えない `EdgeRouter` 実装は、必須点の指定された辺に `UNSUPPORTED_CONSTRAINT` を返せばよい (ADR-0012 決定3)。application が VIA を一律に未対応とする旧設計 (ADR-0002 決定10) は ADR-0012 で改訂された。application は未実装で、接続点は [エンジン開発ガイド](../../../../engine/README.md) の「VIA の実装 (12)」の「application への接続点」。
 
@@ -18,11 +18,11 @@
 |---|---|---|
 | 公開契約。`viaPoints` の不変コピー、空なら AUTO。`Routed` の `warnings` (2 引数は空) | `RouteRequest`、`RouteResult.Routed`、`RouteWarning`、`RouteWarningKind` | ADR-0012 決定1・14 |
 | 1 要求の進行。起動前検査、展開計画、試行ごとの復元と再検査、再探索、結果を入力順に組む | `ViaRouting` | 決定3・4・9〜13、ADR-0013 |
-| 起動前検査 (手順 2〜4)。必須点の入力不成立、座標の表現可能性、方式未対応の仮想要素・ピン。1 辺 1 理由 | `ViaPreflight` | 決定4・5・6・11 |
-| 起動前検査 (手順 1)。元の図形だけの索引で両端を検証し、両端なら「接続元: … / 接続先: …」にまとめる | `EndpointValidator.validateEdge` | 決定4、ADR-0011 決定5 |
-| 展開計画。内部 ID の対応表 (`SegmentKey`、`DummyKey`) と、方向候補から 1 試行のグラフ (`ViaPlan.Graph`) を作る。グラフは送った分割辺を内部 ID で引ける表 (`Graph.segments`) を持つ | `ViaPlan` | 決定6・8、ADR-0011 決定6 |
+| 起動前検査 (手順 2〜4)。必須点の入力不成立 ((d) の第三者の禁止領域は true のノードだけ)、座標の表現可能性、方式未対応の仮想要素・ピン。1 辺 1 理由 | `ViaPreflight` | 決定4・5・6・11、ADR-0020 決定3 |
+| 起動前検査 (手順 1)。元の図形だけの索引 (全ノード。仮想ノードを加える前) で両端を検証し、両端なら「接続元: … / 接続先: …」にまとめる | `EndpointValidator.validateEdge` | 決定4、ADR-0011 決定5、ADR-0020 決定3 |
+| 展開計画。内部 ID の対応表 (`SegmentKey`、`DummyKey`) と、方向候補から 1 試行のグラフ (`ViaPlan.Graph`) を作る。グラフは送った分割辺を内部 ID で引ける表 (`Graph.segments`) を持つ。配線する辺のうち通過可能なノードを指す接続点の仮想要素 (`EndpointDummy`) も同じ発行器で発行し、対応表で元の接続点に戻す | `ViaPlan` | 決定6・8、ADR-0011 決定6、ADR-0020「影響と検証事項」 |
 | 内部 ID の発行。図形用と辺用の 2 つの名前空間、決定的な別名 `~n` | `IdIssuer` | ADR-0011 決定6 |
-| 仮想要素。退化した線 (幅 0 × 高さ 1、幅 1 × 高さ 0) と対向ピン | `ViaDummy`、`ThroughDirection` | 決定6 |
+| 仮想要素。退化した線 (幅 0 × 高さ 1、幅 1 × 高さ 0) と対向ピン (`ViaDummy`、必須点)。退化した線と指定側のピン 1 つ (`EndpointDummy`、通過可能なノードの接続点) | `ViaDummy`、`EndpointDummy`、`ThroughDirection` | 決定6、ADR-0020「影響と検証事項」 |
 | 方向の決定。主軸規則 (候補 0) と列挙順 | `ThroughDirection.axisRule` | 決定7 |
 | 代替候補のカーソル。`next()` は主軸規則の組を返さず、`hasNext()` は状態を変えない | `CandidateCursor` | ADR-0013 決定1 |
 | 座標の表現可能性。平行移動後に有効 6 桁 (半分は偶数へ) で戻るか | `CoordinatePrecision` | 決定11 |
@@ -36,11 +36,11 @@
 | 変更対象 | 主な影響範囲 | 確認する試験 |
 |---|---|---|
 | `RouteRequest`、`RouteResult.Routed`、`RouteWarning` | 公開契約 | `RouteRequestTest`、`RoutingResultTest` |
-| `IdIssuer`、`ViaPlan` | 内部 ID の対応表、展開、別名、試行の分割辺の表 | `IdIssuerTest`、`ViaPlanTest` (I01〜I06 の計画だけの部分、`グラフの分割辺はその試行の候補の向きを両端に持ちEdgeIdで引ける_R4`)、`LibavoidEdgeRouterViaTest` (`…未定義参照…`、`区間の応答欠落は…`) |
+| `IdIssuer`、`ViaPlan` | 内部 ID の対応表、展開、別名、試行の分割辺の表、通過可能なノードの接続点の仮想要素の対応表 | `IdIssuerTest`、`ViaPlanTest` (I01〜I06 の計画だけの部分、`グラフの分割辺はその試行の候補の向きを両端に持ちEdgeIdで引ける_R4`、`通過可能なノードを指す配線する辺の接続点にだけ仮想要素を発行し…`)、`LibavoidEdgeRouterViaTest` (`…未定義参照…`、`区間の応答欠落は…`)、`LibavoidEdgeRouterTest` (`拒否した辺の接続点には仮想要素を作らず…`) |
 | `ThroughDirection`、`CandidateCursor` | 主軸規則、A-line、代替候補の列挙 | `ThroughDirectionTest`、`LibavoidEdgeRouterViaTest` (`試行2以降は最初の代替候補で起動し…`) |
 | `ViaPreflight`、`CoordinatePrecision` | 起動前検査、座標 | `ViaPreflightTest`、`CoordinatePrecisionTest` (机上の模擬)、`LibavoidEdgeRouterViaTest` (P03・P04 の起動前拒否) |
 | `ViaRouting` | 復元、再検査、再探索、診断、公開時の判定 | `LibavoidEdgeRouterViaTest` (P05〜P10 の模擬。12a の R1 = `…_R1`、R2 = `…_P05`、R4 = `復元は試行で送った分割辺を…_R4`)、`LibavoidEdgeRouterViaIntegrationTest` (P02・P03・P08・P11 の実プロセス) |
-| `LibavoidEdgeRouter.launch`、`ElkGraphMapper.readRoute` | プロトコル層、セクション数の検査 | `LibavoidEdgeRouterTest` (AUTO は変わらない)、`ElkGraphMapperTest` (`セクションが2つ以上あれば重複として読み取る`)、`LibavoidEdgeRouterViaTest` (P06) |
+| `LibavoidEdgeRouter.launch`、`ElkGraphMapper.readRoute` | プロトコル層、セクション数の検査、ELK のグラフへの変換 (false のノードの本体は登録せず接続点の仮想要素を置く) | `LibavoidEdgeRouterTest` (AUTO は変わらない、`通過可能なノードを接続先にすると…`)、`ElkGraphMapperTest` (`セクションが2つ以上あれば重複として読み取る`、`通過可能なノードの本体はElkNodeにせず…`)、`LibavoidEdgeRouterViaTest` (P06)、`LibavoidEdgeRouterPassableIntegrationTest` (実プロセス。Pool の外周への接続と内部の横断) |
 | `ViaOrderChecker`、`SelfOverlapAnalyzer` | 通過順、自己重複、所見の位置 (座標・頂点の添字) | `ViaOrderCheckerTest` (39 件)、`SelfOverlapAnalyzerTest` (23 件) |
 
 ## 契約
@@ -49,7 +49,8 @@
 
 - `RouteRequest(EdgeId, Endpoint source, Endpoint target, List<Point> viaPoints)`。3 引数は `viaPoints = List.of()`。`viaPoints` は `List.copyOf`、null のリストと要素は `NullPointerException`。座標は `Point` が有限値だけを受け付ける。入力リストを後から変更しても結果に影響しない。
 - 必須点は図全体の座標系。layout が接続点を確定したあとの値を渡す。
-- AUTO と VIA を同じ `RoutingRequest.edges` に混在させられる。辺 ID の重複検査は従来どおり (ADR-0011 決定1・3)。FIXED は `fixedRoutes` に渡し `edges` には加えない。
+- AUTO と VIA を同じ `RoutingRequest.edges` に混在させられる。辺 ID の重複検査は従来どおり (ADR-0011 決定1・3)。FIXED は `fixedRoutes` に渡し `edges` には加えない (FIXED は検査のみで、探索にも障害物にも入れない。ADR-0020 決定2)。
+- 必須点を通る辺の両端は、要求のどの `Node` にも解決できる (`obstacle` の真偽を問わない)。通過可能な Pool の外周など、false のノードの本体の辺上にある接続点も始点・終点にできる。
 
 ### 結果
 
@@ -57,7 +58,7 @@
 - `Routed.route()` は必須点を頂点として保持する (直線上の点も)。隣接区間の共有端だけを 1 点にまとめ、他の頂点は削除・並べ替えしない (ADR-0006 決定4)。
 - `Routed.warnings()` は点接触 (`POINT_CONTACT`)、自己交差 (`SELF_CROSSING`)、再訪 (`REVISIT`)。隣接区間の共有頂点、直線上の必須点 (順方向への分割)、重複頂点は警告にしない。AUTO では空。警告は成功を妨げない。理由は元の辺 ID、関わる区間番号、位置に加えて、接触点・交点・再訪点が必須点の頂点にあればその必須点番号を持つ (再訪は初回と再訪の通過位置を別々に示す。下記「エラーの種別と文言」)。
 - 正の長さの自己重複 (`REVERSAL`、`OVERLAP_SAME`、`OVERLAP_OPPOSITE`) は再探索で解消しなければ `Failed(UNSATISFIABLE_CONSTRAINT)`。公開する試行 (採用した試行・最良の試行のどちらでも) に正の長さの自己重複を含む `Routed` はなく、再探索の対象でなかった辺 (試行 1 で別の理由で失敗した辺) が後続の試行で自己重複を出した場合も失敗になる。
-- `reason` の文言は元の辺 ID と必須点番号・区間番号で作る。内部 ID (`{辺}#{k}`、`__via__{辺}#{i}`) と別名 (`~n`) は理由に出さない (ADR-0011 決定7)。
+- `reason` の文言は元の辺 ID と必須点番号・区間番号で作る。内部 ID (`{辺}#{k}`、`__via__{辺}#{i}`、`__end__{ノード ID}#{向き}#{x},{y}`) と別名 (`~n`) は理由に出さない (ADR-0011 決定7)。
 
 ### 座標・境界
 
@@ -69,7 +70,7 @@
 | 前の点 (始点・前の必須点) と同じ地点 | 拒否 | 起動前 |
 | 終点と同じ地点、始点・終点を途中で通る (S → A → S → T、S → T → A → T) | 拒否 | 起動前 |
 | 非連続の再訪 (S → A → B → A → T) | 許容 | 再検証 + 自己重複 (再探索で解消できなければ失敗) |
-| 第三者 (両端以外) の図形の禁止領域の内部 | 拒否 | 起動前 |
+| 第三者 (両端以外) の true の図形 (`obstacle`) の禁止領域の内部。false の図形の内部は拒否しない | 拒否 | 起動前 |
 | 禁止領域の境界上 | 許容 | 再検証 |
 | 接続元・接続先のノードの本体の内部 | 拒否 | 起動前 |
 | 接続元・接続先のノードの余白の帯の中 | 起動前には判定しない | 再検証 (出口規則)。直進して抜けるなら通れる |
@@ -127,8 +128,8 @@ flowchart TD
 
 仮想要素を加える前に、元の図形だけで判定する。1 辺 1 理由、順序は固定 (ADR-0012 決定4)。
 
-1. 始点・終点 (AUTO も VIA も)。既存の `EndpointValidator` を元の図形だけの索引 (`RoutingRequest.nodesById()`) で適用 → `INVALID_ENDPOINT`。両端とも不正なら「接続元: … / 接続先: …」。
-2. 必須点の入力不成立 → `UNSATISFIABLE_CONSTRAINT`。必須点番号の昇順で最初に見つかったもの 1 つ。(a) 前の点 (始点を含む) と同じ地点 (`-0.0` と `+0.0` は同じ)。(b) 始点または終点と同じ地点 (位置によらない)。(c) 接続元・接続先のノードの本体の内部 (境界は含めない)。(d) 辺の両端以外の図形の `forbidden()` の内部 (境界は含めない)。
+1. 始点・終点 (AUTO も VIA も)。既存の `EndpointValidator` を元の図形だけの索引 (`RoutingRequest.nodesById()`。全ノード) で適用 → `INVALID_ENDPOINT`。両端とも不正なら「接続元: … / 接続先: …」。
+2. 必須点の入力不成立 → `UNSATISFIABLE_CONSTRAINT`。必須点番号の昇順で最初に見つかったもの 1 つ。(a) 前の点 (始点を含む) と同じ地点 (`-0.0` と `+0.0` は同じ)。(b) 始点または終点と同じ地点 (位置によらない)。(c) 接続元・接続先のノードの本体の内部 (境界は含めない。通過可否を問わない)。(d) 辺の両端以外の true の図形 (`obstacle`) の `forbidden()` の内部 (境界は含めない)。false の図形の内部の必須点は拒否しない (ADR-0020 決定3)。
 3. 座標の表現可能性 → `UNSATISFIABLE_CONSTRAINT`。X・Y のうち先に見つかった保てない座標を 1 つ、読み取り後の値とずれを添える。
 4. 方式未対応の仮想要素・ピン → `UNSUPPORTED_CONSTRAINT`。主軸規則と `lineBody` では生成されないので到達しない (防御)。
 
@@ -136,11 +137,11 @@ flowchart TD
 
 ### 展開 (`ViaPlan.build`、`expand`、`ThroughDirection`)
 
-- 対応表は要求で 1 回だけ作り、再探索の各試行で同じものを使う (ADR-0012 決定8)。発行手順は ADR-0011 決定6 (図形用に宣言された図形 ID と全入力の端点参照 ID、辺用に AUTO・VIA・FIXED の辺 ID を予約。拒否する辺も含む。希望名が予約済みなら `~1`、`~2`… の最小の未使用正整数)。希望名は区間 `{辺}#{k}`、仮想要素 `__via__{辺}#{i}`。復元は対応表だけを使い、文字列の分解をしない。
-- 必須点 1 つに仮想要素 1 つ (A-line、決定6)。水平に通過する点 (ピン WEST / EAST) は幅 0 × 高さ 1、垂直に通過する点 (ピン NORTH / SOUTH) は幅 1 × 高さ 0。中心を必須点に一致させ、退化していない軸側の対向する辺の中心にピンを置く。ピンの座標は必須点そのもの。余白は 0。バッファ B は元の図形だけから計算する。
+- 対応表は要求で 1 回だけ作り、再探索の各試行で同じものを使う (ADR-0012 決定8)。発行手順は ADR-0011 決定6 (図形用に宣言された図形 ID と全入力の端点参照 ID、辺用に AUTO・VIA・FIXED の辺 ID を予約。拒否する辺も含む。希望名が予約済みなら `~1`、`~2`… の最小の未使用正整数)。希望名は区間 `{辺}#{k}`、仮想要素 `__via__{辺}#{i}`、通過可能なノードの接続点の仮想要素 `__end__{ノード ID}#{向き}#{x},{y}`。復元は対応表だけを使い、文字列の分解をしない。`ViaPlan.build(request, active)` は配線する辺 (起動前検査を通った AUTO と VIA) を受け取り、VIA の表と接続点の仮想要素の対応表 (`endpointDummies()`、`endpointOf(NodeId)`) を作る。接続点の仮想要素は方向候補に依存しないので全試行で同じものを `Graph.endpointDummies` に渡す (規則は [ELK Libavoid との接続](libavoid.md#接続点の仮想要素-endpointdummy))。
+- 必須点 1 つに仮想要素 1 つ (A-line、決定6)。水平に通過する点 (ピン WEST / EAST) は幅 0 × 高さ 1、垂直に通過する点 (ピン NORTH / SOUTH) は幅 1 × 高さ 0。中心を必須点に一致させ、退化していない軸側の対向する辺の中心にピンを置く。ピンの座標は必須点そのもの。余白は 0。バッファ B は元の図形だけから計算する (ポートを持つ true のノードの最大余白。[探索用バッファ](libavoid.md#探索用バッファ-adr-0006-決定6adr-0007-決定5))。
 - 方向は主軸規則 (候補 0、決定7)。D = P(i+1) − P(i−1)。|Dx| ≥ |Dy| かつ Dx ≠ 0 なら Dx の符号で W>E / E>W、|Dy| > |Dx| なら Dy の符号で N>S / S>N、両軸とも 0 なら到着方向 P(i) − P(i−1) に直進、それも 0 なら W>E (防御)。入力だけから決まる。
 - n 個の必須点は n + 1 本の区間に分ける。区間 k の始点は元の始点か必須点 k−1 の出発ピン、終点は必須点 k の到着ピンか元の終点。
-- 1 試行のグラフは、通常辺・分割辺を 1 つにまとめ、辺は入力順 (VIA の辺はその位置で区間に展開) に並べる。図形は元のまま、仮想要素をそのあとに置く。試作 (`ViaCandidateA.run`) は AUTO を先頭にまとめていたが、本番は入力順である。
+- 1 試行のグラフは、通常辺・分割辺を 1 つにまとめ、辺は入力順 (VIA の辺はその位置で区間に展開) に並べる。図形は元のまま、仮想要素をそのあとに置く (通過可能なノードの接続点の仮想要素、必須点の仮想要素の順)。試作 (`ViaCandidateA.run`) は AUTO を先頭にまとめていたが、本番は入力順である。
 - グラフは送った分割辺を内部 ID で引ける表 (`ViaPlan.Graph.segments`。試行で 1 回だけ作る) も持つ。分割辺の両端のピンの辺はその試行の候補に依存する (主軸規則 W>E なら到着 WEST・出発 EAST、代替 E>W なら到着 EAST・出発 WEST)。復元はこの表を `plan.segmentId` で引き、主軸規則で区間を計算し直さない。
 
 ### 1 試行の起動 (`LibavoidEdgeRouter.launch`、プロトコル層)
@@ -190,7 +191,8 @@ flowchart TD
 
 | 条件 | 守らないと起きること |
 |---|---|
-| 仮想要素は公開の `RoutingRequest.shapes` に載せず、`Node` の検証を緩めて通さない。再検証の禁止領域とバッファ B は元の図形だけから作る | 仮想要素が利用者の障害物として AUTO 辺の検証に入り、仮想要素の近くを通る正常な AUTO 辺が侵入になる。B が仮想要素の余白で変わる (ADR-0012 決定6) |
+| 仮想要素は公開の `RoutingRequest.nodes` に載せず、`Node` の検証を緩めて通さない。再検証の禁止領域とバッファ B は元の図形だけから作る (禁止領域は true のノードだけ) | 仮想要素が利用者の障害物として AUTO 辺の検証に入り、仮想要素の近くを通る正常な AUTO 辺が侵入になる。B が仮想要素の余白で変わる (ADR-0012 決定6) |
+| 通過可能なノードの接続点の仮想要素 (`EndpointDummy`) は配線する辺の端点にだけ発行し、`ViaPlan` の対応表で元の接続点に戻す。辺の `RouteRequest` は元の `Endpoint` のままなので、区間の数・復元・検証は従来どおり元の辺と元のノードで行う | 拒否した辺にも仮想要素を作ると配線しない地点の周辺だけ迂回する。辺の端を仮想要素の ID に書き換えると、VIA の区間が増え、`RouteValidator` が false のノードの接続方向の違反を仮想要素の ID で報告する (ADR-0020「影響と検証事項」) |
 | 元の辺の端点は仮想要素を加える前に元の図形だけで検査する | 元の図形にない ID への参照が、同名・同位置の仮想要素に接続されて通る (09c-1 の再現、C01〜C04) |
 | 区間単位では禁止領域・出口規則・接続方向を見ない。連結後に元の辺・元の図形で `RouteConstraints.check` する | 接続元の余白の帯の中から始まる第 2 区間 (V07 の (102,110)) が区間単位では `[A]` になり、直進して通れる点を落とす (ADR-0012 決定10) |
 | 区間の局所検査の違反の分類は AUTO 辺と同じにする。欠落・重複・非有限・補正前後の非直交はグラフ全体の `PROTOCOL_ERROR`、長さ 0 のみ・両端不一致は辺単位 | AUTO と VIA で同じ応答が別の失敗の単位になり、片方だけ他の辺の結果を返せる (ADR-0013 決定2) |
@@ -214,11 +216,11 @@ flowchart TD
 
 | 作る場所 | 種別 | 文言の例 |
 |---|---|---|
-| `EndpointValidator.validateEdge` → `ViaRouting.preflight` | `INVALID_ENDPOINT` | 既存の 3 種 (図形にない、接続点を持てない要素、本体の指定辺上にない)。両端なら「接続元: … / 接続先: …」 |
+| `EndpointValidator.validateEdge` → `ViaRouting.preflight` | `INVALID_ENDPOINT` | 既存の 2 種 (図形にない、本体の指定辺上にない)。通過可否は判定に影響しない。両端なら「接続元: … / 接続先: …」 |
 | `ViaPreflight.inputContradiction` (a) | `UNSATISFIABLE_CONSTRAINT` | 「必須点 1 Point[x=250.0, y=110.0] が必須点 0 と同じ地点にある」「必須点 0 Point[x=100.0, y=110.0] が始点と同じ地点にある」 |
 | `ViaPreflight.inputContradiction` (b) | `UNSATISFIABLE_CONSTRAINT` | 「必須点 0 Point[x=400.0, y=110.0] が終点と同じ地点にある」「必須点 1 Point[x=100.0, y=110.0] が始点と同じ地点にある」 |
 | `ViaPreflight.inputContradiction` (c) | `UNSATISFIABLE_CONSTRAINT` | 「必須点 0 Point[x=50.0, y=110.0] がノード A の本体 Rect[x=0.0, y=80.0, width=100.0, height=60.0] の内部にある」 |
-| `ViaPreflight.inputContradiction` (d) | `UNSATISFIABLE_CONSTRAINT` | 「必須点 0 Point[x=250.0, y=110.0] が図形 GTW-001002.label の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある」 |
+| `ViaPreflight.inputContradiction` (d) | `UNSATISFIABLE_CONSTRAINT` | 「必須点 0 Point[x=250.0, y=110.0] が図形 NOTE-001003 の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある」 |
 | `ViaPreflight.representability` | `UNSATISFIABLE_CONSTRAINT` | 「必須点 0 の座標 (250.25, 60.125) は配線エンジンの出力精度 (有効 6 桁) で保持できない (y: 1060.125 → 1060.12、読み取り後 60.11999999999989、ずれ 0.005…)」 |
 | `ViaPreflight.unsupportedDummy` | `UNSUPPORTED_CONSTRAINT` | 「必須点 0 … の仮想要素とピン (方向 …) は方式の対象外」(到達しない) |
 | `ViaRouting.restore` (区間の局所検査) | `UNSATISFIABLE_CONSTRAINT` | 「区間 1: 始点 Point[x=251.0, y=60.0] が接続元 Point[x=250.0, y=60.0] に一致しない」「区間 1: … / 経路に長さ 0 でない区間がない (接続方向を確認できない)」 |
@@ -228,8 +230,8 @@ flowchart TD
 | `ViaRouting.published` (対象外の辺の自己重複) | `UNSATISFIABLE_CONSTRAINT` | 「経路が自己重複する: 逆走 (区間 0 と区間 1、折り返し Point[x=250.0, y=160.0] 共通 y=160.0 x∈[200.0, 250.0]、長さ 50.0、必須点 0)」。試行 1 で別の理由で失敗した辺が公開試行で自己重複を出したとき。所見だけで、再探索の回数・不採用の理由は付けない |
 | `ViaRouting.diagnose` (最良試行の診断、ADR-0013 決定4) | `UNSATISFIABLE_CONSTRAINT` | (a) 公開した試行でのその辺の失敗理由、または自己重複の所見「経路が自己重複する: 逆走 (区間 0 と区間 1、折り返し Point[x=…, y=…] 共通 y=60.0 x∈[141.0, 250.0]、長さ 109.0、必須点 0)」(重複範囲に必須点の頂点がなければ「、必須点 k」なし)、(b) 「対向ポートの代替候補を 3 回試したが採用に至らなかった (候補なし)」/(上限到達)、(c) 「試行 3 でこの辺は clean だったが採用できなかった (他の再探索対象辺が未解消)」/(保護辺の退行)。を「 / 」でつなぐ。(c) は該当がなければ省く |
 | `RouteWarning` (成功時) | — | POINT_CONTACT「辺「V2」の区間 0 と区間 1 が Point[x=…, y=…] で点接触する」、SELF_CROSSING「…で交差する」。接触点・交点が必須点の頂点にあれば「 (必須点 0)」を添える。REVISIT「辺「V2」が Point[x=…, y=…] を再訪する (初回は必須点 0、再訪は区間 2)」(初回・再訪のそれぞれについて、接合頂点なら「必須点 k」、そうでなければ「区間 p」。同一座標の必須点は「初回は必須点 0、再訪は必須点 2」と区別する) |
-| `LibavoidEdgeRouter.launch` → `ViaRouting.toFailure` | `PROTOCOL_ERROR` (グラフ全体) | 「応答に辺「V2」の区間 1 の経路がない」「応答に辺「F1」の経路がない」「応答に辺「V2」の区間 1 の経路が 2 つある」「辺「V2」の区間 1 の経路に有限でない座標が含まれる: …」「辺「V2」の区間 1 の経路が水平・垂直でない: […]」「配線エンジンがノードの位置・寸法を変更した: 辺「V2」の必須点 0 (仮想要素)の位置・寸法が変わった: …」。AUTO の辺は「辺「F1」」、元の図形は「ノード A」 |
-| `LibavoidFailureClassifier` → `GraphFailure.Process` | `EXECUTABLE_MISSING` / `START_FAILED` / `TIMEOUT` / `ABNORMAL_EXIT` / `PROTOCOL_ERROR` | [ELK Libavoid との接続](libavoid.md#el-の例外の分類-libavoidfailureclassifier)。文言は ELK の例外から作り、ID を含まない |
+| `LibavoidEdgeRouter.launch` → `ViaRouting.toFailure` | `PROTOCOL_ERROR` (グラフ全体) | 「応答に辺「V2」の区間 1 の経路がない」「応答に辺「F1」の経路がない」「応答に辺「V2」の区間 1 の経路が 2 つある」「辺「V2」の区間 1 の経路に有限でない座標が含まれる: …」「辺「V2」の区間 1 の経路が水平・垂直でない: […]」「配線エンジンがノードの位置・寸法を変更した: 辺「V2」の必須点 0 (仮想要素)の位置・寸法が変わった: …」。AUTO の辺は「辺「F1」」、元の図形は「ノード A」、通過可能なノードの接続点の仮想要素は「ノード P の WEST 辺の接続点 (600.0, 150.0) (仮想要素)」 |
+| `LibavoidFailureClassifier` → `GraphFailure.Process` | `EXECUTABLE_MISSING` / `START_FAILED` / `TIMEOUT` / `ABNORMAL_EXIT` / `PROTOCOL_ERROR` | [ELK Libavoid との接続](libavoid.md#elk-の例外の分類-libavoidfailureclassifier)。文言は ELK の例外から作り、ID を含まない |
 
 競合時の優先順は 入力例外 → グラフ全体の `Failed` → 辺単位の `Failed`。辺単位の中では 起動前 (端点 → 必須点 → 座標 → 方式未対応) → 配線後 (区間の局所 → 接合 → 結合後の検証 → 通過順 → 自己重複)。
 
@@ -239,7 +241,7 @@ flowchart TD
 - `ViaRouting.restore` はパッケージ私有。復元が使う分割辺の両端の Side を試験から確かめるためで (`…_R4`)、経路の成否だけでは方向の取り違え (区間の局所検査は座標だけを見る) を検出できない。
 - R1 の模擬では、n = 1 の 3 辺が対象のとき擬似コード (結果書 11 §5.1) に沿うと起動数は 4 になる (試行 5 は 1 辺も進められず起動しない)。結果書 §5.4 の表の「起動 5 回」は試行番号に対応し、起動数ではない (詳細は `docs/plans/12-via-review.md`)。
 - 結果書 11 §7 の P02 の M02・M03 (余白 0) の点列は 09a の手動方向 (`W>E, N>S, …`。1 辺内で軸を切り替える候補) の実測で、主軸規則の候補 0 では (160,110) も (220,170) も W>E になり別の経路になる。どちらも必須点を頂点として通り制約を満たす (`LibavoidEdgeRouterViaIntegrationTest` の `一辺内で水平と垂直を切り替える_複数点_M02_M03`)。
-- Q1 の V03 の逆順は結果書では「1 辺のグラフ (A・B、余白 0、ラベルなし)」で 4 起動。ラベル (`GTW-001002.label`) を置くと試行 3 で交差警告つきの別の経路が採用される (3 起動)。どちらも仕様上正当である。
+- Q1 の V03 の逆順は結果書では「1 辺のグラフ (A・B、余白 0、注釈なし)」で 4 起動。結果書当時ラベルと呼んだ端点にならない true の図形 (現行の試験では注釈 `NOTE-001003`。ラベルは障害物にしない。ADR-0019 決定1) を置くと試行 3 で交差警告つきの別の経路が採用される (3 起動)。どちらも仕様上正当である。
 - 接合の不一致と通過順の不成立は、A-line では各区間の端点が必須点そのものなので、区間の局所検査 (両端の一致) を先に行う限り到達しない。ADR-0012 決定9・10 に従って検査は残してある (防御)。
 - `GeometrySnapshot` はノードの `identifier` を `Map` の鍵にする (ADR-0011 の未決定)。仮想要素も同じ鍵で比較する。`ElkNode` のインスタンスを鍵にする方が `identifier` への依存が減るが、今回は変えていない。
 - `ElkGraphMapper.toElk` の重複検査 (`duplicate shape id`) は `RoutingRequest` の検査と二重になっているが、`IdIssuer` が発行した仮想要素の ID が図形 ID と衝突しないことの防御として残した (ADR-0011 の未決定)。
@@ -250,5 +252,5 @@ flowchart TD
 ## 関連資料
 
 - 利用者向けの [配線 (routing) の概要](overview.md) (呼び出し方、保證範囲、エラーの一覧)。[配線の入出力と公開契約](contract.md) (`RouteRequest`、`Routed`、失敗の種別)、[ELK Libavoid との接続](libavoid.md) (`launch`、`readRoute`、`GraphFailure` の文言)、[経路の検証](constraints.md) (連結後の経路に使う `RouteConstraints.check`)、[配線 (routing) 開発者向け](developer-guide.md)。
-- ADR-0011 決定1〜7 (名前空間、予約語なし、内部 ID の発行と復元)、ADR-0012 決定1〜15 (VIA)、ADR-0013 決定1〜4 (カーソルの契約、区間の局所検査の違反の分類、退行、最良試行の診断)。
+- ADR-0011 決定1〜7 (名前空間、予約語なし、内部 ID の発行と復元)、ADR-0012 決定1〜15 (VIA)、ADR-0013 決定1〜4 (カーソルの契約、区間の局所検査の違反の分類、退行、最良試行の診断)、ADR-0020 決定2・3 (FIXED は探索にも障害物にも入れない、端点解決は全 Node・必須点の検査は true の Node だけ)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「VIA の実装 (12)」(呼び出し例、ID の移行例、座標・探索の制限、P11 の実測) と「VIA の実現性の調査 (09)」〜「VIA の設計 (11)」(実測の記録)。実装の結果書は `docs/plans/12-via-review.md`、そのレビュー修正 (R1・R2・R4) の結果書は `docs/plans/12a-via-review.md`。

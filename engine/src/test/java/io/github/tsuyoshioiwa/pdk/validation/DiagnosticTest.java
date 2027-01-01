@@ -23,14 +23,18 @@ class DiagnosticTest {
     private static final EdgeId F1 = new EdgeId("F1");
 
     @Test
-    void 現行7コードのうち侵入だけがWARNINGで残る6つはERRORである() {
-        assertEquals(7, DiagnosticCode.values().length, "コード名は変えない");
+    void 現行6コードのうち侵入だけがWARNINGで残る5つはERRORである() {
+        // 旧 FIXED_END_NOT_CONNECTABLE は、どのノードも接続先になれるようになって (ADR-0020 決定1・3) 発生条件が消えたので
+        // 削除した。残るコードの名前と重大度は変えない (ADR-0010 決定4)
+        assertEquals(List.of("FIXED_END_UNRESOLVED", "FIXED_END_OFF_EDGE", "FIXED_ROUTE_ENDPOINT_MISMATCH",
+                "FIXED_ROUTE_NO_SEGMENT", "FIXED_DIRECTION_MISMATCH", "FIXED_FORBIDDEN_AREA_INTRUSION"),
+                Arrays.stream(DiagnosticCode.values()).map(Enum::name).toList(), "コード名は変えない。宣言順");
         for (DiagnosticCode code : DiagnosticCode.values()) {
             Severity expected = code == DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION ? Severity.WARNING : Severity.ERROR;
             assertEquals(expected, code.severity(), code.name());
         }
         assertEquals(1, Arrays.stream(DiagnosticCode.values()).filter(c -> c.severity() == Severity.WARNING).count());
-        assertEquals(6, Arrays.stream(DiagnosticCode.values()).filter(c -> c.severity() == Severity.ERROR).count());
+        assertEquals(5, Arrays.stream(DiagnosticCode.values()).filter(c -> c.severity() == Severity.ERROR).count());
     }
 
     @Test

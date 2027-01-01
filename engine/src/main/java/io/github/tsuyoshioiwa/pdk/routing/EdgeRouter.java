@@ -12,8 +12,8 @@ package io.github.tsuyoshioiwa.pdk.routing;
  *       VIA を扱えない実装は、必須点の指定されたエッジに
  *       {@link RouteFailureKind#UNSUPPORTED_CONSTRAINT UNSUPPORTED_CONSTRAINT} を返せばよい。</li>
  *   <li>FIXED -- 利用者が全折れ点を指定する。自動配線の対象外で、{@link FixedRoute} として渡す。
- *       設計上は他の辺の回避対象 (ADR-0002 決定10) だが、現行の {@code LibavoidEdgeRouter} は配線に使わない
- *       (ADR-0003 決定7)。</li>
+ *       検査のみとし、ほかの辺の探索にも障害物にも入れない (ADR-0020 決定2)。{@code LibavoidEdgeRouter} は
+ *       配線に使わない (ADR-0003 決定7)。</li>
  * </ul>
  *
  * <p>実装の規則 (ADR-0002 決定5、ADR-0003 決定2)。

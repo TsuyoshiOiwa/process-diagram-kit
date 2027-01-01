@@ -8,7 +8,6 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,14 +36,16 @@ import java.util.Set;
  *   <caption>判定と重大度 (コードの一覧)。重大度は DiagnosticCode が持つ</caption>
  *   <tr><th>条件</th><th>重大度</th><th>コード</th></tr>
  *   <tr><td>接続先のノード ID が図形の一覧にない</td><td>ERROR</td><td>{@code FIXED_END_UNRESOLVED}</td></tr>
- *   <tr><td>接続先が接続点を持てない要素 (ラベル・見出し) を指す</td><td>ERROR</td><td>{@code FIXED_END_NOT_CONNECTABLE}</td></tr>
  *   <tr><td>接続点が解決済みの辺、または明示方向の辺 (本体矩形) の外にある</td><td>ERROR</td><td>{@code FIXED_END_OFF_EDGE}</td></tr>
  *   <tr><td>固定経路の始点・終点が確定した接続点に一致しない</td><td>ERROR</td><td>{@code FIXED_ROUTE_ENDPOINT_MISMATCH}</td></tr>
  *   <tr><td>全区間の長さが 0 (有効な区間がない)</td><td>ERROR</td><td>{@code FIXED_ROUTE_NO_SEGMENT}</td></tr>
  *   <tr><td>明示した接続方向と経路の最初 (最後) の変位が矛盾する</td><td>ERROR</td><td>{@code FIXED_DIRECTION_MISMATCH}</td></tr>
- *   <tr><td>ノード本体・ラベル・見出し・各余白の内部を通る</td><td>WARNING</td><td>{@code FIXED_FORBIDDEN_AREA_INTRUSION}</td></tr>
+ *   <tr><td>通過禁止 (obstacle が true) のノードの本体・余白の内部を通る</td><td>WARNING</td><td>{@code FIXED_FORBIDDEN_AREA_INTRUSION}</td></tr>
  *   <tr><td>禁止領域の境界に触れるだけ、境界上を進むだけ</td><td> (なし)</td><td></td></tr>
  * </table>
+ *
+ * <p>接続先はどのノードにも解決できる (ADR-0020 決定1)。通過可否 ({@link Node#obstacle()}) は接続点の検査 (辺上の
+ * 位置、明示方向、始点・終点の一致) に影響せず、禁止領域への侵入の警告だけに影響する (ADR-0020 決定3)。
  *
  * <p>警告だけの辺は描画可能とする。診断リストが空かどうかで描画可否を決めず、ERROR がある辺だけを
  * {@link Result#drawable()} から除く。ERROR があっても他の検査は続け、独立した ERROR と WARNING を両方返す。
@@ -65,9 +66,9 @@ import java.util.Set;
  * </table>
  *
  * <h2>禁止領域への侵入</h2>
- * 禁止領域 (本体 + 余白。ラベル・見出しを含む) の内部を通る辺には {@code FIXED_FORBIDDEN_AREA_INTRUSION} (WARNING)
- * を 1 辺 1 件返す。図形 ID は図形の入力順で重複なし。接続ノードの余白からの退出を許容する出口規則の詳細は
- * {@link FixedIntrusionChecker}。
+ * 禁止領域 (本体 + 余白) は {@link Node#obstacle()} が true のノードだけが持つ。その内部を通る辺には
+ * {@code FIXED_FORBIDDEN_AREA_INTRUSION} (WARNING) を 1 辺 1 件返す。図形 ID は図形の入力順で重複なし。
+ * 接続ノードの余白からの退出を許容する出口規則の詳細は {@link FixedIntrusionChecker}。
  */
 public final class FixedRouteValidator {
 
@@ -91,7 +92,7 @@ public final class FixedRouteValidator {
 
     /**
      * 固定経路を検査する。入力の辺の順に 1 本ずつ検査し、ERROR がある辺もそこで止めずに検査を続ける。
-     * 禁止領域とノードの表は図ごとに 1 回だけ作り、全辺で使い回す。
+     * 禁止領域 (true のノードの分) とノードの表 (全ノード) は図ごとに 1 回だけ作り、全辺で使い回す。
      *
      * @param request 図 ID、図形の一覧、入力順の固定経路
      * @return 入力順の辺ごとの結果 ({@link EdgeValidation}) と、そこから集計した描画可能な辺・全診断
@@ -99,19 +100,20 @@ public final class FixedRouteValidator {
      */
     public static Result validate(Request request) {
         Objects.requireNonNull(request, "request");
-        List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(request.shapes());
+        // 禁止領域は true の Node だけ。端点の解決と辺上の判定は全 Node を参照する (ADR-0020 決定3)
+        List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(request.nodes());
         Map<NodeId, Node> nodesById = new LinkedHashMap<>();
+        for (Node node : request.nodes()) {
+            nodesById.put(node.id(), node);
+        }
         Map<NodeId, Rect> forbiddenByNodeId = new LinkedHashMap<>();
         for (RouteConstraints.ForbiddenArea area : areas) {
-            if (area.shape() instanceof Node node) {
-                nodesById.put(node.id(), node);
-                forbiddenByNodeId.put(node.id(), area.forbidden());
-            }
+            forbiddenByNodeId.put(area.node().id(), area.forbidden());
         }
         List<EdgeValidation> validations = new ArrayList<>(request.edges().size());
         for (FixedEdge edge : request.edges()) {
             validations.add(new EdgeValidation(edge,
-                    check(request.diagramId(), edge, request.shapes(), nodesById, forbiddenByNodeId, areas)));
+                    check(request.diagramId(), edge, nodesById, forbiddenByNodeId, areas)));
         }
         return new Result(request.diagramId(), validations);
     }
@@ -120,28 +122,29 @@ public final class FixedRouteValidator {
      * 固定経路の検査の入力。
      *
      * @param diagramId 図の ID。空白でない
-     * @param shapes    図形の一覧。接続できる {@link Node} と接続できない {@link io.github.tsuyoshioiwa.pdk.routing.Obstacle}。
-     *                  入力順を保つ。診断の図形 ID はこの順で並ぶ。種類をまたいで ID は一意
+     * @param nodes     図形の一覧 ({@link Node})。辺の端点になる図形と、ならない図形を含む。入力順を保つ。
+     *                  診断の図形 ID はこの順で並ぶ。ID は一意。{@link Node#obstacle()} が false のノードは
+     *                  接続先になれるが、禁止領域を持たない (ADR-0020 決定3)
      * @param edges     入力順の固定経路。エッジ ID は一意
      */
-    public record Request(String diagramId, List<? extends RoutingShape> shapes, List<FixedEdge> edges) {
+    public record Request(String diagramId, List<Node> nodes, List<FixedEdge> edges) {
 
         /**
          * コンストラクタ。
          *
          * @throws NullPointerException {@code diagramId} が null の場合、リストまたはその要素が null の場合
-         * @throws IllegalArgumentException {@code diagramId} が空白の場合、図形 ID が種類をまたいで重複している場合、
+         * @throws IllegalArgumentException {@code diagramId} が空白の場合、図形 ID が重複している場合、
          *         エッジ ID が重複している場合
          */
         public Request {
             diagramId = requireNonBlank(diagramId, "diagramId");
-            shapes = immutableCopy(shapes, "shapes");
+            nodes = immutableCopy(nodes, "nodes");
             edges = immutableCopy(edges, "edges");
 
-            Set<String> shapeIds = new HashSet<>();
-            for (RoutingShape shape : shapes) {
-                if (!shapeIds.add(shape.diagnosticId())) {
-                    throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
+            Set<NodeId> nodeIds = new HashSet<>();
+            for (Node node : nodes) {
+                if (!nodeIds.add(node.id())) {
+                    throw new IllegalArgumentException("duplicate shape id: " + node.id().value());
                 }
             }
             Set<EdgeId> edgeIds = new HashSet<>();
@@ -320,18 +323,15 @@ public final class FixedRouteValidator {
      * 辺 1 本を検査する。診断は検査の順に並ぶ。線分は経路ごとに 1 回だけ作り、全図形で使い回す。
      * ERROR があっても止めず、独立した診断をすべて返す (有効な区間がないときだけ向きと侵入を作らない)。
      */
-    private static List<Diagnostic> check(String diagramId, FixedEdge edge, List<? extends RoutingShape> shapes,
-            Map<NodeId, Node> nodesById, Map<NodeId, Rect> forbiddenByNodeId,
-            List<RouteConstraints.ForbiddenArea> areas) {
+    private static List<Diagnostic> check(String diagramId, FixedEdge edge, Map<NodeId, Node> nodesById,
+            Map<NodeId, Rect> forbiddenByNodeId, List<RouteConstraints.ForbiddenArea> areas) {
         List<Diagnostic> found = new ArrayList<>();
         Polyline route = edge.route();
         List<Segment> segments = route.segments();
 
         // 1. 接続先の解決、2. 指定辺上 (解決済みの辺と明示方向)
-        FixedEndChecker.EndState source = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.SOURCE, shapes,
-                nodesById, found);
-        FixedEndChecker.EndState target = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.TARGET, shapes,
-                nodesById, found);
+        FixedEndChecker.EndState source = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.SOURCE, nodesById, found);
+        FixedEndChecker.EndState target = FixedEndChecker.resolveAndLocate(diagramId, edge, EdgeEnd.TARGET, nodesById, found);
         // 3. 始点・終点の一致
         FixedEndChecker.checkMatch(diagramId, edge, EdgeEnd.SOURCE, route.start(), found);
         FixedEndChecker.checkMatch(diagramId, edge, EdgeEnd.TARGET, route.end(), found);

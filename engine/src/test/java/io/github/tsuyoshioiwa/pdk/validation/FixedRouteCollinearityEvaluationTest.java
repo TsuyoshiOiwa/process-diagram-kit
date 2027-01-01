@@ -34,8 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FixedRouteCollinearityEvaluationTest {
 
     private static final String DIAGRAM = "D1";
-    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
-    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
+    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4, true);
+    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4, true);
     private static final Endpoint P = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint Q = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 
@@ -84,7 +84,7 @@ class FixedRouteCollinearityEvaluationTest {
         assertFalse(either(f03.segments().get(0), f03.segments().get(1)), "F03 第 1・第 2 区間");
 
         // 小数座標の同一直線。変位 (0.2, -0.2) と (0.6, -0.6) は倍精度で正確でないが、どちらも同一直線
-        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100.1, 60), 4);
+        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100.1, 60), 4, true);
         Endpoint p = new Endpoint(new NodeId("A"), new Point(100.1, 110.2), Side.EAST);
         Polyline decimal = route("100.1,110.2 100.3,110.0 100.9,109.4 110.9,99.4 400,110");
         Segment d1 = decimal.segments().get(0);
@@ -111,8 +111,8 @@ class FixedRouteCollinearityEvaluationTest {
         assertTrue(both(decimalShifted.segments().get(0), decimalShifted.segments().get(1)), "平行移動した小数");
 
         // 拡大 (×10)。本体・余白・接続点も 10 倍にする
-        Node a10 = new Node(new NodeId("A"), new Rect(0, 800, 1000, 600), 40);
-        Node b10 = new Node(new NodeId("B"), new Rect(4000, 800, 1000, 600), 40);
+        Node a10 = new Node(new NodeId("A"), new Rect(0, 800, 1000, 600), 40, true);
+        Node b10 = new Node(new NodeId("B"), new Rect(4000, 800, 1000, 600), 40, true);
         Endpoint p10 = new Endpoint(new NodeId("A"), new Point(1000, 1100), Side.EAST);
         Endpoint q10 = new Endpoint(new NodeId("B"), new Point(4000, 1100), Side.WEST);
         Polyline scaled = route("1000,1100 1020,1100 1060,1100.00000002 4000,1100");
@@ -122,8 +122,8 @@ class FixedRouteCollinearityEvaluationTest {
         assertEquals(List.of(), validate(List.of(a10, b10), scaledEdge).diagnostics(), "現行は診断なし");
 
         // 縮小 (÷10)。本体 [0, 8, 10, 6]、余白 0.4。現行も比較版も同じ結論 (角度は不変)
-        Node a01 = new Node(new NodeId("A"), new Rect(0, 8, 10, 6), 0.4);
-        Node b01 = new Node(new NodeId("B"), new Rect(40, 8, 10, 6), 0.4);
+        Node a01 = new Node(new NodeId("A"), new Rect(0, 8, 10, 6), 0.4, true);
+        Node b01 = new Node(new NodeId("B"), new Rect(40, 8, 10, 6), 0.4, true);
         Endpoint p01 = new Endpoint(new NodeId("A"), new Point(10, 11), Side.EAST);
         Endpoint q01 = new Endpoint(new NodeId("B"), new Point(40, 11), Side.WEST);
         Polyline shrunk = route("10,11 10.2,11 10.6,11.0000000002 40,11");
@@ -273,9 +273,9 @@ class FixedRouteCollinearityEvaluationTest {
     // ---- helpers ----
 
     /** レビューの再現 (短い区間)。A は始点の左 100 px に置き、始点 (base, 1100) を EAST 辺上にする。B は終点の WEST。余白 4。 */
-    private static List<io.github.tsuyoshioiwa.pdk.routing.RoutingShape> shortSegmentShapes(double base) {
-        return List.of(new Node(new NodeId("A"), new Rect(base - 100, 1070, 100, 60), 4),
-                new Node(new NodeId("B"), new Rect(base + 300, 1070, 100, 60), 4));
+    private static List<Node> shortSegmentShapes(double base) {
+        return List.of(new Node(new NodeId("A"), new Rect(base - 100, 1070, 100, 60), 4, true),
+                new Node(new NodeId("B"), new Rect(base + 300, 1070, 100, 60), 4, true));
     }
 
     /** レビューの再現 (短い区間)。傾き 1 の直線に 0.0001 px の区間を挟む。両端の方向を明示する。 */
@@ -326,9 +326,9 @@ class FixedRouteCollinearityEvaluationTest {
         return new FixedEdge(F1(), route, FixedEnd.explicit(P, Side.EAST), FixedEnd.explicit(P, Side.EAST));
     }
 
-    private static FixedRouteValidator.Result validate(List<io.github.tsuyoshioiwa.pdk.routing.RoutingShape> shapes,
+    private static FixedRouteValidator.Result validate(List<Node> nodes,
             FixedEdge... edges) {
-        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, shapes, List.of(edges)));
+        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, nodes, List.of(edges)));
     }
 
     private static List<DiagnosticCode> codes(FixedRouteValidator.Result result) {

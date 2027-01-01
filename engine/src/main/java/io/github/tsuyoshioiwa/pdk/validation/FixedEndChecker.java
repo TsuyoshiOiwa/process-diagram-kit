@@ -7,8 +7,6 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,10 +50,10 @@ final class FixedEndChecker {
 
     /**
      * 接続先を解決し、指定辺上にあることを確認する。検査の順は「接続先の解決」→「辺上の判定」。
+     * 通過可否 ({@link Node#obstacle()}) は接続可否に影響しない (ADR-0020 決定3)。
      *
      * <ol>
-     *   <li>{@code nodesById} になければ、図形の一覧に同じ ID の {@link Obstacle} があるかで
-     *       {@code FIXED_END_NOT_CONNECTABLE} と {@code FIXED_END_UNRESOLVED} を分ける。辺上の判定はしない。</li>
+     *   <li>{@code nodesById} になければ {@code FIXED_END_UNRESOLVED}。辺上の判定はしない。</li>
      *   <li>解決済みの辺 ({@link Endpoint#side()}) で {@link Endpoint#isOnEdge(Rect)} (本体矩形)。明示方向が
      *       解決済みの辺と違えば、明示方向の {@link Endpoint} でも検査する。</li>
      *   <li>不成立の辺があれば {@code FIXED_END_OFF_EDGE} を 1 件返す (文言は {@link #offEdge})。</li>
@@ -64,23 +62,18 @@ final class FixedEndChecker {
      * @param diagramId 図の ID
      * @param edge      検査中の辺
      * @param end       どちらの端か
-     * @param shapes    図形の一覧 ({@link Obstacle} の判定に使う)
-     * @param nodesById {@link Node} を ID で引ける表
+     * @param nodesById 全 {@link Node} を ID で引ける表
      * @param found     診断を追加するリスト
      * @return 端の解決結果
      */
-    static EndState resolveAndLocate(String diagramId, FixedEdge edge, EdgeEnd end,
-            List<? extends RoutingShape> shapes, Map<NodeId, Node> nodesById, List<Diagnostic> found) {
+    static EndState resolveAndLocate(String diagramId, FixedEdge edge, EdgeEnd end, Map<NodeId, Node> nodesById,
+            List<Diagnostic> found) {
         FixedEnd fixedEnd = end == EdgeEnd.SOURCE ? edge.source() : edge.target();
         Endpoint endpoint = fixedEnd.endpoint();
         NodeId nodeId = endpoint.nodeId();
         Node node = nodesById.get(nodeId);
         if (node == null) {
-            boolean notConnectable = shapes.stream()
-                    .anyMatch(s -> s instanceof Obstacle && s.diagnosticId().equals(nodeId.value()));
-            found.add(notConnectable
-                    ? notConnectable(diagramId, edge.edgeId(), end, nodeId)
-                    : unresolved(diagramId, edge.edgeId(), end, nodeId));
+            found.add(unresolved(diagramId, edge.edgeId(), end, nodeId));
             return EndState.unresolved(end, fixedEnd);
         }
         // 解決済みの辺は必須。明示方向が違えば明示方向の辺も必須 (元の Endpoint は書き換えない)
@@ -148,13 +141,6 @@ final class FixedEndChecker {
         return Diagnostic.of(DiagnosticCode.FIXED_END_UNRESOLVED, diagramId, edgeId, Optional.of(end),
                 List.of(nodeId.value()), "辺 " + edgeId.value() + " の" + label + "のノード " + nodeId.value()
                         + " が接続可能な図形にない");
-    }
-
-    private static Diagnostic notConnectable(String diagramId, EdgeId edgeId, EdgeEnd end, NodeId nodeId) {
-        String label = end == EdgeEnd.SOURCE ? "接続元" : "接続先";
-        return Diagnostic.of(DiagnosticCode.FIXED_END_NOT_CONNECTABLE, diagramId, edgeId, Optional.of(end),
-                List.of(nodeId.value()), "辺 " + edgeId.value() + " の" + label + "の要素 " + nodeId.value()
-                        + " は接続点を持てない要素 (接続できない禁止領域) を指している");
     }
 
     /**

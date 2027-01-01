@@ -99,9 +99,19 @@ enum ThroughDirection {
      * 水平に通過する点 (ピン WEST / EAST) は幅 0 × 高さ 1、垂直に通過する点 (ピン NORTH / SOUTH) は幅 1 × 高さ 0。
      */
     static Rect lineBody(Point via, ThroughDirection direction) {
-        return direction.horizontalPins()
-                ? new Rect(via.x(), via.y() - LINE_EXTENT / 2, 0, LINE_EXTENT)
-                : new Rect(via.x() - LINE_EXTENT / 2, via.y(), LINE_EXTENT, 0);
+        // 到着側と出発側は向かい合うので、到着側の辺だけで縦線か横線かが決まる
+        return lineBody(via, direction.arrival);
+    }
+
+    /**
+     * ピンの辺が {@code pinSide} だけである点 {@code center} の線状仮想要素の本体 (中心を {@code center} に一致させる)。
+     * 東西のピンは幅 0 × 高さ 1 の縦線、南北のピンは幅 1 × 高さ 0 の横線になる。
+     * 通過可能なノードの接続点の仮想要素 ({@link EndpointDummy}) が使う。
+     */
+    static Rect lineBody(Point center, Side pinSide) {
+        return pinSide == Side.WEST || pinSide == Side.EAST
+                ? new Rect(center.x(), center.y() - LINE_EXTENT / 2, 0, LINE_EXTENT)
+                : new Rect(center.x() - LINE_EXTENT / 2, center.y(), LINE_EXTENT, 0);
     }
 
     /**

@@ -9,7 +9,6 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
@@ -17,7 +16,6 @@ import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaOrderChecker.HitKind;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.graph.ElkEdge;
@@ -256,7 +254,7 @@ final class ViaCandidateA {
         /** 起動前検査。仮想要素の寸法とポート方向の組合せが方式の対象外 (ピンが NaN になり server が異常終了する)。 */
         UNSUPPORTED_DUMMY,
         /**
-         * 起動前検査 (09c-1)。元の辺の始点・終点が元の図形に解決できない。未定義の ID、接続できない禁止領域への参照、
+         * 起動前検査 (09c-1)。元の辺の始点・終点が元の図形に解決できない。未定義の ID、
          * 本体の辺上にない接続点 ({@link EndpointProblem})。現行ルーターのエッジ単位の {@code INVALID_ENDPOINT} に相当する。
          * 仮想ノードを加える前に判定するので、仮想要素が未定義の参照の受け先になることはない。
          */
@@ -294,15 +292,14 @@ final class ViaCandidateA {
     }
 
     /**
-     * 元の辺の端点が元の図形に解決できない原因 (09c-1)。{@code EndpointValidator} の理由を 3 つに分ける。
-     * 要素の種類の指定の誤り (NOT_CONNECTABLE)、図の指定か application の実装の誤り (UNDEFINED)、座標か向きの指定の誤り
-     * (OFF_EDGE) で、直し方が違うので混ぜない。
+     * 元の辺の端点が元の図形に解決できない原因 (09c-1)。{@code EndpointValidator} の理由を 2 つに分ける。
+     * 図の指定か application の実装の誤り (UNDEFINED)、座標か向きの指定の誤り (OFF_EDGE) で、直し方が違うので混ぜない。
+     * 09c-1 当時の 3 つ目 (NOT_CONNECTABLE、接続できない禁止領域への参照) は、どのノードも接続先になれるようになって
+     * (ADR-0020 決定1・3) 発生しなくなった。
      */
     enum EndpointProblem {
-        /** 接続点を持てる図形にも禁止領域にもない ID を指している。 */
+        /** 元の図形にない ID を指している。 */
         UNDEFINED,
-        /** 接続できない禁止領域 ({@link Obstacle}) の ID を指している。 */
-        NOT_CONNECTABLE,
         /** ノードはあるが、接続点がそのノードの本体の指定辺上にない (位置か向きの不整合)。 */
         OFF_EDGE
     }
@@ -438,12 +435,12 @@ final class ViaCandidateA {
      * 優先する (現行ルーターも端点を先に検査する)。内部で生成した端点 (仮想要素のポート) はここでは検査しない。
      * 展開後の図形で現行ルーターが検査する。
      */
-    static Plan plan(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+    static Plan plan(List<Node> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
             Options options, Set<EdgeId> rejected) {
         IdIssuer issuer = new IdIssuer();
-        for (RoutingShape shape : originalShapes) {
-            if (!issuer.reserve(shape.diagnosticId())) {
-                throw new IllegalArgumentException("duplicate shape id: " + shape.diagnosticId());
+        for (Node node : originalShapes) {
+            if (!issuer.reserve(node.id().value())) {
+                throw new IllegalArgumentException("duplicate shape id: " + node.id().value());
             }
         }
         for (Input input : inputs) {
@@ -467,16 +464,14 @@ final class ViaCandidateA {
         // 元の図形だけの索引で端点を検査する (09c-1)。仮想要素はまだない。全入力 (rejected の辺も含む) を検査する。
         // 端点が解決しないことの方が基本的な不成立なので、起動前検査 (必須点・仮想要素) より優先する (run が反映する)
         Map<NodeId, Node> nodesById = new LinkedHashMap<>();
-        for (RoutingShape shape : originalShapes) {
-            if (shape instanceof Node node) {
-                nodesById.put(node.id(), node);
-            }
+        for (Node node : originalShapes) {
+            nodesById.put(node.id(), node);
         }
         List<EndpointRejection> endpointRejections = new ArrayList<>();
         for (Input input : inputs) {
             List<Endpoint> endpoints = endpointsOf(input);
             for (int e = 0; e < endpoints.size(); e++) {
-                endpointProblem(input.edgeId(), e == 0, endpoints.get(e), nodesById, originalShapes)
+                endpointProblem(input.edgeId(), e == 0, endpoints.get(e), nodesById)
                         .ifPresent(endpointRejections::add);
             }
         }
@@ -510,7 +505,7 @@ final class ViaCandidateA {
                 dummyIds.put(new DummyKey(edgeId, i), dummyNodeIds[i]);
                 Point point = edge.viaPoints().get(i);
                 DummyShape dummy = spec.dummyAt(i, options.dummy());
-                dummies.add(new Node(dummyNodeIds[i], body(dummy, point), options.dummyMargin()));
+                dummies.add(new Node(dummyNodeIds[i], body(dummy, point), options.dummyMargin(), true));
             }
             List<Segment> segments = new ArrayList<>();
             for (int k = 0; k <= edge.viaPoints().size(); k++) {
@@ -545,31 +540,24 @@ final class ViaCandidateA {
 
     /**
      * 元の辺の端点を元の図形だけで検査する (09c-1)。既存の端点検査 ({@code EndpointValidator.validate}) を再利用する。
-     * 索引 {@code nodesById} は元の図形の {@link Node} だけなので、仮想ノードや展開後の図形は含まれない。
+     * 索引 {@code nodesById} は元の図形だけなので、仮想ノードや展開後の図形は含まれない。
      * そのため、元の図形にない ID への参照が、同名・同位置の仮想ノードに接続されて通ることはない。
      *
-     * @param edgeId         元の辺 ID
-     * @param source         始点なら true、終点なら false
-     * @param endpoint       検査する端点
-     * @param nodesById      元の図形の接続点を持てる図形を ID で引いたもの
-     * @param originalShapes 元の図形。ノードが見つからないときに、接続できない禁止領域を指しているかの確認にだけ使う
+     * @param edgeId    元の辺 ID
+     * @param source    始点なら true、終点なら false
+     * @param endpoint  検査する端点
+     * @param nodesById 元の図形 (全ノード) を ID で引いたもの
      * @return 不正な場合だけ、元の辺 ID・端点・原因・理由。正しい場合は空
      */
     static Optional<EndpointRejection> endpointProblem(EdgeId edgeId, boolean source, Endpoint endpoint,
-            Map<NodeId, Node> nodesById, List<? extends RoutingShape> originalShapes) {
-        Optional<String> reason = EndpointValidator.validate(endpoint, nodesById, originalShapes);
+            Map<NodeId, Node> nodesById) {
+        Optional<String> reason = EndpointValidator.validate(endpoint, nodesById);
         if (reason.isEmpty()) {
             return Optional.empty();
         }
-        EndpointProblem problem;
-        if (nodesById.containsKey(endpoint.nodeId())) {
-            problem = EndpointProblem.OFF_EDGE;
-        } else if (originalShapes.stream().anyMatch(shape -> shape instanceof Obstacle obstacle
-                && obstacle.diagnosticId().equals(endpoint.nodeId().value()))) {
-            problem = EndpointProblem.NOT_CONNECTABLE;
-        } else {
-            problem = EndpointProblem.UNDEFINED;
-        }
+        EndpointProblem problem = nodesById.containsKey(endpoint.nodeId())
+                ? EndpointProblem.OFF_EDGE
+                : EndpointProblem.UNDEFINED;
         return Optional.of(new EndpointRejection(edgeId, source, endpoint, problem, reason.get()));
     }
 
@@ -626,14 +614,15 @@ final class ViaCandidateA {
      *                   重複で拒否したときは呼び出しが例外で終わるので、ここでは空にならない
      * @param requests   ルーターに渡した要求。仮想要素と区間を含む内部のグラフ (09a-7 の確認用)
      */
-    record RunResult(Options options, List<? extends RoutingShape> originalShapes, List<Input> inputs,
+    record RunResult(Options options, List<Node> originalShapes, List<Input> inputs,
             List<ViaSpec> viaSpecs, List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, List<EdgeReport> viaEdges,
             List<RouteResult> autoResults, List<ItemResult> results, RoutingResult graphResult, int processStarts,
             double buffer, long nanos, List<String> notes, List<RoutingRequest> requests, Plan plan) {
 
-        /** 元の図形だけから計算した探索用バッファ。仮想要素が B を変えたかの比較用。 */
+        /** 元の図形と送った辺だけから計算した探索用バッファ。仮想要素が B を変えたかの比較用。 */
         double bufferOfOriginalShapes() {
-            return ElkGraphMapper.shapeBufferDistance(originalShapes);
+            return requests.isEmpty() ? Double.NaN
+                    : ElkGraphMapper.shapeBufferDistance(originalShapes, requests.get(0).edges());
         }
 
         List<EdgeReport> okEdges() {
@@ -671,7 +660,7 @@ final class ViaCandidateA {
      *
      * @see #runOrdered(List, List, List, Options, Duration)
      */
-    static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
+    static RunResult run(List<Node> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, Options options, Duration timeout) {
         return run(originalShapes, viaSpecs, autoEdges, List.of(), options, timeout);
     }
@@ -687,7 +676,7 @@ final class ViaCandidateA {
      * @param options        仮想要素の形状・余白・モード・起動前検査
      * @param timeout        プロセス期限
      */
-    static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
+    static RunResult run(List<Node> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout) {
         return runOrdered(originalShapes, toInputs(viaSpecs, autoEdges), fixedRoutes, options, timeout);
     }
@@ -696,7 +685,7 @@ final class ViaCandidateA {
      * 候補 A を実行する。VIA を先頭に、AUTO を後に並べた入力列として扱う。{@code decorator} で ELK の呼び出しを
      * 挟む (09a-7 の模擬応答。区間の欠落、プロセス異常、タイムアウト)。
      */
-    static RunResult run(List<? extends RoutingShape> originalShapes, List<ViaSpec> viaSpecs,
+    static RunResult run(List<Node> originalShapes, List<ViaSpec> viaSpecs,
             List<RouteRequest> autoEdges, List<FixedRoute> fixedRoutes, Options options, Duration timeout,
             UnaryOperator<ElkLayoutInvoker> decorator) {
         return runOrdered(originalShapes, toInputs(viaSpecs, autoEdges), fixedRoutes, options, timeout, decorator);
@@ -723,7 +712,7 @@ final class ViaCandidateA {
      * @param options        仮想要素の形状・余白・モード・起動前検査
      * @param timeout        プロセス期限
      */
-    static RunResult runOrdered(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+    static RunResult runOrdered(List<Node> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
             Options options, Duration timeout) {
         return runOrdered(originalShapes, inputs, fixedRoutes, options, timeout, UnaryOperator.identity());
     }
@@ -733,12 +722,12 @@ final class ViaCandidateA {
      * プロセス異常、タイムアウト)。引数は ELK のグラフを取っておく記録用の invoker で、戻り値の invoker が
      * ルーターに渡される。
      */
-    static RunResult runOrdered(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+    static RunResult runOrdered(List<Node> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
             Options options, Duration timeout, UnaryOperator<ElkLayoutInvoker> decorator) {
         return run(originalShapes, inputs, fixedRoutes, options, timeout, decorator);
     }
 
-    private static RunResult run(List<? extends RoutingShape> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
+    private static RunResult run(List<Node> originalShapes, List<Input> inputs, List<FixedRoute> fixedRoutes,
             Options options, Duration timeout, UnaryOperator<ElkLayoutInvoker> decorator) {
         Objects.requireNonNull(originalShapes, "originalShapes");
         Objects.requireNonNull(decorator, "decorator");
@@ -797,7 +786,7 @@ final class ViaCandidateA {
         List<RouteRequest> routableAutos = autoEdges.stream().filter(auto -> !rejected.containsKey(auto.edgeId())).toList();
         Map<EdgeId, List<Segment>> segmentsByEdge = plan.segmentsByEdge();
 
-        List<RoutingShape> shapes = new ArrayList<>(originalShapes);
+        List<Node> shapes = new ArrayList<>(originalShapes);
         shapes.addAll(plan.dummies());
 
         // 3. 配線する。GRAPH は 1 回、INDEPENDENT は辺ごとに 1 回 (要求ごとに新規プロセス)。
@@ -939,7 +928,7 @@ final class ViaCandidateA {
      * 起動前検査 (09a)。プロセスを起動する前に判別できる不成立を辺単位で返す。なければ空。
      * 仮想要素だけに適用し、実ノードのポートの規則は変えない。
      */
-    static Optional<Outcome> preflight(ViaSpec spec, DummyShape defaultDummy, List<? extends RoutingShape> originalShapes) {
+    static Optional<Outcome> preflight(ViaSpec spec, DummyShape defaultDummy, List<Node> originalShapes) {
         ViaEdge edge = spec.edge();
         for (int i = 0; i < edge.viaPoints().size(); i++) {
             DummyShape dummy = spec.dummyAt(i, defaultDummy);
@@ -1170,10 +1159,11 @@ final class ViaCandidateA {
         return String.join(" / ", parts);
     }
 
-    private static List<RoutingShape> originalShapesOf(List<RouteConstraints.ForbiddenArea> areas) {
-        List<RoutingShape> shapes = new ArrayList<>(areas.size());
+    /** 禁止領域の表から、禁止領域を持つ元の図形 (true のノード) だけを取り出す。 */
+    private static List<Node> originalShapesOf(List<RouteConstraints.ForbiddenArea> areas) {
+        List<Node> shapes = new ArrayList<>(areas.size());
         for (RouteConstraints.ForbiddenArea area : areas) {
-            shapes.add(area.shape());
+            shapes.add(area.node());
         }
         return shapes;
     }
@@ -1183,19 +1173,19 @@ final class ViaCandidateA {
      * その点を通る経路は PDK の制約を満たせない (境界上は許容)。両端のノードの帯は出口規則で決まるので、ここでは
      * 判定しない (V07 の (102,110) は帯の中でも直進すれば通過できる)。
      */
-    static Optional<String> inputContradiction(ViaEdge edge, List<? extends RoutingShape> shapes) {
-        for (RoutingShape shape : shapes) {
-            boolean own = shape instanceof Node node
-                    && (node.id().equals(edge.source().nodeId()) || node.id().equals(edge.target().nodeId()));
-            if (own) {
+    static Optional<String> inputContradiction(ViaEdge edge, List<Node> shapes) {
+        for (Node node : shapes) {
+            boolean own = node.id().equals(edge.source().nodeId()) || node.id().equals(edge.target().nodeId());
+            // 通過可能 (false) の図形は禁止領域を持たない (ADR-0020 決定3)。09 の試作ではすべて true だった
+            if (own || !node.obstacle()) {
                 continue;
             }
-            Rect forbidden = shape.forbidden();
+            Rect forbidden = node.forbidden();
             for (int i = 0; i < edge.viaPoints().size(); i++) {
                 Point via = edge.viaPoints().get(i);
                 if (via.x() > forbidden.x() && via.x() < forbidden.right()
                         && via.y() > forbidden.y() && via.y() < forbidden.bottom()) {
-                    return Optional.of("必須点 " + i + " " + via + " が図形 " + shape.diagnosticId()
+                    return Optional.of("必須点 " + i + " " + via + " が図形 " + node.id().value()
                             + " の禁止領域 " + forbidden + " の内部にある");
                 }
             }

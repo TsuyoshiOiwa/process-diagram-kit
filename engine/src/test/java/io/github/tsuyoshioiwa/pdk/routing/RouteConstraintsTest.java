@@ -19,17 +19,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>座標系は左上原点。A は [0, 80, 100, 60] (右端 100、接続点 (100, 110) EAST)、B は [400, 80, 100, 60]
  * (左端 400、接続点 (400, 110) WEST)。余白 4 の禁止領域は A が [-4, 76, 108, 68]、B が [396, 76, 108, 68]。
+ * 図形はすべて true (通過禁止)。true / false の切り替えは「通過可否」の節。
  */
 class RouteConstraintsTest {
 
     private static final Rect A_BODY = new Rect(0, 80, 100, 60);
     private static final Rect B_BODY = new Rect(400, 80, 100, 60);
     /** 余白 4 の A・B。 */
-    private static final Node A4 = new Node(new NodeId("A"), A_BODY, 4);
-    private static final Node B4 = new Node(new NodeId("B"), B_BODY, 4);
+    private static final Node A4 = new Node(new NodeId("A"), A_BODY, 4, true);
+    private static final Node B4 = new Node(new NodeId("B"), B_BODY, 4, true);
     /** 余白 0 の A・B。 */
-    private static final Node A0 = new Node(new NodeId("A"), A_BODY, 0);
-    private static final Node B0 = new Node(new NodeId("B"), B_BODY, 0);
+    private static final Node A0 = new Node(new NodeId("A"), A_BODY, 0, true);
+    private static final Node B0 = new Node(new NodeId("B"), B_BODY, 0, true);
     private static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
     private static final RouteConstraints.DirectionViolation SOURCE_NORTH =
@@ -105,7 +106,7 @@ class RouteConstraintsTest {
     void 実プロセスが返した正常な経路は出口区間を誤検出しない() {
         // 余白込み矩形をそのまま検証に使うと LEGIT も [A, B] になった (A-06)
         assertViolations(List.of(A4, B4), LEGIT, List.of(), List.of());
-        assertViolations(List.of(A4, B4, RoutingFixtures.LABEL), LEGIT, List.of(), List.of());
+        assertViolations(List.of(A4, B4, RoutingFixtures.ANNOTATION), LEGIT, List.of(), List.of());
     }
 
     @Test
@@ -187,7 +188,7 @@ class RouteConstraintsTest {
     @Test
     void 余白が重なった対向ポートの直接接続は両端の出口規則を独立に評価して許容する() {
         // B を [102, 80, 100, 60] に置く。A の禁止領域の右端 104 と B の禁止領域の左端 98 が 6px 重なる
-        Node bNear = new Node(new NodeId("B"), new Rect(102, 80, 100, 60), 4);
+        Node bNear = new Node(new NodeId("B"), new Rect(102, 80, 100, 60), 4, true);
         RouteRequest edge = new RouteRequest(new EdgeId("F1"), A_EAST,
                 new Endpoint(new NodeId("B"), new Point(102, 110), Side.WEST));
 
@@ -205,8 +206,8 @@ class RouteConstraintsTest {
     void 第三者の辺が帯を横切るとその図形を検出する() {
         // D [82, 0, 40, 40] の SOUTH (102, 40) から E [82, 180, 40, 40] の NORTH (102, 180) への直線。
         // x = 102 は A の右の帯 (100 < x < 104) を縦断する
-        Node d = new Node(new NodeId("D"), new Rect(82, 0, 40, 40), 0);
-        Node e = new Node(new NodeId("E"), new Rect(82, 180, 40, 40), 0);
+        Node d = new Node(new NodeId("D"), new Rect(82, 0, 40, 40), 0, true);
+        Node e = new Node(new NodeId("E"), new Rect(82, 180, 40, 40), 0, true);
         RouteRequest thirdParty = new RouteRequest(new EdgeId("F2"),
                 new Endpoint(new NodeId("D"), new Point(102, 40), Side.SOUTH),
                 new Endpoint(new NodeId("E"), new Point(102, 180), Side.NORTH));
@@ -253,19 +254,102 @@ class RouteConstraintsTest {
     }
 
     @Test
-    void 禁止領域は図形の入力順で各図形について一度だけ作る() {
+    void 禁止領域はtrueの図形だけを図形の入力順で各図形について一度だけ作る() {
         List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(
-                List.of(A4, RoutingFixtures.LABEL, B4));
+                List.of(A4, RoutingFixtures.ANNOTATION, B4));
 
-        assertEquals(List.of("A", "GTW-001002.label", "B"),
+        assertEquals(List.of("A", "NOTE-001003", "B"),
                 areas.stream().map(RouteConstraints.ForbiddenArea::diagnosticId).toList());
         assertEquals(new Rect(-4, 76, 108, 68), areas.get(0).forbidden());
-        assertEquals(RoutingFixtures.LABEL_BOUNDS, areas.get(1).forbidden());
+        assertEquals(RoutingFixtures.ANNOTATION_BOUNDS, areas.get(1).forbidden());
         assertEquals(new Rect(396, 76, 108, 68), areas.get(2).forbidden());
-        assertEquals(A4, areas.get(0).shape());
+        assertEquals(A4, areas.get(0).node());
         assertThrows(UnsupportedOperationException.class, () -> areas.clear());
         assertThrows(NullPointerException.class,
                 () -> new RouteConstraints.ForbiddenArea(null, new Rect(0, 0, 1, 1)));
+    }
+
+    // ---- 通過可否 (ADR-0020 決定1・3)。同じ矩形を true / false で切り替えると、禁止領域の有無だけが変わる ----
+
+    /** 注釈と同じ矩形 [190, 94, 120, 32]。{@code obstacle} だけが違う。 */
+    private static Node annotation(boolean obstacle) {
+        return new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, obstacle);
+    }
+
+    @Test
+    void falseの図形は余白にかかわらず禁止領域を作らない() {
+        List<RouteConstraints.ForbiddenArea> areas = RouteConstraints.forbiddenAreas(
+                List.of(A4, annotation(false), B4, new Node(new NodeId("POOL"), new Rect(-50, 0, 600, 400), 40, false)));
+
+        assertEquals(List.of("A", "B"), areas.stream().map(RouteConstraints.ForbiddenArea::diagnosticId).toList(),
+                "false の図形は余白 4 でも 40 でも入らない");
+        assertEquals(A4, areas.get(0).node());
+        assertEquals(new Rect(-4, 76, 108, 68), areas.get(0).forbidden());
+        assertTrue(RouteConstraints.forbiddenAreas(List.of(annotation(false))).isEmpty());
+    }
+
+    @Test
+    void 同じ矩形をtrueからfalseに切り替えると第三者の図形への侵入だけが消える() {
+        // A (余白 0) の EAST (100,110) から B (余白 0) の WEST (400,110) への直線。注釈 [190, 94, 120, 32] の本体を横切る。
+        // 注釈はこの辺の接続ノードではないので出口規則の許容はない
+        RouteRequest f1 = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
+        Polyline straight = route("100,110 400,110");
+
+        RouteConstraints.Violations blocking = RouteConstraints.check(f1, straight,
+                RouteConstraints.forbiddenAreas(List.of(A0, B0, annotation(true))));
+        RouteConstraints.Violations passable = RouteConstraints.check(f1, straight,
+                RouteConstraints.forbiddenAreas(List.of(A0, B0, annotation(false))));
+
+        assertEquals(List.of("NOTE-001003"), blocking.crossedIds(), "true なら本体を横切るので侵入");
+        assertTrue(blocking.directions().isEmpty());
+        assertTrue(passable.isEmpty(), "false なら同じ経路が違反にならない: " + passable);
+    }
+
+    @Test
+    void falseの図形でも帯に触れる経路は侵入にならないがtrueなら余白の帯だけでも侵入になる() {
+        // y = 92 は注釈の本体 [190, 94, 120, 32] の外側で、余白 4 を含む禁止領域 [186, 90, 128, 40] の内側
+        Polyline throughMargin = route("100,110 143,110 143,92 357,92 357,110 400,110");
+
+        assertEquals(List.of("NOTE-001003"), RouteConstraints.check(new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST),
+                throughMargin, RouteConstraints.forbiddenAreas(List.of(A4, B4, annotation(true)))).crossedIds());
+        assertTrue(RouteConstraints.check(new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST),
+                throughMargin, RouteConstraints.forbiddenAreas(List.of(A4, B4, annotation(false)))).isEmpty());
+    }
+
+    @Test
+    void 接続ノードがfalseでも接続方向は検査し本体の通過と再侵入は検査しない() {
+        // A・B を false にする。HUGGING は EAST を指定したのに NORTH へ出るので、通過可否にかかわらず両端で向き違反。
+        // 余白 4 の帯の中を走るが、false なので A・B は侵入にならない
+        Node aPassable = new Node(new NodeId("A"), A_BODY, 4, false);
+        Node bPassable = new Node(new NodeId("B"), B_BODY, 4, false);
+        List<RouteConstraints.ForbiddenArea> none = RouteConstraints.forbiddenAreas(List.of(aPassable, bPassable));
+
+        assertTrue(none.isEmpty());
+        RouteConstraints.Violations hugging = RouteConstraints.check(
+                new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST), route(HUGGING), none);
+        assertEquals(List.of(SOURCE_NORTH, TARGET_SOUTH), hugging.directions(), "向きは false でも検査する");
+        assertEquals(List.of(), hugging.crossedIds(), "本体・余白の通過は false では検査しない");
+        // 本体の内部を通る逆走 (REVERSE) も、false なら侵入にならない。向き違反だけ
+        RouteConstraints.Violations reverse = RouteConstraints.check(
+                new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST), route(REVERSE), none);
+        assertEquals(List.of(), reverse.crossedIds());
+        assertEquals(List.of(SOURCE_NORTH, TARGET_SOUTH), reverse.directions());
+        // 経路が A・B の本体を抜ける直接接続 (出口規則が不要) は違反なし
+        assertTrue(RouteConstraints.check(new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST), route(LEGIT), none).isEmpty());
+    }
+
+    @Test
+    void 接続ノードがfalseで第三者がtrueなら第三者の出口規則は適用されず侵入になる() {
+        // A (false) から B (false) への辺が、true の注釈の禁止領域 [186, 90, 128, 40] の中で折れる。注釈はこの辺の
+        // 接続ノードではないので出口規則の許容はなく、A・B が false でも注釈は侵入になる
+        Polyline foldInside = route("100,110 250,110 250,100 300,100 300,110 400,110");
+        RouteConstraints.Violations found = RouteConstraints.check(new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST),
+                foldInside, RouteConstraints.forbiddenAreas(List.of(
+                        new Node(new NodeId("A"), A_BODY, 0, false), new Node(new NodeId("B"), B_BODY, 0, false),
+                        annotation(true))));
+
+        assertEquals(List.of("NOTE-001003"), found.crossedIds());
+        assertTrue(found.directions().isEmpty());
     }
 
     @Test
@@ -402,9 +486,8 @@ class RouteConstraintsTest {
     @Test
     void 有効な区間があれば重複点だけを違反にしない() {
         // 先頭・途中・末尾の重複点。余白 0 と 4 の両方で、有効な区間がある限り noEffectiveSegment にはしない
-        List<List<? extends RoutingShape>> cases = List.of(
-                List.<RoutingShape>of(A4, B4), List.<RoutingShape>of(A0, B0));
-        for (List<? extends RoutingShape> shapes : cases) {
+        List<List<Node>> cases = List.of(List.of(A4, B4), List.of(A0, B0));
+        for (List<Node> shapes : cases) {
             for (String points : List.of("100,110 100,110 150,110", "100,110 150,110 400,110 400,110",
                     "100,110 100,110 102,110 102,110 104,110 150,110")) {
                 RouteConstraints.Violations found = RouteConstraints.check(
@@ -485,7 +568,7 @@ class RouteConstraintsTest {
         return Polyline.of(parsed);
     }
 
-    private static void assertViolations(List<RoutingShape> shapes, String points, List<String> crossedIds,
+    private static void assertViolations(List<Node> shapes, String points, List<String> crossedIds,
             List<RouteConstraints.DirectionViolation> directions) {
         RouteRequest edge = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
         RouteConstraints.Violations found = RouteConstraints.check(edge, route(points),

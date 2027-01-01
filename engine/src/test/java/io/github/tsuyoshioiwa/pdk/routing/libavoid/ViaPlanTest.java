@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,8 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ViaPlanTest {
 
-    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
+    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0, true);
     private static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 
@@ -45,7 +46,7 @@ class ViaPlanTest {
     }
 
     private static RoutingRequest request(List<Node> extra, List<RouteRequest> edges, List<FixedRoute> fixed) {
-        List<io.github.tsuyoshioiwa.pdk.routing.RoutingShape> shapes = new ArrayList<>(List.of(A, B));
+        List<Node> shapes = new ArrayList<>(List.of(A, B));
         shapes.addAll(extra);
         return new RoutingRequest(shapes, edges, fixed);
     }
@@ -130,7 +131,7 @@ class ViaPlanTest {
     void 利用者のIDと衝突した生成物だけが決定的な別名になる_I03_I04() {
         // 図形 __via__V2#0 (利用者) と VIA V2 → 仮想要素は __via__V2#0~1。
         // AUTO 辺 V2#0 と V2#0~1 → 区間 0 の希望名 V2#0 は ~1 も使用済みなので ~2 (連番候補が使用済みなら飛ぶ)
-        Node userDummy = new Node(new NodeId("__via__V2#0"), new Rect(600, 600, 10, 10), 0);
+        Node userDummy = new Node(new NodeId("__via__V2#0"), new Rect(600, 600, 10, 10), 0, true);
         RouteRequest v2 = via("V2", new Point(250, 60));
         RouteRequest collision0 = auto("V2#0");
         RouteRequest collision1 = auto("V2#0~1");
@@ -231,8 +232,8 @@ class ViaPlanTest {
     @Test
     void 垂直通過は幅1x高さ0の横線でピンはNORTH_SOUTH() {
         // T の SOUTH (50,100) → U の NORTH (50,400)、必須点 (50,250)。D = (0, 300) → N>S
-        Node t = new Node(new NodeId("T"), new Rect(0, 0, 100, 100), 0);
-        Node u = new Node(new NodeId("U"), new Rect(0, 400, 100, 100), 0);
+        Node t = new Node(new NodeId("T"), new Rect(0, 0, 100, 100), 0, true);
+        Node u = new Node(new NodeId("U"), new Rect(0, 400, 100, 100), 0, true);
         Endpoint tSouth = new Endpoint(new NodeId("T"), new Point(50, 100), Side.SOUTH);
         Endpoint uNorth = new Endpoint(new NodeId("U"), new Point(50, 400), Side.NORTH);
         RouteRequest v = new RouteRequest(new EdgeId("V"), tSouth, uNorth, List.of(new Point(50, 250)));
@@ -319,5 +320,93 @@ class ViaPlanTest {
         ViaPlan.Graph axis = plan.expand(List.of(v1, f1), plan.axisCandidates());
         assertEquals(Side.WEST, axis.segment(plan.segmentId(v1.edgeId(), 0)).request().target().side());
         assertEquals(Side.EAST, axis.segment(plan.segmentId(v1.edgeId(), 1)).request().source().side());
+    }
+
+    // ---- 通過可能なノード (obstacle が false) の接続点の仮想要素 (ADR-0020「影響と検証事項」) ----
+
+    private static final Node POOL = new Node(new NodeId("POOL-001001"), new Rect(0, 0, 600, 400), 0, false);
+    private static final Endpoint POOL_WEST = new Endpoint(new NodeId("POOL-001001"), new Point(0, 200), Side.WEST);
+    private static final Endpoint POOL_NORTH = new Endpoint(new NodeId("POOL-001001"), new Point(300, 0), Side.NORTH);
+
+    @Test
+    void 通過可能なノードを指す配線する辺の接続点にだけ仮想要素を発行し対応表で元の接続点に戻す() {
+        RouteRequest toPool = new RouteRequest(new EdgeId("F1"), A_EAST, POOL_WEST);
+        RouteRequest v2 = via("V2", new Point(250, 60));
+        RoutingRequest request = request(List.of(POOL), List.of(toPool, v2), List.of());
+
+        ViaPlan plan = ViaPlan.build(request, List.of(toPool, v2));
+
+        assertEquals(1, plan.endpointDummies().size(), "使う接続点 (POOL の WEST) に 1 つ。POOL は端点にならない辺はない");
+        EndpointDummy dummy = plan.endpointDummies().get(0);
+        assertEquals(new NodeId("__end__POOL-001001#WEST#0.0,200.0"), dummy.id(), "希望名は接続点 (ノード ID・向き・座標) から決まる");
+        assertEquals(POOL_WEST, dummy.endpoint());
+        assertEquals(new Rect(0, 199.5, 0, 1), dummy.body(), "東西のピンは幅 0 × 高さ 1 の縦線。中心が接続点");
+        assertEquals(new Endpoint(dummy.id(), new Point(0, 200), Side.WEST), dummy.pin(), "ピンは指定側 (WEST) だけ。座標は接続点");
+        assertEquals(Optional.of(POOL_WEST), plan.endpointOf(dummy.id()));
+        assertTrue(plan.endpointOf(new NodeId("A")).isEmpty(), "元の図形は対応表にない");
+        assertTrue(plan.endpointOf(plan.dummyId(new EdgeId("V2"), 0)).isEmpty(), "必須点の仮想要素とは別の対応表");
+        assertTrue(plan.dummyOf(dummy.id()).isEmpty(), "接続点の仮想要素は必須点の対応表にはない");
+        // VIA の表は従来どおり。配線する辺 (AUTO と VIA) から VIA だけを取り出す
+        assertEquals(List.of(v2), plan.viaEdges());
+        assertEquals(new NodeId("__via__V2#0"), plan.dummyId(new EdgeId("V2"), 0));
+        assertEquals(new EdgeId("V2#0"), plan.segmentId(new EdgeId("V2"), 0));
+        assertEquals(new EdgeId("V2#1"), plan.segmentId(new EdgeId("V2"), 1));
+
+        ViaPlan.Graph graph = plan.expand(List.of(toPool, v2), plan.axisCandidates());
+        assertEquals(plan.endpointDummies(), graph.endpointDummies(), "試行のグラフにそのまま渡す");
+        assertEquals(List.of("__via__V2#0"), graph.dummies().stream().map(d -> d.id().value()).toList(),
+                "必須点の仮想要素に接続点の仮想要素は数えない");
+        assertEquals(List.of(new EdgeId("F1"), new EdgeId("V2#0"), new EdgeId("V2#1")),
+                graph.edges().stream().map(RouteRequest::edgeId).toList(), "接続点の仮想要素は経路を分割しない");
+        assertEquals(toPool, graph.edges().get(0), "辺は元の Endpoint (POOL の ID) のまま。復元は元の EdgeId と座標で行う");
+    }
+
+    @Test
+    void 配線する辺に含まれない辺の接続点には仮想要素を作らない() {
+        // F1 (A → POOL) は起動前検査で拒否されるとする。配線する辺が AUTO の F2 だけなら仮想要素はない
+        RouteRequest toPool = new RouteRequest(new EdgeId("F1"), A_EAST, POOL_WEST);
+        RouteRequest f2 = auto("F2");
+        RoutingRequest request = request(List.of(POOL), List.of(toPool, f2), List.of());
+
+        ViaPlan plan = ViaPlan.build(request, List.of(f2));
+
+        assertTrue(plan.endpointDummies().isEmpty());
+        assertTrue(ViaPlan.build(request, List.of()).endpointDummies().isEmpty(), "全辺が拒否なら何もない");
+    }
+
+    @Test
+    void 同じ接続点は1つの仮想要素にまとめ向きが違えば別で並びは辺の入力順になる() {
+        RouteRequest f1 = new RouteRequest(new EdgeId("F1"), A_EAST, POOL_WEST);
+        RouteRequest f2 = new RouteRequest(new EdgeId("F2"), B_WEST, POOL_WEST);
+        RouteRequest f3 = new RouteRequest(new EdgeId("F3"), A_EAST, POOL_NORTH);
+
+        ViaPlan forward = ViaPlan.build(request(List.of(POOL), List.of(f1, f2, f3), List.of()), List.of(f1, f2, f3));
+        assertEquals(List.of("__end__POOL-001001#WEST#0.0,200.0", "__end__POOL-001001#NORTH#300.0,0.0"),
+                forward.endpointDummies().stream().map(d -> d.id().value()).toList(), "F1 と F2 は同じ接続点を 1 つにまとめる");
+        assertEquals(new Rect(299.5, 0, 1, 0), forward.endpointDummies().get(1).body(), "南北のピンは幅 1 × 高さ 0 の横線");
+
+        ViaPlan reversed = ViaPlan.build(request(List.of(POOL), List.of(f3, f2, f1), List.of()), List.of(f3, f2, f1));
+        assertEquals(List.of("__end__POOL-001001#NORTH#300.0,0.0", "__end__POOL-001001#WEST#0.0,200.0"),
+                reversed.endpointDummies().stream().map(d -> d.id().value()).toList());
+        // 並びは入力順でも、接続点 → 内部 ID の対応は同じ
+        assertEquals(forward.endpointOf(new NodeId("__end__POOL-001001#WEST#0.0,200.0")),
+                reversed.endpointOf(new NodeId("__end__POOL-001001#WEST#0.0,200.0")));
+        assertEquals(POOL_WEST, reversed.endpointOf(new NodeId("__end__POOL-001001#WEST#0.0,200.0")).orElseThrow());
+    }
+
+    @Test
+    void 利用者のノードIDが接続点の仮想要素の希望名と衝突したら別名になる() {
+        Node user = new Node(new NodeId("__end__POOL-001001#WEST#0.0,200.0"), new Rect(-600, 600, 10, 10), 0, true);
+        RouteRequest toPool = new RouteRequest(new EdgeId("F1"), A_EAST, POOL_WEST);
+        RouteRequest v2 = via("V2", new Point(250, 60));
+        RoutingRequest request = request(List.of(POOL, user), List.of(toPool, v2), List.of());
+
+        ViaPlan plan = ViaPlan.build(request, List.of(toPool, v2));
+
+        assertEquals(new NodeId("__end__POOL-001001#WEST#0.0,200.0~1"), plan.endpointDummies().get(0).id(), "~1 は空いている");
+        assertEquals(Optional.of(POOL_WEST), plan.endpointOf(new NodeId("__end__POOL-001001#WEST#0.0,200.0~1")));
+        assertEquals(new NodeId("__via__V2#0"), plan.dummyId(new EdgeId("V2"), 0), "必須点の仮想要素 (`__via__`) は別名にならない");
+        assertTrue(plan.endpointOf(new NodeId("__end__POOL-001001#WEST#0.0,200.0")).isEmpty(),
+                "希望名の ID は利用者のノードのままで、対応表にはない");
     }
 }

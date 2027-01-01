@@ -3,11 +3,11 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.EdgeRouter;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.options.LibavoidOptions;
 import org.eclipse.elk.alg.libavoid.server.LibavoidServerPool;
 import org.eclipse.elk.graph.ElkEdge;
@@ -43,6 +43,9 @@ import java.util.Optional;
  * 変換・起動・プロセスの破棄・ノード不変の確認・応答の形式 (欠落、重複、非有限、非直交) までを担い、失敗は
  * {@link GraphFailure} として構造化して返す。VIA の展開、復元、再検査、再探索、結果の組み立ては {@link ViaRouting} が
  * 行う (ADR-0012、ADR-0013)。内部 ID を理由の文字列に埋め込まず、対応表で元に戻してから文字列化する (ADR-0011 決定7)。
+ * 通過可能なノード ({@link Node#obstacle()} が false) の本体は探索用の矩形に渡さず、使う接続点にだけ仮想要素
+ * ({@link EndpointDummy}) を置く。Pool の外周への接続と、Pool の内部を横切る別の辺が同じグラフで配線できる
+ * (ADR-0020「影響と検証事項」)。
  *
  * <p>失敗の分類は {@link LibavoidFailureClassifier}、接続点の検証は {@link EndpointValidator} による。
  * グラフ全体の失敗では個別の結果を返さない (ADR-0002 決定5)。
@@ -152,22 +155,24 @@ public final class LibavoidEdgeRouter implements EdgeRouter, AutoCloseable {
      * 1 試行の起動 (プロトコル層)。グラフを ELK に渡して 1 回 {@code layout()} を呼び、応答の形式を検査する。
      * 辺ごとの意味の検証はしない。
      *
-     * <p>処理順 ({@code docs/design/engine/routing/libavoid.md}「routeLocked の処理順」)。
+     * <p>処理順 ({@code docs/design/engine/routing/libavoid.md}「launch の処理順」)。
      * <ol>
-     *   <li>ELK のグラフに変換し、{@code PROCESS_TIMEOUT} を設定する。</li>
+     *   <li>ELK のグラフに変換し、{@code PROCESS_TIMEOUT} を設定する。true のノードは本体 (端点にならないものは事前拡張)、
+     *       通過可能なノードの接続点は仮想要素、必須点は仮想要素にする。通過可能なノードの本体は登録しない。</li>
      *   <li>{@code layout()} を 1 回呼ぶ。{@code RuntimeException} は分類してグラフ全体の失敗にする。
      *       プロセスは試行 (起動) 単位で破棄する。</li>
      *   <li>配線の前後でノードとポートの位置・寸法を比べ、変わっていれば {@code PROTOCOL_ERROR}。</li>
      *   <li>辺の順に経路を読み出す。セクションがない、セクションが 2 つ以上、座標が有限でない、補正前または補正後の
-     *       点列が水平・垂直でないければ、グラフ全体の {@code PROTOCOL_ERROR} として返す (その時点で打ち切り)。</li>
+     *       点列が水平・垂直でなければ、グラフ全体の {@code PROTOCOL_ERROR} として返す (その時点で打ち切り)。</li>
      * </ol>
      *
-     * @param shapes 元の図形。探索用バッファはここだけから計算する
-     * @param graph  この試行で送る仮想要素と辺
+     * @param nodes  元の図形。探索用バッファはここだけから計算する
+     * @param graph  この試行で送る仮想要素 (通過可能なノードの接続点、必須点) と辺
      * @return 送った辺ごとの経路、または構造化したグラフ全体の失敗
      */
-    LaunchResult launch(List<? extends RoutingShape> shapes, ViaPlan.Graph graph) {
-        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(shapes, graph.dummies(), graph.edges(), COORDINATE_OFFSET);
+    LaunchResult launch(List<Node> nodes, ViaPlan.Graph graph) {
+        ElkGraphMapper.Mapped mapped = ElkGraphMapper.toElk(nodes, graph.endpointDummies(), graph.dummies(), graph.edges(),
+                COORDINATE_OFFSET);
         mapped.root().setProperty(LibavoidOptions.PROCESS_TIMEOUT, timeoutMillis());
 
         long start = System.nanoTime();

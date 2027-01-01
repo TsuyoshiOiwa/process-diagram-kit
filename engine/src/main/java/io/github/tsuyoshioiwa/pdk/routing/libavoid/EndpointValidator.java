@@ -5,11 +5,8 @@ import io.github.tsuyoshioiwa.pdk.geometry.Rect;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,10 +17,9 @@ import java.util.Optional;
  * <p>libavoid-server はポートを「ノードの指定した辺上の、相対位置」として解釈する。向きと座標が
  * 合っていない接続点を渡すと、黙って別の位置に接続されてしまう。そのためここで拒否する。
  *
- * <p>{@link Endpoint#nodeId()} が解決するのは接続点を持てる {@link Node} だけである (ADR-0006 決定1)。
- * 解決できない場合は、接続できない禁止領域 ({@link Obstacle}) を指しているのか、図形のどこにもない ID なのかを
- * 理由で区別する (前者は要素の種類の指定の誤り、後者は図の指定か application の実装の誤りである)。
- * 辺上の判定は {@link Endpoint#isOnEdge(Rect)} (本体。余白は含めない) に委譲する。
+ * <p>{@link Endpoint#nodeId()} は要求の全 {@link Node} に解決する (ADR-0020 決定1・3)。通過可否
+ * ({@link Node#obstacle()}) にかかわらず、ノードが見つかれば接続点がそのノードの本体の指定辺上にあることを
+ * 確認する。辺上の判定は {@link Endpoint#isOnEdge(Rect)} (本体。余白は含めない) に委譲する。
  */
 final class EndpointValidator {
 
@@ -35,20 +31,17 @@ final class EndpointValidator {
 
     /**
      * 接続点を検証する。ノードが見つかれば、接続点がそのノードの本体の {@link Endpoint#side()} の辺上にあるかを
-     * 確認する ({@link Endpoint#isOnEdge(Rect)}。許容誤差 {@link #TOLERANCE})。
+     * 確認する ({@link Endpoint#isOnEdge(Rect)}。許容誤差 {@link #TOLERANCE})。通過可否は判定に影響しない。
      *
      * @param endpoint  検証する接続点
-     * @param nodesById 接続点を持てる図形を ID で引いたもの ({@code RoutingRequest.nodesById()})
-     * @param shapes    要求の図形の一覧。ノードが見つからないときに、接続できない要素を指しているかどうかの
-     *                  確認にだけ使う
-     * @return 不正な場合だけその理由。理由には指定された要素IDを含む。正しい場合は空
+     * @param nodesById 要求の全ノードを ID で引いたもの ({@code RoutingRequest.nodesById()})
+     * @return 不正な場合だけその理由。理由には指定されたノード ID を含む。正しい場合は空
      */
-    static Optional<String> validate(Endpoint endpoint, Map<NodeId, Node> nodesById,
-            List<? extends RoutingShape> shapes) {
+    static Optional<String> validate(Endpoint endpoint, Map<NodeId, Node> nodesById) {
         NodeId nodeId = endpoint.nodeId();
         Node node = nodesById.get(nodeId);
         if (node == null) {
-            return Optional.of(unresolvedReason(nodeId, shapes));
+            return Optional.of("ノード " + nodeId.value() + " が接続可能な図形にない");
         }
         // 接続点は本体の辺上に置く。余白の外周 (forbidden()) ではない
         Rect body = node.body();
@@ -66,27 +59,15 @@ final class EndpointValidator {
      * 行うので、元の図形にない ID への参照が仮想要素の受け先になることはない)。
      *
      * @param edge      検証する辺
-     * @param nodesById 接続点を持てる図形を ID で引いたもの (元の図形だけ)
-     * @param shapes    元の図形
+     * @param nodesById 要求の全ノードを ID で引いたもの (元の図形だけ)
      * @return 不正な場合だけその理由。正しい場合は空
      */
-    static Optional<String> validateEdge(RouteRequest edge, Map<NodeId, Node> nodesById,
-            List<? extends RoutingShape> shapes) {
-        Optional<String> source = validate(edge.source(), nodesById, shapes);
-        Optional<String> target = validate(edge.target(), nodesById, shapes);
+    static Optional<String> validateEdge(RouteRequest edge, Map<NodeId, Node> nodesById) {
+        Optional<String> source = validate(edge.source(), nodesById);
+        Optional<String> target = validate(edge.target(), nodesById);
         if (source.isPresent() && target.isPresent()) {
             return Optional.of("接続元: " + source.get() + " / 接続先: " + target.get());
         }
         return source.isPresent() ? Optional.of("接続元: " + source.get()) : target.map(t -> "接続先: " + t);
-    }
-
-    /** 接続点を持てる図形の中に ID がないときの理由。接続できない禁止領域の ID か、どこにもない ID かを区別する。 */
-    private static String unresolvedReason(NodeId nodeId, List<? extends RoutingShape> shapes) {
-        for (RoutingShape shape : shapes) {
-            if (shape instanceof Obstacle && shape.diagnosticId().equals(nodeId.value())) {
-                return "要素 " + nodeId.value() + " は接続点を持てない要素 (接続できない禁止領域) を指している";
-            }
-        }
-        return "ノード " + nodeId.value() + " が接続可能な図形にない";
     }
 }

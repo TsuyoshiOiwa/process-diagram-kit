@@ -3,9 +3,9 @@ package io.github.tsuyoshioiwa.pdk.routing;
 /**
  * 接続点が属するノードを識別するID。
  *
- * <p>routing では接続点を持てる図形を {@link Node} として渡すため、このIDは
- * {@link RoutingRequest#shapes()} に含まれる {@link Node} のIDと一致させる。
- * 接続できない禁止領域 ({@link Obstacle}) のIDと文字列が一致しても解決しない (ADR-0006 決定1)。
+ * <p>routing では図形をすべて {@link Node} として渡すため、このIDは
+ * {@link RoutingRequest#nodes()} に含まれる {@link Node} のIDと一致させる (ADR-0020 決定3)。
+ * 要求のノードのどこにもない ID は解決しない。
  *
  * @param value ノードのID。null と空白のみは認めない。予約語・禁止文字はなく、比較は {@link String#equals} だけである
  *            (ADR-0011 決定2〜4)

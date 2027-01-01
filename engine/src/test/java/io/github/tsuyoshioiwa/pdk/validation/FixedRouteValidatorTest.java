@@ -10,8 +10,6 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -45,8 +43,8 @@ class FixedRouteValidatorTest {
     private static final String DIAGRAM = "D1";
     private static final Rect A_BODY = new Rect(0, 80, 100, 60);
     private static final Rect B_BODY = new Rect(400, 80, 100, 60);
-    private static final Node A = new Node(new NodeId("A"), A_BODY, 4);
-    private static final Node B = new Node(new NodeId("B"), B_BODY, 4);
+    private static final Node A = new Node(new NodeId("A"), A_BODY, 4, true);
+    private static final Node B = new Node(new NodeId("B"), B_BODY, 4, true);
     private static final Endpoint P = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint Q = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
     private static final EdgeId F1 = new EdgeId("F1");
@@ -145,32 +143,32 @@ class FixedRouteValidatorTest {
     }
 
     @Test
-    void F06_ラベルの本体を横切るとラベルの警告一つで描画を続ける() {
-        Obstacle label = new Obstacle("L1", new Rect(190, 94, 120, 32), 4);
+    void F06_注釈の本体を横切ると注釈の警告一つで描画を続ける() {
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, label), explicit(F1, "100,110 400,110", P, Q));
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1), explicit(F1, "100,110 400,110", P, Q));
 
-        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "L1")), summarize(result));
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "N1")), summarize(result));
         assertEquals(1, result.diagnosticsFor(F1).size());
         assertEquals(List.of(F1), edgeIds(result.drawable()));
     }
 
     @Test
-    void F07_ラベルの余白だけを横切ってもF06と同じ警告種別になる() {
+    void F07_注釈の余白だけを横切ってもF06と同じ警告種別になる() {
         // 本体 [190, 112, 120, 32] の上端は 112。y = 110 は余白の帯 (108 < y < 112) を通るだけ
-        Obstacle label = new Obstacle("L1", new Rect(190, 112, 120, 32), 4);
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 112, 120, 32), 4, true);
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, label), explicit(F1, "100,110 400,110", P, Q));
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1), explicit(F1, "100,110 400,110", P, Q));
 
-        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "L1")), summarize(result));
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "N1")), summarize(result));
     }
 
     @Test
-    void F08_ラベルの境界上の通過は診断なし() {
+    void F08_注釈の境界上の通過は診断なし() {
         // 禁止領域の上端は 110。y = 110 は境界上
-        Obstacle label = new Obstacle("L1", new Rect(190, 114, 120, 32), 4);
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 114, 120, 32), 4, true);
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, label), explicit(F1, "100,110 400,110", P, Q));
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1), explicit(F1, "100,110 400,110", P, Q));
 
         assertEquals(List.of(), result.diagnostics());
     }
@@ -178,7 +176,7 @@ class FixedRouteValidatorTest {
     @Test
     void F09_斜線の途中で第三者の本体を横断すると警告で元の点列を渡す() {
         // F01 の第 1 区間は x = 165 で y ≈ 79.7、x = 185 で y ≈ 70.3。N3 [165, 70, 20, 20] の内部を通る
-        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0);
+        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0, true);
         Polyline original = route("100,110 250,40 400,110");
         FixedEdge edge = new FixedEdge(F1, original, FixedEnd.explicit(P, Side.EAST), FixedEnd.explicit(Q, Side.WEST));
 
@@ -220,7 +218,7 @@ class FixedRouteValidatorTest {
     }
 
     @Test
-    void F12_未知ID_接続不可ID_指定辺の外_始終点ずれをそれぞれ識別し自動修正しない() {
+    void F12_未知ID_指定辺の外_始終点ずれをそれぞれ識別し自動修正しない() {
         Endpoint unknown = new Endpoint(new NodeId("Z"), new Point(10, 10), Side.EAST);
         FixedRouteValidator.Result unresolved = validate(List.of(A, B), explicit(F1, "10,10 400,110", unknown, Q));
 
@@ -228,14 +226,14 @@ class FixedRouteValidatorTest {
                 summarize(unresolved));
         assertEquals(List.of(), unresolved.drawable());
 
-        Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
-        Endpoint onLabel = new Endpoint(new NodeId("GTW-001002.label"), new Point(186, 110), Side.WEST);
-        FixedRouteValidator.Result notConnectable = validate(List.of(A, B, label),
-                explicit(F2, "186,110 400,110", onLabel, Q));
+        // 未知 ID が図形の一覧のどのノードにもないことだけを報告する。接続点を持てない要素という区分はない (ADR-0020 決定3)。
+        // 端点にならない注釈 (true) も、接続点が本体の辺上にあれば接続先になる。通過可否は侵入の警告だけに影響する
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
+        Endpoint onAnnotation = new Endpoint(new NodeId("N1"), new Point(310, 110), Side.EAST);
+        FixedRouteValidator.Result toAnnotation = validate(List.of(A, B, n1), explicit(F2, "310,110 400,110", onAnnotation, Q));
 
-        assertEquals(Expect.error(DiagnosticCode.FIXED_END_NOT_CONNECTABLE, EdgeEnd.SOURCE, "GTW-001002.label"),
-                Expect.summarize(notConnectable.diagnosticsFor(F2).get(0)));
-        assertEquals(List.of(F2), notConnectable.rejected());
+        assertEquals(List.of(), summarize(toAnnotation), "注釈の本体の EAST 辺上なら接続先として成立する");
+        assertEquals(List.of(F2), edgeIds(toAnnotation.drawable()));
 
         Endpoint offEdge = new Endpoint(new NodeId("A"), new Point(100, 60), Side.EAST);
         FixedRouteValidator.Result off = validate(List.of(A, B), explicit(F3, "100,60 400,110", offEdge, Q));
@@ -593,7 +591,7 @@ class FixedRouteValidatorTest {
     void 小数座標で同一直線上の中間点は丸め誤差があっても折れとみなさない() {
         // A の幅を 100.1 にして、右端 (100.1) に接続点を置く。禁止領域の右端は 104.1。
         // 変位 (0.2, -0.2) と (0.6, -0.6) は倍精度では正確に 0.2, 0.6 にならないが、同一直線上の同方向である
-        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100.1, 60), 4);
+        Node a = new Node(new NodeId("A"), new Rect(0, 80, 100.1, 60), 4, true);
         Endpoint p = new Endpoint(new NodeId("A"), new Point(100.1, 110.2), Side.EAST);
 
         FixedEdge straight = explicit(F1, "100.1,110.2 100.3,110.0 100.9,109.4 110.9,99.4 400,110", p, Q);
@@ -663,7 +661,7 @@ class FixedRouteValidatorTest {
     @Test
     void 禁止領域の境界への一点接触と境界上の通過は診断なし() {
         // D [200, 100, 20, 20] の左下の角は (200, 120)。下辺は y = 120
-        Obstacle d = new Obstacle("D", new Rect(200, 100, 20, 20), 0);
+        Node d = new Node(new NodeId("D"), new Rect(200, 100, 20, 20), 0, true);
 
         FixedEdge corner = explicit(F1, "100,110 200,120 300,120 400,110", P, Q);
         assertEquals(List.of(), summarize(validate(List.of(A, B, d), corner)));
@@ -683,7 +681,7 @@ class FixedRouteValidatorTest {
     @Test
     void 余白が重なる別ノード間の直進は到達を要求せず許容する() {
         // B を [102, 80, 100, 60] に置く。A の禁止領域の右端 104 と B の左端 98 が重なる
-        Node bNear = new Node(new NodeId("B"), new Rect(102, 80, 100, 60), 4);
+        Node bNear = new Node(new NodeId("B"), new Rect(102, 80, 100, 60), 4, true);
         Endpoint qNear = new Endpoint(new NodeId("B"), new Point(102, 110), Side.WEST);
 
         FixedRouteValidator.Result result = validate(List.of(A, bNear), explicit(F1, "100,110 102,110", P, qNear));
@@ -703,30 +701,30 @@ class FixedRouteValidatorTest {
 
     @Test
     void 複数の図形への侵入は図形の入力順で一つの警告にまとめる() {
-        // A の帯の中で折れ、そのあとラベル L1 [190, 94, 120, 32] を横切る
-        Obstacle l1 = new Obstacle("L1", new Rect(190, 94, 120, 32), 4);
-        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0);
+        // A の帯の中で折れ、そのあと注釈 N1 [190, 94, 120, 32] を横切る
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
+        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0, true);
         FixedEdge edge = explicit(F1, "100,110 102,110 102,100 150,100 200,110 310,110 400,110", P, Q);
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, l1, n3), edge);
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1, n3), edge);
 
-        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A", "L1")),
-                summarize(result), "図形の入力順 (A, B, L1, N3)。経路上の順序ではない");
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A", "N1")),
+                summarize(result), "図形の入力順 (A, B, N1, N3)。経路上の順序ではない");
     }
 
     @Test
     void 正常_警告のみ_エラーの辺を混在させても順序と描画対象が定まる() {
-        Obstacle l1 = new Obstacle("L1", new Rect(190, 94, 120, 32), 4);
-        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0);
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
+        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0, true);
         FixedEdge normal = explicit(F1, "100,110 150,110 150,150 350,150 350,110 400,110", P, Q);
         FixedEdge warning = explicit(F2, "100,110 400,110", P, Q);
         FixedEdge error = explicit(F3, "100,110 100,60 300,60 400,110", P, Q);
         FixedEdge selfLoop = selfLoop(F4, "100,110 102,110 100,110");
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, l1, n3), normal, warning, error, selfLoop);
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1, n3), normal, warning, error, selfLoop);
 
         assertEquals(List.of(
-                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "L1"),
+                Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "N1"),
                 Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
                 Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A"),
                 Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "A")), summarize(result));
@@ -743,14 +741,14 @@ class FixedRouteValidatorTest {
 
     @Test
     void 呼び出し側は警告を表示用の文面に整形し描画対象の点列を入力と完全一致で受け取る() {
-        Obstacle l1 = new Obstacle("L1", new Rect(190, 94, 120, 32), 4);
-        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0);
+        Node n1 = new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, true);
+        Node n3 = new Node(new NodeId("N3"), new Rect(165, 70, 20, 20), 0, true);
         FixedEdge both = explicit(F1, "100,110 250,40 400,110", P, Q);
         FixedEdge ok = explicit(F2, "100,110 150,110 150,150 350,150 350,110 400,110", P, Q);
 
-        FixedRouteValidator.Result result = validate(List.of(A, B, l1, n3), both, ok);
+        FixedRouteValidator.Result result = validate(List.of(A, B, n1, n3), both, ok);
 
-        // F01 の斜線は x ≈ 143 で y = 90 (L1 の禁止領域の上端) を下回り、L1 には触れない。
+        // F01 の斜線は x ≈ 143 で y = 90 (N1 の禁止領域の上端) を下回り、N1 には触れない。
         // N3 [165, 70, 20, 20] の本体は横切る。表示層 (cli) は未実装なので、呼び出し側で文面を組み立てる。
         // 文言は「経路を変更しない」ことだけを述べる。描画対象に採るかは drawable() が別に返す (ADR-0010)。
         List<String> lines = result.diagnostics().stream().map(Diagnostic::display).toList();
@@ -815,7 +813,7 @@ class FixedRouteValidatorTest {
             assertThrows(NullPointerException.class,
                     () -> new FixedRouteValidator.Request(DIAGRAM, Arrays.asList(A, null), List.of()));
             assertThrows(IllegalArgumentException.class,
-                    () -> new FixedRouteValidator.Request(DIAGRAM, List.of(A, new Obstacle("A", A_BODY, 0)), List.of()));
+                    () -> new FixedRouteValidator.Request(DIAGRAM, List.of(A, new Node(new NodeId("A"), A_BODY, 0, true)), List.of()));
             FixedEdge edge = explicit(F1, "100,110 400,110", P, Q);
             assertThrows(IllegalArgumentException.class,
                     () -> new FixedRouteValidator.Request(DIAGRAM, List.of(A), List.of(edge, edge)));
@@ -869,8 +867,8 @@ class FixedRouteValidatorTest {
                     () -> new Diagnostic(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, Severity.ERROR, DIAGRAM, F1,
                             null, List.of(), "x"));
             Diagnostic d = new Diagnostic(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, Severity.WARNING, DIAGRAM, F1,
-                    Optional.empty(), List.of("L1", "N3"), "辺 F1 が禁止領域 L1、N3 を通過しています。指定経路を維持します。");
-            assertEquals("WARNING　図 D1 の辺 F1 が禁止領域 L1、N3 を通過しています。指定経路を維持します。", d.display());
+                    Optional.empty(), List.of("N1", "N3"), "辺 F1 が禁止領域 N1、N3 を通過しています。指定経路を維持します。");
+            assertEquals("WARNING　図 D1 の辺 F1 が禁止領域 N1、N3 を通過しています。指定経路を維持します。", d.display());
             assertFalse(d.isError());
             assertTrue(new Diagnostic(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT, Severity.ERROR, DIAGRAM, F1,
                     Optional.empty(), List.of(), "x").isError());
@@ -901,10 +899,105 @@ class FixedRouteValidatorTest {
         }
     }
 
+    // ---- 通過可否 (ADR-0020 決定1・3)。同じ矩形を true / false で切り替えると、侵入の警告だけが切り替わる ----
+
+    /** 注釈と同じ矩形 [190, 94, 120, 32]、余白 4。{@code obstacle} だけが違う。 */
+    private static Node annotation(boolean obstacle) {
+        return new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 4, obstacle);
+    }
+
+    @Test
+    void 同じ矩形をtrueからfalseに切り替えると固定経路の侵入警告だけが切り替わる() {
+        // 本体を横切る直線と、余白の帯だけを通る直線 (F07 と同じ)。true なら N1 の警告 1 件、false なら診断なし
+        FixedEdge crosses = explicit(F1, "100,110 400,110", P, Q);
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "N1")),
+                summarize(validate(List.of(A, B, annotation(true)), crosses)));
+        assertEquals(List.of(), summarize(validate(List.of(A, B, annotation(false)), crosses)));
+        assertEquals(List.of(crosses), validate(List.of(A, B, annotation(false)), crosses).drawable());
+
+        Node bandTrue = new Node(new NodeId("N1"), new Rect(190, 112, 120, 32), 4, true);
+        Node bandFalse = new Node(new NodeId("N1"), new Rect(190, 112, 120, 32), 4, false);
+        FixedEdge band = explicit(F2, "100,110 400,110", P, Q);
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "N1")),
+                summarize(validate(List.of(A, B, bandTrue), band)));
+        assertEquals(List.of(), summarize(validate(List.of(A, B, bandFalse), band)));
+
+        // false に大きな余白を与えても警告は出ない
+        assertEquals(List.of(), summarize(validate(List.of(A, B,
+                new Node(new NodeId("N1"), new Rect(190, 94, 120, 32), 50, false)), crosses)));
+    }
+
+    @Test
+    void 接続先がfalseでも辺上にない接続点_始終点のずれ_方向の矛盾_未知IDはtrueと同じERRORを返す() {
+        // 通過可能な Pool の本体 [600, 0, 200, 100]、余白 40。両端を Pool にした固定経路で、端ごとの検査を確かめる
+        Node pool = new Node(new NodeId("POOL-001001"), new Rect(600, 0, 200, 100), 40, false);
+        List<Node> nodes = List.of(pool);
+        Endpoint poolWest = new Endpoint(new NodeId("POOL-001001"), new Point(600, 50), Side.WEST);
+        Endpoint poolEast = new Endpoint(new NodeId("POOL-001001"), new Point(800, 50), Side.EAST);
+
+        // 本体の辺上にない (余白の外周 x = 560 を WEST と指定)
+        Endpoint offEdge = new Endpoint(new NodeId("POOL-001001"), new Point(560, 50), Side.WEST);
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_END_OFF_EDGE, EdgeEnd.TARGET, "POOL-001001")),
+                summarize(validate(nodes, explicit(F1, "600,50 560,50", poolWest, offEdge))));
+
+        // 本体の辺上だが経路の終点が一致しない (方向は未指定)
+        FixedEdge mismatch = new FixedEdge(F2, route("600,50 800,60"), FixedEnd.unspecified(poolWest), FixedEnd.unspecified(poolEast));
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_ROUTE_ENDPOINT_MISMATCH, EdgeEnd.TARGET)),
+                summarize(validate(nodes, mismatch)));
+
+        // 明示方向 (終点は EAST) と矛盾する進入 (上から入る)
+        FixedEdge direction = new FixedEdge(F3, route("600,50 560,50 560,120 800,120 800,50"),
+                FixedEnd.explicit(poolWest, Side.WEST), FixedEnd.explicit(poolEast, Side.EAST));
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.TARGET)),
+                summarize(validate(nodes, direction)));
+
+        // 未知 ID
+        Endpoint unknown = new Endpoint(new NodeId("Z"), new Point(10, 10), Side.EAST);
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_END_UNRESOLVED, EdgeEnd.TARGET, "Z")),
+                summarize(validate(nodes, explicit(new EdgeId("F4"), "600,50 10,10", poolWest, unknown))));
+    }
+
+    @Test
+    void falseの接続ノードの本体や余白を通る固定経路に侵入の警告は出ず有効区間の検査はtrueと同じ() {
+        // Pool (false、余白 40) の WEST (600,50) から EAST (800,50) へ、本体を横切る固定経路。通過可なので警告なし
+        Node pool = new Node(new NodeId("POOL-001001"), new Rect(600, 0, 200, 100), 40, false);
+        Endpoint poolWest = new Endpoint(new NodeId("POOL-001001"), new Point(600, 50), Side.WEST);
+        Endpoint poolEast = new Endpoint(new NodeId("POOL-001001"), new Point(800, 50), Side.EAST);
+        // WEST から出て EAST から出る経路を、始点は WEST・終点は EAST へ出るよう明示すると両端で方向 ERROR。侵入の警告はない
+        FixedEdge crosses = new FixedEdge(F1, route("600,50 800,50"),
+                FixedEnd.explicit(poolWest, Side.WEST), FixedEnd.explicit(poolEast, Side.EAST));
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.SOURCE),
+                Expect.error(DiagnosticCode.FIXED_DIRECTION_MISMATCH, EdgeEnd.TARGET)),
+                summarize(validate(List.of(pool), crosses)), "方向は false でも検査する。本体の通過は検査しない");
+
+        // 方向を未指定にすれば (WEST の始点から EAST へ出る経路でも) 方向の検査はなく、false の本体を横切っても診断なし。
+        // 明示方向は解決済みの辺と違うと両方の辺上にあることを要求される (ADR-0010 決定1) ので、ここでは未指定にする
+        FixedEdge straight = new FixedEdge(F2, route("600,50 800,50"), FixedEnd.unspecified(poolWest), FixedEnd.unspecified(poolEast));
+        assertEquals(List.of(), summarize(validate(List.of(pool), straight)));
+        assertEquals(List.of(straight), validate(List.of(pool), straight).drawable());
+
+        // 長さ 0 の固定経路は false でも NO_SEGMENT
+        FixedEdge noSegment = new FixedEdge(F3, route("600,50 600,50 600,50"),
+                FixedEnd.unspecified(poolWest), FixedEnd.unspecified(poolWest));
+        assertEquals(List.of(Expect.error(DiagnosticCode.FIXED_ROUTE_NO_SEGMENT)), summarize(validate(List.of(pool), noSegment)));
+    }
+
+    @Test
+    void 接続ノードがtrueで第三者がfalseなら第三者を横切っても警告にならない() {
+        // A・B は true。間にある Pool (false) を横切る固定経路。A・B の帯は出口規則で許容され、Pool は警告にならない
+        Node pool = new Node(new NodeId("POOL-001001"), new Rect(150, 60, 200, 100), 0, false);
+        FixedEdge edge = explicit(F1, "100,110 400,110", P, Q);
+
+        assertEquals(List.of(), summarize(validate(List.of(A, B, pool), edge)));
+        // 同じ矩形が true なら、A・B の帯の許容はそのまま Pool の警告になる
+        assertEquals(List.of(Expect.warning(DiagnosticCode.FIXED_FORBIDDEN_AREA_INTRUSION, "POOL-001001")),
+                summarize(validate(List.of(A, B, new Node(new NodeId("POOL-001001"), new Rect(150, 60, 200, 100), 0, true)), edge)));
+    }
+
     // ---- helpers ----
 
-    private static FixedRouteValidator.Result validate(List<? extends RoutingShape> shapes, FixedEdge... edges) {
-        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, shapes, List.of(edges)));
+    private static FixedRouteValidator.Result validate(List<Node> nodes, FixedEdge... edges) {
+        return FixedRouteValidator.validate(new FixedRouteValidator.Request(DIAGRAM, nodes, List.of(edges)));
     }
 
     /** 両端の接続方向を明示した辺。 */

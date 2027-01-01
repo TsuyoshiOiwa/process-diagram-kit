@@ -8,15 +8,17 @@
 - 斜線と任意の角度の折れを許容する。禁止領域への侵入は利用者が確認できる警告として報告し、描画を続ける。いずれの場合も経路を補正・削除・再配線しない。ELK を起動せず、`routing.libavoid` に依存しない。
 - AUTO と共有するのは `RouteConstraints.forbiddenAreas`、`Intersections.crossesInterior`、`Endpoint.isOnEdge`、`Endpoint.matches`。直交を前提とする `RouteConstraints.check` の向きと出口の走査は使わない (斜線を誤検出する。ADR-0009)。ELK 応答用の端点補正 (`RouteValidator.snapEndpoints`) は FIXED に適用しない。
 - 「経路を変更しないこと」と「描画対象に採るか」は別の判断。後者は `Result` が辺ごとに返す。図全体の出力可否はここでは決めない (呼び出し側の責務)。
-- 役割の分担 (ADR-0010 決定5)。`FixedRouteValidator` は要求単位の準備 (禁止領域・ノードの表を図ごとに 1 回)、辺ごとの呼び出し、結果の集計だけ。端と明示方向の検査は `FixedEndChecker`、余白からの退出と侵入の幾何判定は `FixedIntrusionChecker` (どちらもパッケージ私有)。同一直線と外向きの純粋な述語 (`firstEffective`、`outward`、`sameDirection`、`COLLINEARITY_TOLERANCE`) は `FixedRouteValidator` に置き、両方が使う。
+- 役割の分担 (ADR-0010 決定5)。`FixedRouteValidator` は要求単位の準備 (禁止領域の表 (true のノード) と全ノードの表を図ごとに 1 回)、辺ごとの呼び出し、結果の集計だけ。端と明示方向の検査は `FixedEndChecker`、余白からの退出と侵入の幾何判定は `FixedIntrusionChecker` (どちらもパッケージ私有)。同一直線と外向きの純粋な述語 (`firstEffective`、`outward`、`sameDirection`、`COLLINEARITY_TOLERANCE`) は `FixedRouteValidator` に置き、両方が使う。
 - 依存方向は routing (型と `forbiddenAreas`) と geometry のみ。
 
 ## 契約
 
 ### 入力
 
-- `FixedRouteValidator.Request(String diagramId, List<? extends RoutingShape> shapes, List<FixedEdge> edges)`。`diagramId` は空白でない。リストは不変コピー。種類をまたいで図形 ID は一意、エッジ ID は一意 (重複は `IllegalArgumentException`)。診断の図形 ID は `shapes` の入力順で並ぶ。
-- `FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd target)`。点列は利用者が指定したまま。検査は点を削除・並べ替え・補正しない。中間の重複点もそのまま保持する。`toFixedRoute()` で自動配線の回避対象 (`routing.FixedRoute`) を作る。FIXED は AUTO の `edges` には加えない。
+- `FixedRouteValidator.Request(String diagramId, List<Node> nodes, List<FixedEdge> edges)`。`diagramId` は空白でない。リストは不変コピー。図形はすべて `routing.Node` (ADR-0020 決定3)。辺の端点になる図形 (通過可否を問わない) と、端点にならない true の図形の両方を渡す。図形 ID は一意、エッジ ID は一意 (重複は `IllegalArgumentException`)。診断の図形 ID は `nodes` の入力順で並ぶ。
+  - 端点の解決 (接続先の検索、辺上の判定、始点・終点の一致、明示方向) は全ノードを参照する。`Node.obstacle()` が false のノードも接続先になれる (ADR-0020 決定1)。
+  - 禁止領域は `obstacle` が true のノードだけから作る (ADR-0020 決定3)。false のノードの本体の内部を通る経路に侵入の警告は出ない。false の余白は使わない。FIXED の侵入検査にも、当該の辺と同じ選別規則 (`shape.z > flow.z`、ADR-0018 決定1) で決めた `obstacle` を渡す。異なる障害物集合の FIXED を 1 つの要求で検査しない (集合ごとに要求を分ける)。
+- `FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd target)`。点列は利用者が指定したまま。検査は点を削除・並べ替え・補正しない。中間の重複点もそのまま保持する。`toFixedRoute()` で検査済みの固定経路を `routing.FixedRoute` として `RoutingRequest.fixedRoutes()` へ渡す型を作る。FIXED は検査のみで AUTO・VIA の探索にも障害物にも入れない (ADR-0020 決定2)。FIXED は AUTO の `edges` には加えない。
 - `FixedEnd(Endpoint endpoint, Optional<Side> explicitDirection)`。`endpoint` はノード ID・確定した位置・解決済みの辺 (layout が決めた辺)。`explicitDirection` は利用者が明示した接続方向、未指定なら空。ファクトリは `explicit(Endpoint, Side)` と `unspecified(Endpoint)`。
   - 明示方向と解決済みの辺は一致しなくてもよい。角の接続点は隣接する 2 つの辺のどちらにも属すが、生成時には本体矩形が分からず、正当な角の指定と辺上にない指定を区別できないからである。方向の不一致だけでは生成を拒否しない。
   - `effectiveSide()` は検査に使う接続方向。明示があればそれ、なければ `Endpoint.side()`。方向の整合の検査と余白からの退出の走査で同じ値を使う (ADR-0010 決定2)。元の `Endpoint` は書き換えない。
@@ -60,7 +62,7 @@
 4. 明示方向 (`FixedEndChecker.checkDirection`)。接続元、接続先の順。明示した端だけ。指定辺が不成立の端には重ねて報告しない (同じ原因)。
 5. 禁止領域への侵入 (`FixedIntrusionChecker.crossedIds`)。警告。ERROR があっても検査して重大度を保つ。1 辺 1 件にまとめ、図形 ID は図形の入力順で重複なし。
 
-禁止領域は `RouteConstraints.forbiddenAreas` で図ごとに 1 回計算し、全辺で使い回す。ノードの表 (`Map<NodeId, Node>`、`Map<NodeId, Rect>`) も同じく 1 回だけ作る。
+禁止領域は `RouteConstraints.forbiddenAreas` (true のノードだけ) で図ごとに 1 回計算し、全辺で使い回す。ノードの表 (全ノードの `Map<NodeId, Node>` と、true のノードの禁止領域を引く `Map<NodeId, Rect>`) も同じく 1 回だけ作る。
 
 ### 端の解決と角の接続点 (`FixedEndChecker`)
 
@@ -68,7 +70,7 @@
 
 | 端の状態 | 辺上の判定 | 検査に使う方向 | 方向の検査 | 余白からの退出の走査 | 返る診断 |
 |---|---|---|---|---|---|
-| 解決できない (図形にない ID、接続できない要素) | しない | 明示、なければ解決済みの辺 | 明示があればする | 許容なし | `FIXED_END_UNRESOLVED` / `FIXED_END_NOT_CONNECTABLE`。明示があれば `FIXED_DIRECTION_MISMATCH` が併発し得る (明示方向の矛盾は独立に検査する) |
+| 解決できない (図形にない ID) | しない | 明示、なければ解決済みの辺 | 明示があればする | 許容なし | `FIXED_END_UNRESOLVED`。明示があれば `FIXED_DIRECTION_MISMATCH` が併発し得る (明示方向の矛盾は独立に検査する) |
 | 未指定 | 解決済みの辺 | 解決済みの辺 | しない | 解決済みの辺 | 成立すればなし。不成立なら `FIXED_END_OFF_EDGE` |
 | 明示 = 解決済み、辺上にある | 解決済みの辺 | 明示 | する | 明示 | 同上。方向が矛盾すれば `FIXED_DIRECTION_MISMATCH` |
 | 明示 = 解決済み、辺上にない | 解決済みの辺 | 明示 | しない (OFF_EDGE と同じ原因) | 明示 | `FIXED_END_OFF_EDGE` |
@@ -97,6 +99,7 @@
 - 「抜けた」は先端が禁止領域の内部 (境界を含まない、`strictlyInside`) になければ成立する (ADR-0009 決定7)。境界上か外なら抜けたとみなす。斜めに別の辺から抜ける経路も退出として扱う。AUTO の `RouteConstraints.reachesBoundary` は外向きの軸の境界だけで判定するが、直交経路では同じ結果になる。
 - 自分の接続ノードの禁止領域だけ出口規則で許容された区間を除き、**本体は常に検査する**。他の図形は常に検査する。退出前の折れ、退出後の再侵入は WARNING。本体の内部は許容なしで常に検出する。
 - 自己ループ (同一ノード) は抜けたとみなせた走査だけを許容し (ADR-0008 決定2)、異なるノードの余白が重なる直接接続には到達を要求しない (ADR-0006 決定8)。
+- 接続ノードが `obstacle` false のときは禁止領域を持たないので、退出の走査の許容も侵入の検査もない (本体の内部を通ってよい)。向きの検査 (明示方向の矛盾) と、始点・終点の一致、辺上の判定は true と同じに行う (ADR-0020 決定1・3)。
 - 内部交差は `Intersections.crossesInterior` に委譲する。境界への接触は診断なし。許容値は置かない。
 
 ### 同一直線上の同方向 (`sameDirection`)
@@ -129,15 +132,16 @@
 | コード | 重大度 | 条件 | 文言の例 | `end` / `subjectIds` |
 |---|---|---|---|---|
 | `FIXED_END_UNRESOLVED` | ERROR | 接続先のノード ID が図形の一覧にない | 「辺 F1 の接続元のノード Z が接続可能な図形にない」 | 端 / ノード ID |
-| `FIXED_END_NOT_CONNECTABLE` | ERROR | 接続先が接続点を持てない要素 (ラベル・見出し) を指す | 「辺 F1 の接続元の要素 X は接続点を持てない要素 (接続できない禁止領域) を指している」 | 端 / 要素 ID |
 | `FIXED_END_OFF_EDGE` | ERROR | 接続点が解決済みの辺、または明示方向の辺 (本体矩形、許容 1e-6) の外にある | 「辺 F1 の接続元の接続点 (100.0, 110.0) がノード A の NORTH 辺上にない (解決済みの辺 EAST、明示方向 NORTH)」。不成立の辺が 2 つなら「EAST、WEST 辺上」 | 端 / ノード ID |
 | `FIXED_ROUTE_ENDPOINT_MISMATCH` | ERROR | 固定経路の始点・終点が確定した接続点に一致しない (許容 1e-6、補正なし) | 「辺 F1 の始点 (x, y) が接続元の接続点 (x, y) に一致しない」 | 端 / 空 |
 | `FIXED_ROUTE_NO_SEGMENT` | ERROR | 全区間の長さが 0 (有効な区間がない)。向きも侵入も作らない | 「辺 F1 の固定経路に長さ 0 でない区間がない」 | 空 / 空 |
 | `FIXED_DIRECTION_MISMATCH` | ERROR | 明示した接続方向と経路の最初 (最後) の変位が矛盾する | 「辺 F1 の接続元は EAST へ出るよう明示されているが、経路は始点から (0.0, -50.0) へ進み dx > 0 を満たさない」「…経路は終点から直前の点へ (0.0, 40.0) へ進み dx < 0 を満たさない」 | 端 / 空 |
-| `FIXED_FORBIDDEN_AREA_INTRUSION` | WARNING | ノード本体・ラベル・見出し・各余白の内部を通る。1 辺 1 件 | 「辺 F1 が禁止領域 L1、N3 を通過しています。指定経路は変更しません。」 | 空 / 図形 ID (入力順、重複なし) |
+| `FIXED_FORBIDDEN_AREA_INTRUSION` | WARNING | `obstacle` が true のノードの本体・余白の内部を通る。1 辺 1 件。false のノードは対象外 | 「辺 F1 が禁止領域 N1、N3 を通過しています。指定経路は変更しません。」 | 空 / 図形 ID (入力順、重複なし) |
 | (なし) | | 禁止領域の境界に触れるだけ、境界上を進むだけ | | |
 
-表示例。`WARNING　図 D1 の辺 F1 が禁止領域 L1、N3 を通過しています。指定経路は変更しません。` / `ERROR　図 D1 の辺 F1 の接続元は EAST へ出るよう明示されているが、経路は始点から (0.0, -50.0) へ進み dx > 0 を満たさない`。
+表示例。`WARNING　図 D1 の辺 F1 が禁止領域 N1、N3 を通過しています。指定経路は変更しません。` / `ERROR　図 D1 の辺 F1 の接続元は EAST へ出るよう明示されているが、経路は始点から (0.0, -50.0) へ進み dx > 0 を満たさない`。
+
+コードは 6 つ。旧 `FIXED_END_NOT_CONNECTABLE` (ERROR、「接続点を持てない要素を指す」) は削除した。図形を `routing.Node` に統一し、どのノードも接続先になれるようになって (ADR-0020 決定1・3) 発生条件が消えたためである。ADR-0010 決定4 の「コード名は変えない」は既存コードの改名を禁じるもので、発生条件が消えたコードの削除は別扱いとする。残る 6 コードの名前と重大度は変えていない。未解決の端は `FIXED_END_UNRESOLVED` の 1 つで、接続先がラベル・見出しであったことを理由にした区別はなくなった (ラベルは障害物にせず、見出しを含む図形は接続先になれる)。
 
 ## 備考
 
@@ -148,5 +152,5 @@
 ## 関連資料
 
 - [経路の検証](../routing/constraints.md) (`forbiddenAreas`、`check` との違い)、[配線の入出力と公開契約](../routing/contract.md) (`Endpoint`、`FixedRoute`)、[ELK Libavoid との接続](../routing/libavoid.md) (端点補正を適用しない)、[座標と経路の値](../geometry.md)。
-- ADR-0002 決定9・10 (矛盾するときは自動修正しない、振り分けは application)、ADR-0006 決定8 (余白の重なり)、ADR-0008 決定2 (自己ループで到達を要求)、ADR-0009 決定1〜12 (FIXED の検査)、ADR-0010 決定1〜6 と「適用条件」(角の接続点、重大度の一元化、辺ごとの結果、処理の分割、同一直線の許容は変えない)。
+- ADR-0002 決定9・10 (矛盾するときは自動修正しない、振り分けは application)、ADR-0006 決定8 (余白の重なり)、ADR-0008 決定2 (自己ループで到達を要求)、ADR-0009 決定1〜12 (FIXED の検査)、ADR-0010 決定1〜6 と「適用条件」(角の接続点、重大度の一元化、辺ごとの結果、処理の分割、同一直線の許容は変えない)、ADR-0018 決定1 (辺ごとの障害物。`obstacle` の決め方)、ADR-0020 決定1〜3 (どのノードも接続先になれる、FIXED は検査のみ、禁止領域は true の Node だけ)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」(F01〜F12、A01〜A07 の期待値と実測、同一直線判定の比較表、公開 API の変更と移行)。計画は `docs/plans/08-fixed-route-validation-v2.md`、`docs/plans/08a-fixed-route-refinement.md`。

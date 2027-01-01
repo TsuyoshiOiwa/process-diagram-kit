@@ -28,7 +28,8 @@ geometry ← layout
 | 規則 | 置き場所 | 使う側 |
 |---|---|---|
 | 接続点が本体の指定辺上にあるか、接続点と一致するか (許容 1e-6) | `Endpoint.isOnEdge` / `matches` | AUTO の `EndpointValidator`、FIXED の `FixedEndChecker` |
-| 禁止領域 (= 本体 + 余白) の計算 | `RoutingShape.forbidden()`、`RouteConstraints.forbiddenAreas` | AUTO の検証、FIXED の検査 |
+| 禁止領域 (= 本体 + 余白) の計算。対象は `obstacle` が true の `Node` だけ | `Node.forbidden()`、`RouteConstraints.forbiddenAreas` | AUTO の検証、FIXED の検査 |
+| 接続点の解決 (全 `Node`。通過可否を問わない) と、禁止領域・VIA 必須点・探索用バッファ (true の `Node` だけ) の分離 (ADR-0020 決定3) | `RoutingRequest.nodesById`、`RouteConstraints.forbiddenAreas`、`ElkGraphMapper.shapeBufferDistance` | routing の各検証、validation |
 | 矩形の内部を通るか (境界は含まない) | `Intersections.crossesInterior` | AUTO の `RouteConstraints.check`、FIXED の `FixedIntrusionChecker` |
 | 出口規則・接続方向 (直交前提) | `RouteConstraints.check` | AUTO のみ |
 | 出口の許容 (斜線を許容、同一直線の判定) | `FixedIntrusionChecker` | FIXED のみ |
@@ -46,7 +47,7 @@ geometry ← layout
 | [配線 (routing) の概要](routing/overview.md) | 利用者向け。責務と対応状況 (設計と実装の区別)、利用方法 (呼び出し例、公開型の索引、型の関係)、入力仕様、出力仕様 (保証範囲)、エラー仕様、実行特性と制約 | `EdgeRouter`、`LibavoidEdgeRouter` と下の 3 主題の公開型 |
 | [配線 (routing) 開発者向け](routing/developer-guide.md) | 開発者向け。内部の責務の一覧 (どの型がどの責務を担うか)、AUTO の処理フロー (フローチャート)、守る条件、エラーを組み立てる場所 | `LibavoidEdgeRouter` と下の主題の型 |
 | [必須通過点 (VIA) の配線](routing/via.md) | 開発者向け。VIA の起動前検査、展開、復元・再検査、再探索 (処理フロー)、診断の文言、守る条件 | `ViaRouting`、`ViaPlan`、`ViaPreflight`、`IdIssuer`、`CandidateCursor`、`ViaOrderChecker`、`SelfOverlapAnalyzer` |
-| [配線の入出力と公開契約](routing/contract.md) | 配線の要求・結果・失敗の種別、図形と接続点の型 | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`RoutingShape`、`Node`、`Obstacle`、`Endpoint`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` |
+| [配線の入出力と公開契約](routing/contract.md) | 配線の要求・結果・失敗の種別、図形と接続点の型 | `EdgeRouter`、`RoutingRequest`、`RoutingResult`、`RouteRequest`、`RouteResult`、`Node` (`obstacle`)、`Endpoint`、`FixedRoute`、`EdgeId`、`NodeId`、`RouteFailureKind`、`RoutingFailureKind` |
 | [経路の検証](routing/constraints.md) | 出口規則・接続方向・禁止領域の判定 (AUTO)、禁止領域の計算 (AUTO と FIXED で共有) | `RouteConstraints` |
 | [ELK Libavoid との接続](routing/libavoid.md) | `EdgeRouter` の実装、ELK への変換、応答の検証、失敗の分類 | `LibavoidEdgeRouter`、`ElkGraphMapper`、`ElkLayoutInvoker`、`EndpointValidator`、`RouteValidator`、`LibavoidFailureClassifier` |
 | [FIXED の配線前検査](validation/fixed.md) | 固定経路の成立条件 (ERROR) と禁止領域への侵入 (WARNING) | `FixedRouteValidator`、`FixedEndChecker`、`FixedIntrusionChecker`、`Diagnostic`、`DiagnosticCode`、`Severity`、`FixedEdge`、`FixedEnd`、`EdgeEnd` |

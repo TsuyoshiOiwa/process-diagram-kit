@@ -8,14 +8,12 @@ import io.github.tsuyoshioiwa.pdk.routing.EdgeId;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.DummyShape;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.EdgeReport;
 import io.github.tsuyoshioiwa.pdk.routing.libavoid.ViaCandidateA.JointReport;
@@ -58,13 +56,15 @@ class ViaVerificationSpikeTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     /** 右に進む (D01)。A=[0,80,100,60]、B=[400,80,100,60]。A の EAST (100,110) → B の WEST (400,110)。 */
-    static final Node NODE_A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-    static final Node NODE_B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
+    static final Node NODE_A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+    static final Node NODE_B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0, true);
     static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
     /** 下に進む (D03)。A=[80,0,60,100]、B=[80,400,60,100]。A の SOUTH (110,100) → B の NORTH (110,400)。 */
-    static final Node NODE_TOP = new Node(new NodeId("T"), new Rect(80, 0, 60, 100), 0);
-    static final Node NODE_BOTTOM = new Node(new NodeId("U"), new Rect(80, 400, 60, 100), 0);
+    static final Node NODE_TOP = new Node(new NodeId("T"), new Rect(80, 0, 60, 100), 0, true);
+    static final Node NODE_BOTTOM = new Node(new NodeId("U"), new Rect(80, 400, 60, 100), 0, true);
+    /** 端点にならない注釈 (true)。09 の試作では Gateway 外部ラベルとしたが、ラベルは障害物にならない (ADR-0019 決定1)。 */
+    static final Node ANNOTATION = new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, true);
     static final Endpoint T_SOUTH = new Endpoint(new NodeId("T"), new Point(110, 100), Side.SOUTH);
     static final Endpoint U_NORTH = new Endpoint(new NodeId("U"), new Point(110, 400), Side.NORTH);
 
@@ -78,14 +78,13 @@ class ViaVerificationSpikeTest {
     }
 
     static Node withMargin(Node node, double margin) {
-        return new Node(node.id(), node.body(), margin);
+        return new Node(node.id(), node.body(), margin, true);
     }
 
-    static List<RoutingShape> margin(List<RoutingShape> shapes, double margin) {
-        List<RoutingShape> result = new ArrayList<>();
-        for (RoutingShape shape : shapes) {
-            result.add(shape instanceof Node node ? withMargin(node, margin)
-                    : new Obstacle(shape.diagnosticId(), shape.body(), margin));
+    static List<Node> margin(List<Node> shapes, double margin) {
+        List<Node> result = new ArrayList<>();
+        for (Node node : shapes) {
+            result.add(withMargin(node, margin));
         }
         return result;
     }
@@ -99,7 +98,7 @@ class ViaVerificationSpikeTest {
     }
 
     /** 現行ルーターで 1 辺を AUTO 配線し、経路を返す。失敗なら理由を返す。 */
-    static String auto(List<? extends RoutingShape> shapes, Endpoint source, Endpoint target) {
+    static String auto(List<Node> shapes, Endpoint source, Endpoint target) {
         RoutingResult result = new LibavoidEdgeRouter(ElkLayoutInvoker.DEFAULT, TIMEOUT)
                 .route(new RoutingRequest(shapes, List.of(new RouteRequest(new EdgeId("AUTO"), source, target)), List.of()));
         if (result instanceof RoutingResult.Completed completed && completed.results().get(0) instanceof RouteResult.Routed routed) {
@@ -111,7 +110,7 @@ class ViaVerificationSpikeTest {
     // ---- 09a-1 縦方向の A-line ----
 
     /** 方向ごとの入力。基準経路は同じ図形・両端・余白の AUTO の対照と一致することを確認する。 */
-    record Direction(String id, String heading, List<RoutingShape> nodes, Endpoint source, Endpoint target,
+    record Direction(String id, String heading, List<Node> nodes, Endpoint source, Endpoint target,
             Point onLine, Point offLine, DummyShape dummy, PortSides sides, Polyline baseline) {
     }
 
@@ -138,7 +137,7 @@ class ViaVerificationSpikeTest {
         int ok = 0;
         for (Direction direction : directions()) {
             for (double m : new double[] {0, 4}) {
-                List<RoutingShape> shapes = margin(direction.nodes(), m);
+                List<Node> shapes = margin(direction.nodes(), m);
                 String control = auto(shapes, direction.source(), direction.target());
                 rows.put(direction.id() + " margin " + m + " AUTO (control)", control);
                 for (Point viaPoint : List.of(direction.onLine(), direction.offLine())) {
@@ -153,7 +152,7 @@ class ViaVerificationSpikeTest {
                     // 構造の不変条件と成立条件。すべての行を記録してからまとめて判定する
                     check(problems, shortDescribe(run, report),
                             () -> assertEquals(1, run.processStarts(), "起動 1 回"),
-                            () -> assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer(), "B は元の図形から計算した値"),
+                            () -> assertEquals(ElkGraphMapper.shapeBufferDistance(shapes, run.requests().get(0).edges()), run.buffer(), "B は元の図形から計算した値"),
                             () -> assertFalse(run.graphFailed(), "有効な寸法と方向でグラフ全体が失敗した: " + run.graphResult()),
                             () -> assertEquals(Status.OK, report.outcome().status(), "A-line で通過する"),
                             () -> assertTrue(report.reverify() != null && report.reverify().isEmpty(), "元の両端・元の図形で再検証して違反なし"),
@@ -184,7 +183,7 @@ class ViaVerificationSpikeTest {
     /** 起動前検査は方式未対応の組合せをプロセスを起動する前に拒否する。 */
     @Test
     void 起動前検査_0x0_と退化した軸側のピンは起動しない() {
-        List<RoutingShape> shapes = List.of(NODE_A, NODE_B);
+        List<Node> shapes = List.of(NODE_A, NODE_B);
         Map<String, String> rows = new LinkedHashMap<>();
         record Bad(String label, DummyShape dummy, PortSides sides) {
         }
@@ -230,15 +229,15 @@ class ViaVerificationSpikeTest {
     // ---- 09a-3 水平・垂直を混在させる ----
 
     /** D03 を右へ 500px 平行移動したもの (D01 と重ならない配置)。T=[580,0,60,100]、U=[580,400,60,100]。 */
-    static final List<RoutingShape> SHIFTED_VERTICAL = List.of(
-            new Node(new NodeId("T2"), new Rect(580, 0, 60, 100), 0),
-            new Node(new NodeId("U2"), new Rect(580, 400, 60, 100), 0));
+    static final List<Node> SHIFTED_VERTICAL = List.of(
+            new Node(new NodeId("T2"), new Rect(580, 0, 60, 100), 0, true),
+            new Node(new NodeId("U2"), new Rect(580, 400, 60, 100), 0, true));
     static final Endpoint T2_SOUTH = new Endpoint(new NodeId("T2"), new Point(610, 100), Side.SOUTH);
     static final Endpoint U2_NORTH = new Endpoint(new NodeId("U2"), new Point(610, 400), Side.NORTH);
 
     @Test
     void M01_右方向と下方向を同じグラフで_1回の起動で両方向() {
-        List<RoutingShape> shapes = new ArrayList<>(List.of(NODE_A, NODE_B));
+        List<Node> shapes = new ArrayList<>(List.of(NODE_A, NODE_B));
         shapes.addAll(SHIFTED_VERTICAL);
         ViaSpec right = spec(DummyShape.VERTICAL_LINE, via("R", A_EAST, B_WEST, p(250, 110)), THROUGH_RIGHT);
         ViaSpec down = spec(DummyShape.HORIZONTAL_LINE, via("D", T2_SOUTH, U2_NORTH, p(610, 250)), THROUGH_DOWN);
@@ -260,13 +259,13 @@ class ViaVerificationSpikeTest {
             assertEquals(0, report.joints().get(0).rawJointGap(), 0);
         }
         // 内部のグラフには仮想要素 2 個 (0x1 と 1x0) と区間 4 本がある
-        assertEquals(6, run.requests().get(0).shapes().size(), "元の図形 4 + 仮想要素 2 (余白 0)");
+        assertEquals(6, run.requests().get(0).nodes().size(), "元の図形 4 + 仮想要素 2 (余白 0)");
         assertEquals(List.of("A", "B", "T2", "U2", "__via__R#0", "__via__D#0"),
-                run.requests().get(0).shapes().stream().map(RoutingShape::diagnosticId).toList());
+                run.requests().get(0).nodes().stream().map(n -> n.id().value()).toList());
         assertEquals(List.of("R#0", "R#1", "D#0", "D#1"),
                 run.requests().get(0).edges().stream().map(e -> e.edgeId().value()).toList());
         assertEquals(4, run.requests().get(0).edges().size(), "区間 4 本");
-        assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer());
+        assertEquals(ElkGraphMapper.shapeBufferDistance(shapes, run.requests().get(0).edges()), run.buffer());
     }
 
     /** 混在の入力。D01 の両端 (A の EAST → B の WEST) を使い、点ごとに方向を変える。 */
@@ -296,7 +295,7 @@ class ViaVerificationSpikeTest {
     void M02_M04_1辺内で水平と垂直を切り替える_逆順と方向の反転() {
         Map<String, String> rows = new LinkedHashMap<>();
         for (double m : new double[] {0, 4}) {
-            List<RoutingShape> shapes = margin(List.of(NODE_A, NODE_B), m);
+            List<Node> shapes = margin(List.of(NODE_A, NODE_B), m);
             rows.put("AUTO control margin " + m, auto(shapes, A_EAST, B_WEST));
             for (Mixed mixed : MIXED) {
                 RunResult run = ViaCandidateA.run(shapes, List.of(mixed.spec()), List.of(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
@@ -306,7 +305,7 @@ class ViaVerificationSpikeTest {
                         + " | bends=" + (report.joined() == null ? "-" : bends(report.joined())));
                 // 元の辺ごとに 1 件、起動 1 回、B は不変、連結後に元の図形で再検証して違反なし、全点が指定順に頂点
                 assertEquals(1, run.processStarts());
-                assertEquals(ElkGraphMapper.shapeBufferDistance(shapes), run.buffer());
+                assertEquals(ElkGraphMapper.shapeBufferDistance(shapes, run.requests().get(0).edges()), run.buffer());
                 assertEquals(Status.OK, report.outcome().status(), () -> mixed.id() + ": " + describe(run, report));
                 assertTrue(report.reverify().isEmpty(), report.outcome().detail());
                 assertEquals(mixed.vias().size() + 1, report.segments().size(), "区間は点数 + 1");
@@ -337,7 +336,7 @@ class ViaVerificationSpikeTest {
             return "要求なし";
         }
         RoutingRequest request = run.requests().get(0);
-        return "shapes=" + request.shapes().stream().map(RoutingShape::diagnosticId).toList()
+        return "shapes=" + request.nodes().stream().map(n -> n.id().value()).toList()
                 + " edges=" + request.edges().stream().map(e -> e.edgeId().value()).toList()
                 + " fixed=" + request.fixedRoutes().size();
     }
@@ -347,8 +346,8 @@ class ViaVerificationSpikeTest {
     /** 09 の 3 条件 (V03 の逆順、V04、V09 の往復) を実プロセスで再現し、「通過順」と「自己重複」を別々に記録する。 */
     @Test
     void 実測経路の自己重複を分類する_通過順とは別集計() {
-        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4));
-        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
+        List<Node> annotated = List.of(NODE_A, NODE_B, ANNOTATION);
+        List<Node> plain = List.of(NODE_A, NODE_B);
         Map<String, String> rows = new LinkedHashMap<>();
 
         ViaEdge v3Reversed = via("V3", A_EAST, B_WEST, p(350, 60), p(150, 60));
@@ -356,10 +355,10 @@ class ViaVerificationSpikeTest {
         ViaEdge v4Manual = v4; // 同じ点列に手動の方向 (E>W, W>E) を指定する
         ViaEdge v9 = via("V9", A_EAST, B_WEST, p(250, 110), p(300, 110), p(250, 110));
 
-        record Case(String id, List<RoutingShape> shapes, ViaSpec spec, int expectedOverlaps, boolean expectedClean) {
+        record Case(String id, List<Node> shapes, ViaSpec spec, int expectedOverlaps, boolean expectedClean) {
         }
         List<Case> cases = List.of(
-                new Case("V03 reversed (heuristic W>E, W>E)", labeled, new ViaSpec(v3Reversed, ViaCandidateA.heuristicSides(v3Reversed)), 3, false),
+                new Case("V03 reversed (heuristic W>E, W>E)", annotated, new ViaSpec(v3Reversed, ViaCandidateA.heuristicSides(v3Reversed)), 3, false),
                 new Case("V04 heuristic (W>W, E>E)", plain, new ViaSpec(v4, ViaCandidateA.heuristicSides(v4)), 2, false),
                 new Case("V04 manual (E>W, W>E)", plain, spec(DummyShape.VERTICAL_LINE, v4Manual,
                         new PortSides(Side.EAST, Side.WEST), THROUGH_RIGHT), 1, false),
@@ -394,23 +393,22 @@ class ViaVerificationSpikeTest {
     // ---- 09a-4 方向の自動決定規則を比較する ----
 
     /** 比較する入力。 */
-    record RuleCase(String id, List<RoutingShape> shapes, ViaEdge edge, List<RouteRequest> autos) {
+    record RuleCase(String id, List<Node> shapes, ViaEdge edge, List<RouteRequest> autos) {
         int vias() {
             return edge.viaPoints().size();
         }
     }
 
     static List<RuleCase> ruleCases() {
-        Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
-        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
-        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, label);
+        List<Node> plain = List.of(NODE_A, NODE_B);
+        List<Node> annotated = List.of(NODE_A, NODE_B, ANNOTATION);
         RouteRequest f1 = new RouteRequest(new EdgeId("F1"), A_EAST, B_WEST);
         return List.of(
                 new RuleCase("V01 (250,110) plain", plain, via("V", A_EAST, B_WEST, p(250, 110)), List.of()),
-                new RuleCase("V02 (250,60) label above", labeled, via("V", A_EAST, B_WEST, p(250, 60)), List.of()),
-                new RuleCase("V02' (250,160) label below", labeled, via("V", A_EAST, B_WEST, p(250, 160)), List.of()),
-                new RuleCase("V03 (150,60),(350,60) label", labeled, via("V", A_EAST, B_WEST, p(150, 60), p(350, 60)), List.of()),
-                new RuleCase("V03 reversed", labeled, via("V", A_EAST, B_WEST, p(350, 60), p(150, 60)), List.of()),
+                new RuleCase("V02 (250,60) annotation above", annotated, via("V", A_EAST, B_WEST, p(250, 60)), List.of()),
+                new RuleCase("V02' (250,160) annotation below", annotated, via("V", A_EAST, B_WEST, p(250, 160)), List.of()),
+                new RuleCase("V03 (150,60),(350,60) annotation", annotated, via("V", A_EAST, B_WEST, p(150, 60), p(350, 60)), List.of()),
+                new RuleCase("V03 reversed", annotated, via("V", A_EAST, B_WEST, p(350, 60), p(150, 60)), List.of()),
                 new RuleCase("V04 (300,60),(200,160) plain", plain, via("V", A_EAST, B_WEST, p(300, 60), p(200, 160)), List.of()),
                 new RuleCase("V09 round trip (250,110),(300,110),(250,110)", plain,
                         via("V", A_EAST, B_WEST, p(250, 110), p(300, 110), p(250, 110)), List.of()),
@@ -421,7 +419,7 @@ class ViaVerificationSpikeTest {
                 new RuleCase("D04 up", List.of(NODE_TOP, NODE_BOTTOM), via("V", U_NORTH, T_SOUTH, p(110, 250)), List.of()),
                 new RuleCase("M02 (160,110),(220,170)", plain, via("V", A_EAST, B_WEST, p(160, 110), p(220, 170)), List.of()),
                 new RuleCase("M03 3 points", plain, via("V", A_EAST, B_WEST, p(160, 110), p(220, 170), p(320, 220)), List.of()),
-                new RuleCase("V10-like AUTO F1 + VIA (250,60) label", labeled, via("V", A_EAST, B_WEST, p(250, 60)), List.of(f1)));
+                new RuleCase("V10-like AUTO F1 + VIA (250,60) annotation", annotated, via("V", A_EAST, B_WEST, p(250, 60)), List.of(f1)));
     }
 
     /** 1 候補の評価。 */
@@ -469,7 +467,7 @@ class ViaVerificationSpikeTest {
         int cases = 0;
         int okCases = 0;
         for (RuleCase item : ruleCases()) {
-            List<RoutingShape> shapes = item.shapes();
+            List<Node> shapes = item.shapes();
             // 対照。AUTO だけ (VIA なし)
             RunResult control = item.autos().isEmpty() ? null
                     : ViaCandidateA.run(shapes, List.of(), item.autos(), Options.graph(DummyShape.VERTICAL_LINE), TIMEOUT);
@@ -568,15 +566,14 @@ class ViaVerificationSpikeTest {
     /** 候補不足による失敗と幾何上の不可能を分ける。全候補が同じ理由で失敗するとき、配線の前に判別できるか。 */
     @Test
     void 全候補が不成立のとき_幾何上の不可能と方式の構造的な失敗を分ける() {
-        Obstacle label = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
-        List<RoutingShape> labeled = List.of(NODE_A, NODE_B, label);
-        List<RoutingShape> plain = List.of(NODE_A, NODE_B);
+        List<Node> annotated = List.of(NODE_A, NODE_B, ANNOTATION);
+        List<Node> plain = List.of(NODE_A, NODE_B);
         Map<String, String> rows = new LinkedHashMap<>();
 
-        record FailureCase(String id, List<RoutingShape> shapes, ViaEdge edge, Map<Status, Integer> expected, String expectedClass) {
+        record FailureCase(String id, List<Node> shapes, ViaEdge edge, Map<Status, Integer> expected, String expectedClass) {
         }
         List<FailureCase> cases = List.of(
-                new FailureCase("impossible: via inside the label (250,110)", labeled, via("V", A_EAST, B_WEST, p(250, 110)),
+                new FailureCase("impossible: via inside the annotation (250,110)", annotated, via("V", A_EAST, B_WEST, p(250, 110)),
                         Map.of(Status.INPUT_CONTRADICTION, 4), "幾何上の不可能。起動前検査で全候補が拒否される (起動 0 回)"),
                 new FailureCase("source port: via at (100,110)", plain, via("V", A_EAST, B_WEST, p(100, 110)),
                         Map.of(Status.OK, 2, Status.EMPTY_SEGMENT, 1, Status.REVERIFY_FAILED, 1),
@@ -626,7 +623,7 @@ class ViaVerificationSpikeTest {
         String autos = describeAutos(run);
         assertEquals(1, run.viaEdges().size());
         if (report.ok()) {
-            assertEquals(ElkGraphMapper.shapeBufferDistance(item.shapes()), run.buffer());
+            assertEquals(ElkGraphMapper.shapeBufferDistance(item.shapes(), run.requests().get(0).edges()), run.buffer());
             assertTrue(report.reverify().isEmpty());
             assertTrue(report.order().passed());
         }
@@ -689,8 +686,8 @@ class ViaVerificationSpikeTest {
                 new PrecisionProbe("99000.5 (正確に半分は偶数へ)", 99000.5, false));
         for (PrecisionProbe probe : viaProbes) {
             double bx = Math.max(400, Math.ceil(probe.original()) + 100);
-            List<RoutingShape> shapes = List.of(
-                    new Node(new NodeId("L"), new Rect(-400, 80, 100, 60), 0), new Node(new NodeId("R"), new Rect(bx, 80, 100, 60), 0));
+            List<Node> shapes = List.of(
+                    new Node(new NodeId("L"), new Rect(-400, 80, 100, 60), 0, true), new Node(new NodeId("R"), new Rect(bx, 80, 100, 60), 0, true));
             Endpoint from = new Endpoint(new NodeId("L"), new Point(-300, 110), Side.EAST);
             Endpoint to = new Endpoint(new NodeId("R"), new Point(bx, 110), Side.WEST);
             RunResult run = ViaCandidateA.run(shapes, List.of(spec(DummyShape.VERTICAL_LINE, via("V", from, to, p(probe.original(), 110)), THROUGH_RIGHT)),
@@ -722,12 +719,12 @@ class ViaVerificationSpikeTest {
                 new PrecisionProbe("100.01 → ポート −99.99", -99.99, true),
                 new PrecisionProbe("100.1234567 → ポート −99.8765433", -99.8765433, false))) {
             // 幅 = ポート x + 200。L の EAST ポートが probe.original() になる
-            Node l = new Node(new NodeId("L"), new Rect(-200, -30, probe.original() + 200, 60), 0);
+            Node l = new Node(new NodeId("L"), new Rect(-200, -30, probe.original() + 200, 60), 0, true);
             Endpoint from = new Endpoint(new NodeId("L"), new Point(probe.original(), 0), Side.EAST);
             Endpoint to = new Endpoint(new NodeId("R"), new Point(100, 0), Side.WEST);
             Capture capture = new Capture();
             RoutingResult result = new LibavoidEdgeRouter(capture, TIMEOUT)
-                    .route(new RoutingRequest(List.of(l, new Node(new NodeId("R"), new Rect(100, -30, 100, 60), 0)),
+                    .route(new RoutingRequest(List.of(l, new Node(new NodeId("R"), new Rect(100, -30, 100, 60), 0, true)),
                             List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
             CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
             double rawStart = capture.root == null ? Double.NaN
@@ -746,12 +743,12 @@ class ViaVerificationSpikeTest {
         // 中心ポート。幅の半分が 0.05 刻み (保たれる) と 0.0625 刻み (失われる)
         for (PrecisionProbe probe : List.of(new PrecisionProbe("幅 100.1 → 中心 1050.05", 1050.05, true),
                 new PrecisionProbe("幅 100.125 → 中心 1050.0625", 1050.0625, false))) {
-            Node top = new Node(new NodeId("T"), new Rect(1000, -30, probe.original() - 1000, 60), 0);
+            Node top = new Node(new NodeId("T"), new Rect(1000, -30, probe.original() - 1000, 60), 0, true);
             Endpoint from = new Endpoint(new NodeId("T"), new Point(probe.original(), 30), Side.SOUTH);
             Endpoint to = new Endpoint(new NodeId("U"), new Point(probe.original(), 400), Side.NORTH);
             Capture capture = new Capture();
             RoutingResult result = new LibavoidEdgeRouter(capture, TIMEOUT).route(new RoutingRequest(
-                    List.of(top, new Node(new NodeId("U"), new Rect(1000, 400, 100, 60), 0)),
+                    List.of(top, new Node(new NodeId("U"), new Rect(1000, 400, 100, 60), 0, true)),
                     List.of(new RouteRequest(new EdgeId("AUTO"), from, to)), List.of()));
             CoordinatePrecisionTest.RoundTrip simulated = CoordinatePrecisionTest.roundTrip(probe.original(), LibavoidEdgeRouter.COORDINATE_OFFSET);
             double rawStart = ((ElkGraphMapper.RouteRead.Present) ElkGraphMapper.readRoute(capture.root.getContainedEdges().get(0), LibavoidEdgeRouter.COORDINATE_OFFSET)).route().start().x();
@@ -789,7 +786,7 @@ class ViaVerificationSpikeTest {
     }
 
     /** 連結後の経路を元の辺と元の図形で再検証した結果を文字列にする (記録用)。 */
-    static String reverify(ViaEdge edge, Polyline route, List<RoutingShape> shapes) {
+    static String reverify(ViaEdge edge, Polyline route, List<Node> shapes) {
         RouteConstraints.Violations violations = RouteConstraints.check(
                 new RouteRequest(edge.edgeId(), edge.source(), edge.target()), route, RouteConstraints.forbiddenAreas(shapes));
         return violations.isEmpty() ? "なし" : violations.toString();

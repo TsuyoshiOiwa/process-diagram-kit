@@ -3,6 +3,7 @@ package io.github.tsuyoshioiwa.pdk.routing.libavoid;
 import io.github.tsuyoshioiwa.pdk.geometry.Point;
 import io.github.tsuyoshioiwa.pdk.geometry.Polyline;
 import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
+import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.RouteConstraints;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 
@@ -61,7 +62,8 @@ final class RouteValidator {
      *
      * @param edge      依頼した辺
      * @param route     返った経路 ({@link #snapEndpoints} で端点を合わせたもの)
-     * @param areas     図形ごとの禁止領域 ({@link RouteConstraints#forbiddenAreas})。接続点を持つノードの分を含む
+     * @param areas     図形ごとの禁止領域 ({@link RouteConstraints#forbiddenAreas})。{@link Node#obstacle()} が true の
+     *                  ノードの分だけを含み、false のノードの分はない。接続元・接続先のノードの分も、true なら含まれる
      * @return 違反している場合だけその理由。制約を満たしていれば空
      */
     static Optional<String> validate(RouteRequest edge, Polyline route, List<RouteConstraints.ForbiddenArea> areas) {

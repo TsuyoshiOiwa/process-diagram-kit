@@ -32,10 +32,10 @@ public record FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd
     }
 
     /**
-     * 自動配線の回避対象として {@link io.github.tsuyoshioiwa.pdk.routing.RoutingRequest#fixedRoutes()} に渡す型。
+     * 検査済みの固定経路を {@link io.github.tsuyoshioiwa.pdk.routing.RoutingRequest#fixedRoutes()} に渡すための型。
      * 同じエッジ ID と同じ点列を持つ {@link FixedRoute} を返す (点列はコピーしない)。FIXED は AUTO の
-     * {@code edges} には加えない。現行の {@code LibavoidEdgeRouter} は {@code fixedRoutes} を配線に使わない
-     * (ADR-0003 決定7)。
+     * {@code edges} には加えない。FIXED は検査のみで、ほかの辺 (AUTO・VIA) の探索にも障害物にも入れない
+     * (ADR-0020 決定2)。{@code LibavoidEdgeRouter} は {@code fixedRoutes} を配線に使わない (ADR-0003 決定7)。
      */
     public FixedRoute toFixedRoute() {
         return new FixedRoute(edgeId, route);

@@ -10,7 +10,6 @@ import io.github.tsuyoshioiwa.pdk.routing.Endpoint;
 import io.github.tsuyoshioiwa.pdk.routing.FixedRoute;
 import io.github.tsuyoshioiwa.pdk.routing.Node;
 import io.github.tsuyoshioiwa.pdk.routing.NodeId;
-import io.github.tsuyoshioiwa.pdk.routing.Obstacle;
 import io.github.tsuyoshioiwa.pdk.routing.RouteFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RouteRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RouteResult;
@@ -19,7 +18,6 @@ import io.github.tsuyoshioiwa.pdk.routing.RouteWarningKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingFailureKind;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingRequest;
 import io.github.tsuyoshioiwa.pdk.routing.RoutingResult;
-import io.github.tsuyoshioiwa.pdk.routing.RoutingShape;
 import org.eclipse.elk.alg.libavoid.server.LibavoidServerException;
 import org.eclipse.elk.graph.ElkEdge;
 import org.eclipse.elk.graph.ElkGraphFactory;
@@ -51,16 +49,16 @@ class LibavoidEdgeRouterViaTest {
     private static final double OFFSET = LibavoidEdgeRouter.COORDINATE_OFFSET;
     private static final Duration TIMEOUT = Duration.ofSeconds(1);
 
-    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0);
-    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0);
-    private static final Node A4 = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4);
-    private static final Node B4 = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4);
-    private static final Obstacle LABEL = new Obstacle("GTW-001002.label", new Rect(190, 94, 120, 32), 4);
+    private static final Node A = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 0, true);
+    private static final Node B = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 0, true);
+    private static final Node A4 = new Node(new NodeId("A"), new Rect(0, 80, 100, 60), 4, true);
+    private static final Node B4 = new Node(new NodeId("B"), new Rect(400, 80, 100, 60), 4, true);
+    private static final Node ANNOTATION = new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, true);
     private static final Endpoint A_EAST = new Endpoint(new NodeId("A"), new Point(100, 110), Side.EAST);
     private static final Endpoint B_WEST = new Endpoint(new NodeId("B"), new Point(400, 110), Side.WEST);
 
-    private static final List<RoutingShape> PLAIN = List.of(A, B);
-    private static final List<RoutingShape> LABELED = List.of(A, B, LABEL);
+    private static final List<Node> PLAIN = List.of(A, B);
+    private static final List<Node> ANNOTATED = List.of(A, B, ANNOTATION);
 
     /** ELK のレイアウト呼び出しの偽物。呼び出し回数ごとに異なる応答を返せる (再探索の試行に対応)。 */
     private static final class ScriptedServer implements ElkLayoutInvoker {
@@ -208,7 +206,7 @@ class LibavoidEdgeRouterViaTest {
         return new RouteRequest(new EdgeId(id), A_EAST, B_WEST);
     }
 
-    private static RoutingRequest request(List<RoutingShape> shapes, RouteRequest... edges) {
+    private static RoutingRequest request(List<Node> shapes, RouteRequest... edges) {
         return new RoutingRequest(shapes, List.of(edges), List.of());
     }
 
@@ -323,11 +321,11 @@ class LibavoidEdgeRouterViaTest {
     @Test
     void AUTOとVIAを混在させ結果は元の入力順で1辺1結果を返す_P07_B06() {
         ScriptedServer server = new ScriptedServer();
-        server.script.add(responses(request(LABELED, via("V2", 250, 60), auto("F1"), via("V3", 250, 110)),
+        server.script.add(responses(request(ANNOTATED, via("V2", 250, 60), auto("F1"), via("V3", 250, 110)),
                 Map.of("V2", cleanRoute(250, 60), "F1", F1_LEGIT)));
         FixedRoute f4 = new FixedRoute(new EdgeId("F4"), Polyline.of(new Point(100, 140), new Point(400, 140)));
-        // V3 の必須点 (250,110) はラベルの本体内部 → 起動前拒否
-        RoutingRequest request = new RoutingRequest(LABELED, List.of(via("V2", 250, 60), auto("F1"), via("V3", 250, 110)), List.of(f4));
+        // V3 の必須点 (250,110) は注釈の本体内部 → 起動前拒否
+        RoutingRequest request = new RoutingRequest(ANNOTATED, List.of(via("V2", 250, 60), auto("F1"), via("V3", 250, 110)), List.of(f4));
 
         RoutingResult.Completed completed = completed(new LibavoidEdgeRouter(server, TIMEOUT).route(request));
 
@@ -339,10 +337,10 @@ class LibavoidEdgeRouterViaTest {
         assertInstanceOf(RouteResult.Routed.class, completed.results().get(1));
         RouteResult.Failed v3 = failed(completed, 2);
         assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, v3.kind());
-        assertEquals("必須点 0 Point[x=250.0, y=110.0] が図形 GTW-001002.label の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある",
+        assertEquals("必須点 0 Point[x=250.0, y=110.0] が図形 NOTE-001003 の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある",
                 v3.reason());
         assertEquals(1, server.invocations, "起動 1 回、再探索なし");
-        assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), sentNodeIds(server, 0), "拒否した V3 の仮想要素はない");
+        assertEquals(List.of("A", "B", "NOTE-001003", "__via__V2#0"), sentNodeIds(server, 0), "拒否した V3 の仮想要素はない");
         assertEquals(List.of("V2#0", "V2#1", "F1"), sentEdgeIds(server, 0), "通常辺・分割辺を 1 つのグラフに。入力順 (VIA はその位置で区間に展開)");
         assertEquals(List.of(f4), request.fixedRoutes(), "FIXED は不変で結果には含めない");
     }
@@ -355,28 +353,28 @@ class LibavoidEdgeRouterViaTest {
         Map<String, List<double[]>> routes = Map.of("V2", cleanRoute(250, 60), "F1", F1_LEGIT);
 
         ScriptedServer reversed = new ScriptedServer();
-        reversed.script.add(responses(request(LABELED, v3, f1, v2), routes));
+        reversed.script.add(responses(request(ANNOTATED, v3, f1, v2), routes));
         assertEquals(List.of("V3", "F1", "V2"), edgeIds(new LibavoidEdgeRouter(reversed, TIMEOUT).route(
-                new RoutingRequest(LABELED, List.of(v3, f1, v2), List.of()))));
-        assertEquals(List.of("A", "B", "GTW-001002.label", "__via__V2#0"), sentNodeIds(reversed, 0));
+                new RoutingRequest(ANNOTATED, List.of(v3, f1, v2), List.of()))));
+        assertEquals(List.of("A", "B", "NOTE-001003", "__via__V2#0"), sentNodeIds(reversed, 0));
         assertEquals(List.of("F1", "V2#0", "V2#1"), sentEdgeIds(reversed, 0), "V3 は送らないので F1 が先頭");
 
         ScriptedServer fFirst = new ScriptedServer();
-        fFirst.script.add(responses(request(LABELED, f1, v2, v3), routes));
+        fFirst.script.add(responses(request(ANNOTATED, f1, v2, v3), routes));
         assertEquals(List.of("F1", "V2", "V3"), edgeIds(new LibavoidEdgeRouter(fFirst, TIMEOUT).route(
-                new RoutingRequest(LABELED, List.of(f1, v2, v3), List.of()))));
+                new RoutingRequest(ANNOTATED, List.of(f1, v2, v3), List.of()))));
         assertEquals(List.of("F1", "V2#0", "V2#1"), sentEdgeIds(fFirst, 0));
     }
 
     @Test
     void 全件拒否なら起動0回で失敗を入力順に返す_P07_C07() {
         ScriptedServer server = new ScriptedServer();
-        RouteRequest bad1 = via("V6", 250, 110);       // ラベル本体内部
+        RouteRequest bad1 = via("V6", 250, 110);       // 注釈本体内部
         RouteRequest bad2 = new RouteRequest(new EdgeId("F3"), A_EAST_OFF_EDGE, B_WEST);   // 接続点が辺上にない
-        RouteRequest bad3 = via("V3", 250, 92);        // ラベル余白内部
+        RouteRequest bad3 = via("V3", 250, 92);        // 注釈余白内部
 
         RoutingResult.Completed completed = completed(new LibavoidEdgeRouter(server, TIMEOUT).route(
-                new RoutingRequest(LABELED, List.of(bad1, bad2, bad3), List.of())));
+                new RoutingRequest(ANNOTATED, List.of(bad1, bad2, bad3), List.of())));
 
         assertEquals(List.of("V6", "F3", "V3"), edgeIds(completed));
         assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, failed(completed, 0).kind());
@@ -428,11 +426,11 @@ class LibavoidEdgeRouterViaTest {
 
     @Test
     void 端点の不成立は必須点の不成立より先に返す_P01_C06() {
-        // VIA の始点が未定義で、必須点も禁止領域の内部。端点 (INVALID_ENDPOINT) が必須点 (UNSATISFIABLE) より先
+        // VIA の始点が未定義で、必須点も注釈 (true) の禁止領域の内部。端点 (INVALID_ENDPOINT) が必須点 (UNSATISFIABLE) より先
         RouteRequest vx = new RouteRequest(new EdgeId("VX"), new Endpoint(new NodeId("Z"), new Point(10, 10), Side.EAST), B_WEST,
                 List.of(new Point(250, 110)));
         ScriptedServer server = new ScriptedServer();
-        RoutingRequest request = new RoutingRequest(LABELED, List.of(vx), List.of());
+        RoutingRequest request = new RoutingRequest(ANNOTATED, List.of(vx), List.of());
 
         RouteResult.Failed failed = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request), 0);
 
@@ -443,16 +441,91 @@ class LibavoidEdgeRouterViaTest {
 
     @Test
     void 両端とも不正なら両方の理由を並べる_P01_C06() {
+        // 接続元は A の辺上にない点、接続先は注釈 (true) の余白込みの左端で本体の WEST 辺 (x = 190) 上にない点。
+        // 通過可否にかかわらず辺上の判定は行うので、両端とも「辺上にない」理由で拒否する (旧試験は接続先を「接続点を持てない要素」としていた)
         Endpoint offEdge = new Endpoint(new NodeId("A"), new Point(100, 60), Side.WEST);
-        Endpoint onLabel = new Endpoint(new NodeId("GTW-001002.label"), new Point(186, 110), Side.WEST);
-        RouteRequest vx = new RouteRequest(new EdgeId("VX"), offEdge, onLabel, List.of(new Point(250, 60)));
+        Endpoint offAnnotation = new Endpoint(new NodeId("NOTE-001003"), new Point(186, 110), Side.WEST);
+        RouteRequest vx = new RouteRequest(new EdgeId("VX"), offEdge, offAnnotation, List.of(new Point(250, 60)));
         ScriptedServer server = new ScriptedServer();
 
-        RouteResult.Failed failed = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(LABELED, vx)), 0);
+        RouteResult.Failed failed = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(ANNOTATED, vx)), 0);
 
         assertEquals(RouteFailureKind.INVALID_ENDPOINT, failed.kind());
-        assertTrue(failed.reason().startsWith("接続元: 接続点 (100.0, 60.0) がノード A"), failed.reason());
-        assertTrue(failed.reason().contains(" / 接続先: 要素 GTW-001002.label は接続点を持てない"), failed.reason());
+        assertEquals("接続元: 接続点 (100.0, 60.0) がノード A Rect[x=0.0, y=80.0, width=100.0, height=60.0] の WEST 辺上にない"
+                + " / 接続先: 接続点 (186.0, 110.0) がノード NOTE-001003 Rect[x=190.0, y=94.0, width=120.0, height=32.0] の WEST 辺上にない",
+                failed.reason());
+        assertEquals(0, server.invocations);
+    }
+
+    // ---- 通過可否 (ADR-0020 決定3)。同じ矩形を true / false で切り替えると、VIA 必須点の所属 (起動前検査の (d)) と
+    //      連結後の再検証だけが切り替わる。端点の検査は変わらない ----
+
+    /** 注釈と同じ矩形 [190, 94, 120, 32]、余白 4。{@code obstacle} だけが違う。 */
+    private static Node annotation(boolean obstacle) {
+        return new Node(new NodeId("NOTE-001003"), new Rect(190, 94, 120, 32), 4, obstacle);
+    }
+
+    @Test
+    void 同じ矩形をtrueからfalseに切り替えると必須点がその内部にあっても起動前に拒否されず配線できる() {
+        // V2 の必須点 (250,110) は注釈の本体内部。true なら起動前拒否、false なら同じ入力が配線できる
+        RouteRequest v2 = via("V2", 250, 110);
+
+        ScriptedServer blocking = new ScriptedServer();
+        blocking.script.add(Map.of("V2#0", pts(100, 110, 250, 110), "V2#1", pts(250, 110, 400, 110)));
+        RoutingRequest blockingRequest = new RoutingRequest(List.of(A, B, annotation(true)), List.of(v2), List.of());
+        RouteResult.Failed rejected = failed(new LibavoidEdgeRouter(blocking, TIMEOUT).route(blockingRequest), 0);
+
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, rejected.kind());
+        assertEquals("必須点 0 Point[x=250.0, y=110.0] が図形 NOTE-001003 の禁止領域 Rect[x=186.0, y=90.0, width=128.0, height=40.0] の内部にある",
+                rejected.reason());
+        assertEquals(0, blocking.invocations, "起動前に拒否");
+
+        ScriptedServer passable = new ScriptedServer();
+        passable.script.add(Map.of("V2#0", pts(100, 110, 250, 110), "V2#1", pts(250, 110, 400, 110)));
+        RoutingRequest passableRequest = new RoutingRequest(List.of(A, B, annotation(false)), List.of(v2), List.of());
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(passable, TIMEOUT).route(passableRequest), 0);
+
+        assertEquals(Polyline.of(new Point(100, 110), new Point(250, 110), new Point(400, 110)), routed.route(),
+                "false なら注釈の本体を通って直進できる。必須点は頂点");
+        assertEquals(1, passable.invocations);
+    }
+
+    @Test
+    void 同じ矩形をtrueからfalseに切り替えると連結後の再検証の侵入だけが消える() {
+        // 起動前検査を通る必須点 (250,60) で、連結後の経路が注釈の余白の帯 (y = 92、x ∈ (186, 250)) を横切る場合
+        RouteRequest v2 = via("V2", 250, 60);
+        Map<String, List<double[]>> script = Map.of("V2#0", pts(100, 110, 141, 110, 141, 92, 250, 92, 250, 60),
+                "V2#1", pts(250, 60, 359, 60, 359, 110, 400, 110));
+
+        ScriptedServer blocking = new ScriptedServer();
+        blocking.script.add(script);
+        RouteResult.Failed rejected = failed(new LibavoidEdgeRouter(blocking, TIMEOUT)
+                .route(new RoutingRequest(List.of(A, B, annotation(true)), List.of(v2), List.of())), 0);
+        assertEquals(RouteFailureKind.UNSATISFIABLE_CONSTRAINT, rejected.kind());
+        assertEquals("経路が障害物の内部を通る: [NOTE-001003]", rejected.reason(), "連結後の経路が true の注釈の帯を通る");
+
+        ScriptedServer passable = new ScriptedServer();
+        passable.script.add(script);
+        RouteResult.Routed routed = routed(new LibavoidEdgeRouter(passable, TIMEOUT)
+                .route(new RoutingRequest(List.of(A, B, annotation(false)), List.of(v2), List.of())), 0);
+        assertEquals(Polyline.of(new Point(100, 110), new Point(141, 110), new Point(141, 92), new Point(250, 92),
+                new Point(250, 60), new Point(359, 60), new Point(359, 110), new Point(400, 110)), routed.route());
+    }
+
+    @Test
+    void 注釈の本体の辺上にない接続点はtrueでもfalseでもVIAの起動前に拒否する() {
+        // 接続点の検査は通過可否にかかわらない (ADR-0020 決定1・3)。必須点 (250,110) が注釈の内部かどうかより先に端点を返す
+        Endpoint offAnnotation = new Endpoint(new NodeId("NOTE-001003"), new Point(186, 110), Side.WEST);
+        for (Node note : List.of(annotation(true), annotation(false))) {
+            ScriptedServer server = new ScriptedServer();
+            RouteRequest toOff = new RouteRequest(new EdgeId("VX"), A_EAST, offAnnotation, List.of(new Point(250, 110)));
+            RouteResult.Failed failed = failed(new LibavoidEdgeRouter(server, TIMEOUT)
+                    .route(new RoutingRequest(List.of(A, B, note), List.of(toOff), List.of())), 0);
+
+            assertEquals(RouteFailureKind.INVALID_ENDPOINT, failed.kind(), note.toString());
+            assertTrue(failed.reason().startsWith("接続先: 接続点 (186.0, 110.0) がノード NOTE-001003"), failed.reason());
+            assertEquals(0, server.invocations);
+        }
     }
 
     // ---- 区間の応答欠落 (10 I06、09b B10)。ルーターは構造化した失敗を返し、VIA 層が対応表で元の辺と区間番号に戻す ----
@@ -629,11 +702,11 @@ class LibavoidEdgeRouterViaTest {
     @Test
     void 連結後の経路が第三者の禁止領域を横切ればその辺だけの失敗にする_P03() {
         ScriptedServer server = new ScriptedServer();
-        server.script.add(responses(request(LABELED, via("V2", 250, 60)), Map.of("V2", pts(100, 110, 141, 110, 141, 60, 250, 60, 250, 110, 400, 110))));
+        server.script.add(responses(request(ANNOTATED, via("V2", 250, 60)), Map.of("V2", pts(100, 110, 141, 110, 141, 60, 250, 60, 250, 110, 400, 110))));
 
-        RouteResult.Failed v2 = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(LABELED, via("V2", 250, 60))), 0);
+        RouteResult.Failed v2 = failed(new LibavoidEdgeRouter(server, TIMEOUT).route(request(ANNOTATED, via("V2", 250, 60))), 0);
 
-        assertEquals("経路が障害物の内部を通る: [GTW-001002.label]", v2.reason(), "元の図形だけの禁止領域で再検証する");
+        assertEquals("経路が障害物の内部を通る: [NOTE-001003]", v2.reason(), "元の図形だけの禁止領域で再検証する");
     }
 
     @Test
@@ -811,8 +884,8 @@ class LibavoidEdgeRouterViaTest {
 
     // ---- P08 再探索 (ADR-0012 決定13、ADR-0013 決定1・3・4)。脚本化した追跡 S1〜S6、R1〜R5 (結果書 11 §5.4・§8) ----
 
-    private static final Obstacle C_AT_60 = new Obstacle("C", new Rect(300, 50, 20, 20), 0);
-    private static final Obstacle C_AT_200 = new Obstacle("C", new Rect(300, 190, 20, 20), 0);
+    private static final Node C_AT_60 = new Node(new NodeId("C"), new Rect(300, 50, 20, 20), 0, true);
+    private static final Node C_AT_200 = new Node(new NodeId("C"), new Rect(300, 190, 20, 20), 0, true);
 
     @Test
     void 初回失敗辺が混在しても再探索対象の辺が解消すれば採用する_S1_Q8() {
@@ -1260,7 +1333,7 @@ class LibavoidEdgeRouterViaTest {
         // V3 は起動前拒否。試行 1 で起動失敗 → 個別結果なし (V3 の拒否も公開結果には現れない)
         RouteRequest v2 = via("V2", 250, 60);
         RouteRequest v3 = via("V3", 250, 110);
-        RoutingRequest request = new RoutingRequest(LABELED, List.of(v3, v2), List.of());
+        RoutingRequest request = new RoutingRequest(ANNOTATED, List.of(v3, v2), List.of());
         ScriptedServer server = failingAt(0, new LibavoidServerException("Failed to start libavoid server process."));
 
         RoutingResult.Failed failed = graphFailure(new LibavoidEdgeRouter(server, TIMEOUT).route(request));
