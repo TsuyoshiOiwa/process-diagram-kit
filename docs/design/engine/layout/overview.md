@@ -45,7 +45,7 @@ flowchart TD
     style L2 fill:#1168bd,color:#fff
 ```
 
-呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形とコンテナを routing の `Node` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。`Node` は 1 つの型で、第 4 成分 `obstacle` に「辺ごとに `shape.z > flow.z` で決めた、その図形が障害物かどうか」を渡す (ADR-0018 決定1、ADR-0020 決定3)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベル (見出しを含む) は障害物にしない (ADR-0019 決定1)。配線の余白をどう扱うかは application が決める (layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。配線の確定後は、application が辺ごとに 辺 ID、確定経路の点列、解決済みの文字条件、配置パターンを `EdgeLabelSpec` にまとめて `EdgeLabelPlacer` に渡し、返った `EdgeLabelResult` (配置結果と警告) を scene に渡す (ADR-0019 決定1、ADR-0022 決定3)。diagram は未実装。application のうち、結果の図形とコンテナを `Node` にし、辺ごとに `obstacle` を決めて `RoutingRequest` のグループを組むまで (配線計画) は実装済みで、ルーターの呼び出し以降は未実装 ([application の概要](../application/overview.md))。
+呼び出し側 (application) が実装することは、diagram が解決した図のモデルから `LayoutInput` を作り、結果の図形とコンテナを routing の `Node` に、辺の両端の `ConnectionPoint` を routing の `Endpoint` に変換して `RoutingRequest` を組み立てることである (ADR-0016 決定9・10)。`Node` は 1 つの型で、第 4 成分 `obstacle` に「辺ごとに `shape.z > flow.z` で決めた、その図形が障害物かどうか」を渡す (ADR-0018 決定1、ADR-0020 決定3)。辺の両端は図形とコンテナのどちらにも指定できるため、`PlacedEdge` の `sourceId` / `targetId` は `LayoutResult.shapes` と `LayoutResult.containers` の両方から探す (ADR-0020 決定1)。結果では図形とコンテナの区別が保たれ、辺はどちらに接続したかを型で示さない。ラベル (見出しを含む) は障害物にしない (ADR-0019 決定1)。配線の余白をどう扱うかは application が決める (layout は余白を加えない)。描画属性 (形状、アイコン、スタイル、z) は `LayoutResult` に持たせず、scene は解決済みの図のモデルから受け取る。配線の確定後は、application が辺ごとに 辺 ID、確定経路の点列、解決済みの文字条件、配置パターンを `EdgeLabelSpec` にまとめて `EdgeLabelPlacer` に渡し、返った `EdgeLabelResult` (配置結果と警告) を scene に渡す (ADR-0019 決定1、ADR-0022 決定3)。diagram は未実装。application は、結果の図形とコンテナを `Node` にし、辺ごとに `obstacle` を決めて `RoutingRequest` のグループを組む (配線計画) から、ルーターの呼び出し、FIXED と AUTO・VIA の確定経路の統合、`EdgeLabelSpec` の組立と辺ラベル配置の呼び出しまで (工程 3〜6) を実装済みで、実際のルーターと `EdgeLabelPlacer` を渡して共通例 P1 を実プロセスで通す結合も確認してある ([application の概要](../application/overview.md)、[結合試験の結果書](../../plans/15j-integration-result.md))。
 
 ### 1.3 担当しないこと
 
@@ -78,7 +78,7 @@ flowchart TD
 | 図形ラベルの計測、明示改行、幅による分割、整列、実描画領域 | 対応済み (13e-2)。`LabelSpec` → `PlacedLabel`。同梱の IPAゴシックで計測 | ADR-0017 決定2〜5、3.6、[図形ラベルの計測と配置](labels.md) |
 | 辺ラベルの配置 (配線後の別 API) | 対応済み (2026-12-31)。`EdgeLabelPlacer.place(EdgeLabelSpec)` → `EdgeLabelResult`。線分の選択、中央配置、間隔、警告。折返し幅・斜線・退化線分・両端余白の扱いは採用案で実装 ([辺ラベルの配置 (配線後)](edge-labels.md#備考)) | ADR-0019 決定2・3、ADR-0022 決定3、[辺ラベルの配置 (配線後)](edge-labels.md) |
 | 配置領域の auto、複数ラベル | 未実装 (追加要件) | ADR-0017 |
-| 配置に必須の情報が欠けたまま SVG を出力しない | 呼び出し側 (application、未実装) が `diagnostics` で判断 | ADR-0016 決定8 |
+| 配置に必須の情報が欠けたまま SVG を出力しない | 呼び出し側 (application のビルドの入口) が配置診断の ERROR で配線以降の工程を呼ばず、`diagnostics` を返す (実装済み)。SVG 出力の抑止は render が未実装のため未確認 | ADR-0016 決定8、ADR-0022 決定4 |
 
 ## 2. 利用方法
 

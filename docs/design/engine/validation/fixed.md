@@ -18,7 +18,7 @@
 - `FixedRouteValidator.Request(String diagramId, List<Node> nodes, List<FixedEdge> edges)`。`diagramId` は空白でない。リストは不変コピー。図形はすべて `routing.Node` (ADR-0020 決定3)。辺の端点になる図形 (通過可否を問わない) と、端点にならない true の図形の両方を渡す。図形 ID は一意、エッジ ID は一意 (重複は `IllegalArgumentException`)。診断の図形 ID は `nodes` の入力順で並ぶ。
   - 端点の解決 (接続先の検索、辺上の判定、始点・終点の一致、明示方向) は全ノードを参照する。`Node.obstacle()` が false のノードも接続先になれる (ADR-0020 決定1)。
   - 禁止領域は `obstacle` が true のノードだけから作る (ADR-0020 決定3)。false のノードの本体の内部を通る経路に侵入の警告は出ない。false の余白は使わない。FIXED の侵入検査にも、当該の辺と同じ選別規則 (`shape.z > flow.z`、ADR-0018 決定1) で決めた `obstacle` を渡す。異なる障害物集合の FIXED を 1 つの要求で検査しない (集合ごとに要求を分ける)。
-- `FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd target)`。点列は利用者が指定したまま。検査は点を削除・並べ替え・補正しない。中間の重複点もそのまま保持する。`toFixedRoute()` で検査済みの固定経路を `routing.FixedRoute` として `RoutingRequest.fixedRoutes()` へ渡す型を作る。FIXED は検査のみで AUTO・VIA の探索にも障害物にも入れない (ADR-0020 決定2)。FIXED は AUTO の `edges` には加えない。
+- `FixedEdge(EdgeId edgeId, Polyline route, FixedEnd source, FixedEnd target)`。点列は利用者が指定したまま。検査は点を削除・並べ替え・補正しない。中間の重複点もそのまま保持する。`toFixedRoute()` はこの辺を `routing.FixedRoute` (辺 ID と点列) にした値を返す便宜メソッドで、`RoutingRequest.fixedRoutes()` に登録できるが、登録しても配線結果は変わらず重複検査だけが行われる。FIXED は検査のみで AUTO・VIA の探索にも他の辺の障害物にも入れない (ADR-0020 決定2)。FIXED は AUTO の `edges` には加えない。検査済みの固定経路は application の FIXED 検査のゲートが点列を変えずに確定経路としてまとめ、現行の application は `fixedRoutes` には入れない ([application 開発者向け](../application/developer-guide.md#fixed-検査のゲート))。
 - `FixedEnd(Endpoint endpoint, Optional<Side> explicitDirection)`。`endpoint` はノード ID・確定した位置・解決済みの辺 (layout が決めた辺)。`explicitDirection` は利用者が明示した接続方向、未指定なら空。ファクトリは `explicit(Endpoint, Side)` と `unspecified(Endpoint)`。
   - 明示方向と解決済みの辺は一致しなくてもよい。角の接続点は隣接する 2 つの辺のどちらにも属すが、生成時には本体矩形が分からず、正当な角の指定と辺上にない指定を区別できないからである。方向の不一致だけでは生成を拒否しない。
   - `effectiveSide()` は検査に使う接続方向。明示があればそれ、なければ `Endpoint.side()`。方向の整合の検査と余白からの退出の走査で同じ値を使う (ADR-0010 決定2)。元の `Endpoint` は書き換えない。
@@ -146,11 +146,11 @@
 ## 備考
 
 - 同一直線の許容値の方式は未判断。角度で判定するので、変位 |a| < ulp(座標) / 1e-9 (≈ 座標 × 1〜2e-7) の短い区間があるとき、丸め誤差を折れと誤ることがある (座標 100 で 1.4e-5 px、1000 で 1.1e-4 px、9000 で 1.8e-3 px、1e7 で 1.9 px。通常の図の座標でも短い区間があれば起こる)。WARNING になり、ERROR にはならず、描画結果も変わらない。座標差の誤差伝播 (ULP) に基づく方式との比較は `FixedRouteCollinearityEvaluationTest` と ADR-0010「適用条件」。再検討の契機は layout が小数座標を自動生成する状況 (そのような短い区間が実図に出るか)。
-- 図全体の出力可否 (ERROR がある辺を除いて図を出力するか) は未決定。`Result.hasErrors()` は図全体に ERROR があるかを返すだけ。
-- 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする) と、diagram の RoutingSpec から `FixedEnd` を作る処理 (明示の有無、layout が最初と最後の変位から向きを決める処理) は application の責務で、この設計書の範囲外。
+- 図全体の出力可否は application が決める。FIXED 検査に ERROR が 1 件でもあれば配線前に停止し (外部プロセスを起動しない)、ERROR がある図の SVG は出力しない (ADR-0022 決定4、ADR-0021 決定2)。侵入の WARNING だけなら指定経路を維持して続行する。`Result.hasErrors()` は図全体に ERROR があるかを返すだけ。SVG 出力そのものの抑止は render が未実装のため未確認。
+- 余白の重なりの配置時診断 (ADR-0006 決定8 の表を期待値にする) は未実装で、この設計書の範囲外。layout の出力 (`PlacedEdge` の両端の接続点と絶対折れ点) と辺の配置指定 (`EdgeSpec` の明示方向の有無) から固定経路と `FixedEnd` を組み立てる処理は、application の FIXED 検査のゲートが実装している ([application 開発者向け](../application/developer-guide.md#fixed-検査のゲート))。diagram が原本から `EdgeSpec` を作る処理は未着手。
 
 ## 関連資料
 
-- [経路の検証](../routing/constraints.md) (`forbiddenAreas`、`check` との違い)、[配線の入出力と公開契約](../routing/contract.md) (`Endpoint`、`FixedRoute`)、[ELK Libavoid との接続](../routing/libavoid.md) (端点補正を適用しない)、[座標と経路の値](../geometry.md)。
-- ADR-0002 決定9・10 (矛盾するときは自動修正しない、振り分けは application)、ADR-0006 決定8 (余白の重なり)、ADR-0008 決定2 (自己ループで到達を要求)、ADR-0009 決定1〜12 (FIXED の検査)、ADR-0010 決定1〜6 と「適用条件」(角の接続点、重大度の一元化、辺ごとの結果、処理の分割、同一直線の許容は変えない)、ADR-0018 決定1 (辺ごとの障害物。`obstacle` の決め方)、ADR-0020 決定1〜3 (どのノードも接続先になれる、FIXED は検査のみ、禁止領域は true の Node だけ)。
+- [経路の検証](../routing/constraints.md) (`forbiddenAreas`、`check` との違い)、[配線の入出力と公開契約](../routing/contract.md) (`Endpoint`、`FixedRoute`)、[ELK Libavoid との接続](../routing/libavoid.md) (端点補正を適用しない)、[座標と経路の値](../geometry.md)、[application 開発者向け](../application/developer-guide.md#fixed-検査のゲート) (呼び出し側。固定経路と `FixedEnd` の組み立て、集合ごとの要求、診断の変換と停止)。
+- ADR-0002 決定9・10 (矛盾するときは自動修正しない、振り分けは application)、ADR-0006 決定8 (余白の重なり)、ADR-0008 決定2 (自己ループで到達を要求)、ADR-0009 決定1〜12 (FIXED の検査)、ADR-0010 決定1〜6 と「適用条件」(角の接続点、重大度の一元化、辺ごとの結果、処理の分割、同一直線の許容は変えない)、ADR-0018 決定1 (辺ごとの障害物。`obstacle` の決め方)、ADR-0020 決定1〜3 (どのノードも接続先になれる、FIXED は検査のみ、禁止領域は true の Node だけ)、ADR-0021 決定2 (配線失敗があれば SVG を出さない)、ADR-0022 決定2 の工程 4 と決定4 (FIXED 検査の停止条件。ERROR なら配線前に停止、侵入の WARNING なら続行)。
 - [エンジン開発ガイド](../../../../engine/README.md) の「固定経路の検査 (08)」「固定経路の検査の改善 (08a)」(F01〜F12、A01〜A07 の期待値と実測、同一直線判定の比較表、公開 API の変更と移行)。計画は `docs/plans/08-fixed-route-validation-v2.md`、`docs/plans/08a-fixed-route-refinement.md`。

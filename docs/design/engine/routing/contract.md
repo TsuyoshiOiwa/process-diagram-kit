@@ -119,7 +119,7 @@ sealed interface `RoutingResult` (`Completed`、`Failed`) と sealed interface `
 | `NO_ROUTE` | 辺 | 経路探索の結果、このエッジの経路が見つからなかった。応答欠落とは意味が異なる | 返さない。libavoid は経路を見つけられないとき障害物を横切る直線を返すため、`UNSATISFIABLE_CONSTRAINT` として検出される (ADR-0003 決定3) |
 | `INVALID_ENDPOINT` | 辺 | 接続点が不正。ノードの ID が要求の図形のどこにもない、接続点がノードの本体の指定の向きの辺上にない。通過可否は判定に影響しない。AUTO と VIA で同じ | 返す (起動前) |
 | `UNSATISFIABLE_CONSTRAINT` | 辺 | 制約を充足する経路がない。返った経路が禁止領域を横切る、接続方向に合わない。VIA では指定できない位置の必須点、6 桁で表せない座標 (起動前)、連結後の再検証違反、必須点を通れない、正の長さの自己重複が解消できない (配線後) も ([VIA](via.md#エラーの種別と文言)) | 返す |
-| `UNSUPPORTED_CONSTRAINT` | 辺 | 未対応の指定。VIA を扱えない `EdgeRouter` 実装が、経由点の指定された辺に返す (ADR-0012 決定3)。routing が判定できない指定は application が配線を呼ぶ前に判定し、同じ種別で集約する | 通常返さない (`LibavoidEdgeRouter` は方式の対象外の仮想要素・ピンが生成された場合だけ) |
+| `UNSUPPORTED_CONSTRAINT` | 辺 | 未対応の指定。VIA を扱えない `EdgeRouter` 実装が、経由点の指定された辺に返す (ADR-0012 決定3)。VIA の起動前検査の拒否は routing の内側で `INVALID_ENDPOINT` / `UNSATISFIABLE_CONSTRAINT` として返り、この種別には含めない。FIXED の指定経路は routing の対象外で、validation の検査結果は application が FIXED_VALIDATION の診断として変換する (この種別には集約しない。ADR-0023 決定1) | 通常返さない (`LibavoidEdgeRouter` は方式の対象外の仮想要素・ピンが生成された場合だけ) |
 
 文言 (`reason`) の例と発生条件は [配線 (routing) の概要](overview.md#5-エラー仕様) と [ELK Libavoid との接続](libavoid.md#エラーの種別と文言)。
 

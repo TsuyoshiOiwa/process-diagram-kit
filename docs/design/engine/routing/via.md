@@ -8,7 +8,7 @@
 - VIA は「始点から終点まで、指定した点を指定順に必ず通り、その間を自動配線する」。各点で曲がる必要はなく、点そのものの 90 度の折れは表現しない (折れは点の外で起きる)。必須点の削除・並べ替え・座標の丸め・補正、失敗時の AUTO への切替はしない (ADR-0012 決定2)。
 - ELK 固有の型は `routing.libavoid` に閉じる。仮想要素 (`ViaDummy`、通過可能なノードの接続点の `EndpointDummy`) は `routing.libavoid` の内部の型で、公開の `RoutingRequest.nodes` には載せない。`Node` の検証を緩めて通さず、利用者の障害物にもしない (再検証の禁止領域は元の図形のうち true のノードだけから作る)。
 - 座標の表現可能性 (`CoordinatePrecision`)、主軸規則と A-line (`ThroughDirection`)、代替候補の列挙 (`CandidateCursor`)、内部 ID の発行 (`IdIssuer`)、通過順 (`ViaOrderChecker`)、自己重複 (`SelfOverlapAnalyzer`) は配線エンジンに依存しない。ELK への変換・起動・応答の形式の検査は `LibavoidEdgeRouter.launch` ([ELK Libavoid との接続](libavoid.md#launch-の処理順-プロトコル層))。
-- VIA を扱えない `EdgeRouter` 実装は、必須点の指定された辺に `UNSUPPORTED_CONSTRAINT` を返せばよい (ADR-0012 決定3)。application が VIA を一律に未対応とする旧設計 (ADR-0002 決定10) は ADR-0012 で改訂された。application は未実装で、接続点は [エンジン開発ガイド](../../../../engine/README.md) の「VIA の実装 (12)」の「application への接続点」。
+- VIA を扱えない `EdgeRouter` 実装は、必須点の指定された辺に `UNSUPPORTED_CONSTRAINT` を返せばよい (ADR-0012 決定3)。application が VIA を一律に未対応とする旧設計 (ADR-0002 決定10) は ADR-0012 で改訂された。application は、VIA の辺を AUTO と同じ `edges` に入れた `RoutingRequest` を配線計画 (`RoutingPlanner`) で組み (`viaPoints` は layout が確定した必須点の絶対座標 `PlacedEdge.points()`)、グループ実行 (`RoutingExecutor`) で `EdgeRouter.route` に渡し、`Routed.warnings()` を ROUTING の WARNING に変換する (実装済み。[application 開発者向け](../application/developer-guide.md))。実際の `LibavoidEdgeRouter` に渡した結合 ([結合試験の結果書](../../../plans/15j-integration-result.md)。Pool 内部の必須点を 1 つ持つ VIA を、同じグラフの AUTO とまとめて配線) では再探索も警告もなかった。
 
 ### 責務の一覧
 

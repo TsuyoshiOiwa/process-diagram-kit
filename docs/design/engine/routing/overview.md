@@ -33,7 +33,7 @@ flowchart TD
     style R fill:#1168bd,color:#fff
 ```
 
-呼び出し側 (application) が実装することは、図の指定から各辺の配線方式を読み、AUTO と VIA を routing へ、FIXED を validation へ渡し、それぞれの結果を辺の ID で突き合わせて図にまとめること。VIA の成功時の警告 (`Routed.warnings()`) は validation (WARNING の `Diagnostic`) と Scene (DEBUG カテゴリ) へ渡す (両層は未実装)。
+呼び出し側 (application) が実装することは、図の指定から各辺の配線方式を読み、AUTO と VIA を routing へ、FIXED を validation へ渡し、それぞれの結果を辺の ID で突き合わせて図にまとめること。VIA の成功時の警告 (`Routed.warnings()`) は application が ROUTING の WARNING (`BuildDiagnostic`) に変換し、他工程の診断と併せて整列する (ADR-0023 決定1・4。実装済み。[application の概要](../application/overview.md#53-実行順と表示順))。Scene への渡し方は未実装。
 
 ### 1.3 担当しないこと
 
@@ -260,7 +260,7 @@ flowchart TD
 ```
 
 - `Completed` は配線処理が完了したことを表し、個々の辺の成功までは保証しない。辺ごとに `Routed` か `Failed` かを見る。入力 `edges` の各エッジに同じ ID の結果がちょうど 1 件、入力と同じ順序で入る。`find(EdgeId)` で引ける。`edges` が空なら結果なしの `Completed`。
-- `Failed` のとき、routing 内部で判定した辺単位の結果は返らない。呼び出し側は図全体を配線できなかったものとして扱う。ただし、**application が routing の呼び出し前に検出した診断情報は、グラフ全体の失敗時にも保持する** (ADR-0002 決定5)。例: F1 (routing が扱えない指定で、application が未対応と判定)、F2 (AUTO、routing が接続点不正と判定)、F3 (AUTO、タイムアウト) のとき、最終的に残るのは F1 の `UNSUPPORTED_CONSTRAINT` とグラフ全体の `TIMEOUT`。F2 の `INVALID_ENDPOINT` は routing からは返らない。
+- `Failed` のとき、routing 内部で判定した辺単位の結果は返らない。呼び出し側はその要求を配線できなかったものとして扱う。ただし、**application は routing の呼び出し前に検出した診断 (FIXED 検査の診断など) や、先行する要求で得た辺単位の失敗と警告を、グラフ全体の失敗時にも保持する** (ADR-0002 決定5、ADR-0021 決定2。実装済み。[application の概要](../application/overview.md#52-停止条件))。例: 要求 1 で辺 F2 が接続点不正 (`INVALID_ENDPOINT`)、要求 2 がタイムアウトでグラフ全体の `Failed` のとき、最終的に残るのは F2 の `INVALID_ENDPOINT` と、要求 2 の全辺を対象とする `TIMEOUT` の 1 件である。要求 2 の辺について routing が判定しかけた内容は返らない。
 - `Routed.route()` は `Polyline`。始点・折れ点・終点の順の点列 (`points()`)。連続する同じ点はそのまま残る。
 - **呼び出し側は `kind` を使って処理を分岐する。`reason` は診断情報として使い、メッセージ文字列に依存した処理分岐は行わない。**
 
