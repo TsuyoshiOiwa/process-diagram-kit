@@ -32,9 +32,17 @@
 | 15b + 15c | 完了 (一緒にコミット) | `b0457bd` | 723 件 (結合 96) | `Node(id, body, margin, obstacle)`、`FIXED_END_NOT_CONNECTABLE` 削除、試験データの「ラベル」を注釈に改名。バッファは「ポートを持つ true の Node」の最大余白 + 0.5 (旧実装と同じ入力で同じ結果)。`EndpointDummy` (`__end__{ID}#{向き}#{x},{y}`)。P1 の flow-001 と flow-004 を同じグラフで実プロセス確認 |
 | 15f | 完了 | `0cee430` | 746 件 | 利用上限で中断 → 再開。`RoutingPlanner.plan(RoutingPlanInput(layout, shapeZ, shapeMargin, edgeZ))` → `RoutingPlan`。z・余白の欠落は例外、`Set.copyOf` の順序は使わない |
 | 15i | 完了 | `96c7069` | 806 件 | `BuildPipeline.run(BuildInput)` → `BuildResult`。前の作業者が出力ループで壊れ、変異スクリプト (本番コードを書き換えて戻す方式) の中断で `BuildResult` に変異 1 件が残った → スクリプトの置換前の文字列で復元し 34 定義を照合。残りは新しいセッションで完成 (試験 1 件、設計書、結果書) |
-| 15j | **未着手** | — | — | 下の「各タスクで決めた方針」。**15i のレビュー後、ユーザーの指示で作業を停止中** (再開は 15j から) |
+| 15j | 完了 | `c518ee2` | 810 件 (結合 100) | 2 つのセッションに分けて実施 (15j-1 結合試験、15j-2 設計書の同期と結果書)。共通例 P1 を実際の LibavoidEdgeRouter と EdgeLabelPlacer で通し、逆順入力と別 JVM 6 回で一致。結果書 `docs/plans/15j-integration-result.md` |
+| ADR | 完了 | `a02f54e` | — | ADR-0024 (ADR-0019 の差分)、ADR-0025 (ADR-0006・0010・0011 の差分と ADR-0003 の実測)、ADR-0026 (application の入口と停止条件、余白) を記録 |
+| `.opencode/` の旧規約 | **未着手 (ユーザー確認待ち)** | — | — | 下の「残作業」。14–15 の実装は完了 |
 
-着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。15i 完了時点 (HEAD `96c7069`) で 806 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2、libavoid-server v0.3.1 Linux 版 (ELK の JAR 同梱)。
+**14–15 実装計画の全タスク (14a、15a〜15j) は完了。** 着手前の基準: HEAD `a9f393a` で 598 件・失敗 0。完了時点 (HEAD `a02f54e`) で 810 件・失敗 0・エラー 0・スキップ 0、javadoc 16 warnings (すべて validation)。環境は OpenJDK 21.0.2 (GraalVM CE)、Maven 3.9.9、WSL2、libavoid-server Linux 版 (ELK の JAR 同梱)。
+
+## 残作業 (14–15 の範囲外または開発担当の管理下)
+
+- `.opencode/skills/pdk-engine-dev/SKILL.md` の 33 行目 (初回 PoC の「ラベルを独立した非接続の障害物にしたケース」→ ADR-0019 決定1 でラベルは障害物にしない) と 43 行目 (「図形の `z >= 0` を application が障害物の選別に使う (ADR-0016 決定10)」→ ADR-0018 決定1 の `shape.z > flow.z`)、`.opencode/agents/developer.md` の 21 行目 (「図形は `z >= 0` を障害物とする (ADR-0016)」→ 同じ)。**担当定義とスキルを変えるため、修正内容をユーザーに確認してから行う。**
+- 設計書の見出しアンカーで「・」の有無が混在 (`#座標・境界` など。GitHub の挙動は未確認)。
+- 後続タスク (Scene、Scene 幾何検査、render、registry・diagram・cli) への引継ぎは `docs/plans/15j-integration-result.md` と `docs/plans/14-15-implementation-plan.md` の「後続に渡す範囲」。
 
 ### 15g 以降で使う型 (15e・15f の成果)
 
